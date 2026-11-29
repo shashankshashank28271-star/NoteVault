@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+
+{% set default_branch = request.form.get('branch') or (request_data.branch if request_data else ('CV' if user.branch_code == 'CE' else user.branch_code)) %}
+{% set default_semester = request.form.get('semester') or (request_data.semester if request_data else ('Sem ' ~ user.semester)) %}
+{% set selected_subject_code = request.form.get('subject_code') or (request_data.subject_code if request_data else '') %}
+{% set subject_choices = subject_catalog.get(default_branch, {}).get(default_semester, []) %}
+{% set subject_codes = subject_choices|map(attribute='code')|list %}
+{% set custom_subject_selected = selected_subject_code == '__custom__' or (selected_subject_code and selected_subject_code not in subject_codes) %}
+{% set custom_subject_value = request.form.get('custom_subject_code', '') or (selected_subject_code if custom_subject_selected and selected_subject_code != '__custom__' else '') %}
+{% set selected_resource_type = request.form.get('resource_type', 'Study Notes') %}
+{% set selected_exam_year = request.form.get('exam_year', '') %}
+
+{% block title %}Upload Notes | NoteVault{% endblock %}
+
+{% block content %}
+<section class="upload-section">
+    <div class="page-header">
+        <span class="dashboard-tag">KNOWLEDGE SHARING</span>
+        <h1>Upload Academic Notes</h1>
+        <p>Share verified study notes, past papers, and lab manuals with RRCE students.</p>
+    </div>
+
+    <div class="upload-card">
+        <form method="POST" enctype="multipart/form-data" id="uploadForm">
+            {% if request_data %}
+                <input type="hidden" name="request_id" value="{{ request_data.id }}">
+            {% endif %}
+
+            <div class="form-section-header">
+                <h3>Academic details</h3>
+                <p>Label this material so students can find it using the study filters.</p>
+            </div>
+
+            <div class="selection-grid upload-metadata-grid">
+                <div class="form-group">
+                    <label for="branchSelect">Branch *</label>
+                    <select id="branchSelect" name="branch" class="form-control" required>
+                        {% for branch in branch_options %}
+                            <option value="{{ branch }}" {% if default_branch == branch %}selected{% endif %}>
+                                {{ branch }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="semesterSelect">Semester *</label>
+                    <select id="semesterSelect" name="semester" class="form-control" required>
+                        {% for semester in semester_options %}
+                            <option value="{{ semester }}" {% if default_semester == semester %}selected{% endif %}>
+                                {{ semester }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="subjectCodeSelect">Subject code *</label>
+                    <select id="subjectCodeSelect" name="subject_code" class="form-control" required>
+                        <option value="">Choose a subject</option>
+                        {% for subject in subject_choices %}
+                            <option value="{{ subject.code }}"
+                                {% if selected_subject_code == subject.code %}selected{% endif %}>
+                                {{ subject.code }} - {{ subject.name }}
+                            </option>
+                        {% endfor %}
+                        <option value="__custom__" {% if custom_subject_selected %}selected{% endif %}>
+                            Other / Custom Subject
+                        </option>
+                    </select>
+                    <div class="custom-subject-field" id="customSubjectField"
+                         {% if not custom_subject_selected %}hidden{% endif %}>
+                        <label for="customSubjectCode">Custom subject code *</label>
+                        <input id="customSubjectCode" name="custom_subject_code" class="form-control"
+                               value="{{ custom_subject_value }}" maxlength="20"
+                               placeholder="e.g. BCS301" {% if custom_subject_selected %}required{% endif %}>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="moduleSelect">Module *</label>
+                    <select id="moduleSelect" name="module_number" class="form-control" required>
+                        {% for module in module_options %}
+                            <option value="{{ module }}"
+                                {% if request_data and request_data.module_number == module %}selected{% endif %}>
+                                {{ module }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="resourceTypeSelect">Resource type *</label>
+                    <select id="resourceTypeSelect" name="resource_type" class="form-control" required>
+                        {% for resource in resource_types %}
+                            <option value="{{ resource }}"
+                                {% if selected_resource_type == resource %}selected{% endif %}>
+                                {{ resource }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group exam-year-field" id="examYearField" hidden>
+                    <label for="examYearSelect">Exam year (optional)</label>
+                    <select id="examYearSelect" name="exam_year" class="form-control">
+                        <option value="" {% if not selected_exam_year %}selected{% endif %}>
+                            Not Applicable (Study Notes)
+                        </option>
+                        {% for year in ('2026', '2025', '2024', '2023', '2022') %}
+                            <option value="{{ year }}" {% if selected_exam_year == year %}selected{% endif %}>
+                                {{ year }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-section-header">
+                <h3>Resource details</h3>
+            </div>
+            <div class="form-group">
+                <label for="titleInput">Title *</label>
+                <input type="text" id="titleInput" name="title" class="form-control"
+                       maxlength="200" required placeholder="e.g. Data Structures - Module 1 Notes">
+            </div>
+            <div class="form-group">
+                <label for="descInput">Description (optional)</label>
+                <textarea id="descInput" name="description" class="form-control" rows="3"
+                          maxlength="2000" placeholder="Topics covered, references, or exam details"></textarea>
+            </div>
+
+            <div class="form-section-header">
+                <h3>PDF document</h3>
+                <p>PDF only, maximum 25 MB. Files are stored in the private Supabase study-materials bucket.</p>
+            </div>
+            <div class="file-dropzone" id="dropzone">
+                <input type="file" id="pdfFileInput" name="file" accept=".pdf,application/pdf"
+                       class="file-input-hidden" required>
+                <div class="dropzone-content">
+                    <span class="dropzone-icon">📄</span>
+                    <h4>Drop a PDF here or <span class="browse-link">browse files</span></h4>
+                    <p class="dropzone-hint">Only PDF documents · Maximum 25 MB</p>
+                    <div id="fileSelectedDisplay" class="file-selected-info" hidden>
+                        <span id="selectedFileName"></span>
+                        <span id="selectedFileSize"></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="contributor-notice-box">
+                <span>ℹ️</span>
+                <div>
+                    <strong>Contributing as {{ user.full_name }}</strong>
+                    <p>You receive 50 contributor points after a successful upload. If this fulfills a request, you receive 100 bonus points.</p>
+                </div>
+            </div>
+
+            <div class="upload-action-row">
+                <button type="submit" id="submitBtn" class="primary-btn upload-submit-btn">
+                    Verify &amp; Upload PDF
+                </button>
+            </div>
+        </form>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("pdfFileInput");
+    const fileInfo = document.getElementById("fileSelectedDisplay");
+    const resourceType = document.getElementById("resourceTypeSelect");
+    const examYearField = document.getElementById("examYearField");
+    const examYearSelect = document.getElementById("examYearSelect");
+    const branchSelect = document.getElementById("branchSelect");
+    const semesterSelect = document.getElementById("semesterSelect");
+    const subjectSelect = document.getElementById("subjectCodeSelect");
+    const customSubjectField = document.getElementById("customSubjectField");
+    const customSubjectCode = document.getElementById("customSubjectCode");
+    const subjectCatalog = {{ subject_catalog|tojson }};
+    const initialSubjectCode = {{ selected_subject_code|tojson }};
+    const initialCustomSubjectCode = {{ custom_subject_value|tojson }};
+    const customSubjectOption = "__custom__";
+
+    dropzone.addEventListener("click", (event) => {
+        if (event.target !== fileInput) fileInput.click();
+    });
+    dropzone.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (event) => {
+        event.preventDefault();
+        dropzone.classList.remove("dragover");
+        if (event.dataTransfer.files.length) {
+            fileInput.files = event.dataTransfer.files;
+            showFile();
+        }
+    });
+    fileInput.addEventListener("change", showFile);
+    resourceType.addEventListener("change", () => {
+        toggleExamYear();
+    });
+    branchSelect.addEventListener("change", updateSubjectOptions);
+    semesterSelect.addEventListener("change", updateSubjectOptions);
+    subjectSelect.addEventListener("change", toggleCustomSubject);
+
+    function toggleExamYear() {
+        examYearField.hidden = resourceType.value !== "PYQ Paper";
+        if (examYearField.hidden) examYearSelect.value = "";
+    }
+
+    function toggleCustomSubject() {
+        const isCustom = subjectSelect.value === customSubjectOption;
+        customSubjectField.hidden = !isCustom;
+        customSubjectCode.required = isCustom;
+    }
+
+    function updateSubjectOptions(preferredCode, preferredCustomCode) {
+        const branchCatalog = subjectCatalog[branchSelect.value] || {};
+        const choices = branchCatalog[semesterSelect.value] || [];
+        subjectSelect.replaceChildren();
+
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = "Choose a subject";
+        subjectSelect.appendChild(placeholder);
+
+        choices.forEach((subject) => {
+            const option = document.createElement("option");
+            option.value = subject.code;
+            option.textContent = `${subject.code} - ${subject.name}`;
+            subjectSelect.appendChild(option);
+        });
+
+        const customOption = document.createElement("option");
+        customOption.value = customSubjectOption;
+        customOption.textContent = "Other / Custom Subject";
+        subjectSelect.appendChild(customOption);
+
+        if (preferredCode && choices.some((subject) => subject.code === preferredCode)) {
+            subjectSelect.value = preferredCode;
+        } else if (preferredCode || preferredCustomCode) {
+            subjectSelect.value = customSubjectOption;
+        } else {
+            subjectSelect.value = "";
+        }
+        if (subjectSelect.value === customSubjectOption) {
+            customSubjectCode.value = preferredCustomCode || (
+                preferredCode === customSubjectOption ? "" : preferredCode || ""
+            );
+        }
+        toggleCustomSubject();
+    }
+
+    function handleSubjectSelectionChange() {
+        updateSubjectOptions(subjectSelect.value, customSubjectCode.value);
+    }
+
+    subjectSelect.addEventListener("change", handleSubjectSelectionChange);
+    updateSubjectOptions(initialSubjectCode, initialCustomSubjectCode);
+    toggleExamYear();
+
+    function showFile() {
+        const file = fileInput.files[0];
+        if (!file) {
+            fileInfo.hidden = true;
+            return;
+        }
+        if (!file.name.toLowerCase().endsWith(".pdf") || file.size > 25 * 1024 * 1024) {
+            window.alert("Choose a PDF file no larger than 25 MB.");
+            fileInput.value = "";
+            fileInfo.hidden = true;
+            return;
+        }
+        document.getElementById("selectedFileName").textContent = file.name;
+        document.getElementById("selectedFileSize").textContent =
+            `(${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+        fileInfo.hidden = false;
+    }
+});
+</script>
+{% endblock %}

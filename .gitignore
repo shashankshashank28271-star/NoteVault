@@ -1,0 +1,17 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Secrets & Local Runtime Data
+.env
+instance/
+uploads/notes/*.pdf
+!uploads/notes/.gitkeep
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

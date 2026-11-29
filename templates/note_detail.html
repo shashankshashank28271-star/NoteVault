@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+
+{% block title %}{{ note.title }} | NoteVault{% endblock %}
+
+{% block content %}
+<section class="reader-page">
+    <header class="reader-heading">
+        <div>
+            <a class="reader-back-link" href="{{ url_for('find_notes') }}">← Back to materials</a>
+            <div class="reader-badges">
+                <span class="resource-badge {{ note.resource_type|lower|replace(' ', '-') }}">{{ note.resource_type }}</span>
+                {% if note.exam_year %}<span class="exam-year-badge">{{ note.exam_year }} exam</span>{% endif %}
+            </div>
+            <h1>{{ note.title }}</h1>
+            <p>{{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}</p>
+        </div>
+        <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn">Download PDF</a>
+    </header>
+
+    <div class="reader-grid">
+        <section class="reader-pdf-panel">
+            <div class="reader-panel-heading">
+                <h2>Study material</h2>
+                <span>{{ note.page_count }} pages · {{ (note.file_size / (1024 * 1024))|round(2) }} MB</span>
+            </div>
+            {% if pdf_url %}
+                <iframe class="reader-pdf-frame" src="{{ pdf_url }}" title="{{ note.title }} PDF"></iframe>
+            {% else %}
+                <div class="empty-state-box">
+                    <h3>PDF unavailable</h3>
+                    <p>The document link could not be created. Please try again later.</p>
+                </div>
+            {% endif %}
+        </section>
+
+        <aside class="reader-tools-panel">
+            <section class="reader-tool-card">
+                <div class="reader-panel-heading">
+                    <h2>Community</h2>
+                </div>
+                <div class="community-metric-row">
+                    <span>⬇ {{ note.downloads }} downloads</span>
+                    <span>⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
+                </div>
+                <button class="upvote-button reader-upvote {% if note.id in my_upvotes %}is-upvoted{% endif %}"
+                        type="button" id="readerUpvote" data-note-id="{{ note.id }}"
+                        aria-pressed="{{ 'true' if note.id in my_upvotes else 'false' }}">
+                    ▲ <span class="upvote-count">{{ note.upvotes }}</span> Upvote this resource
+                </button>
+                <div class="reader-rating">
+                    <strong>Rate this material</strong>
+                    {% if current_user.id != note.user_id %}
+                        <div class="star-rating-buttons" id="starButtons">
+                            {% for score in range(1, 6) %}
+                                <button type="button" class="star-btn {% if user_rating >= score %}active{% endif %}"
+                                        data-score="{{ score }}" aria-label="{{ score }} stars">★</button>
+                            {% endfor %}
+                        </div>
+                        <span id="rateStatusMsg" class="reader-status" aria-live="polite"></span>
+                    {% else %}
+                        <span class="reader-status">You uploaded this resource.</span>
+                    {% endif %}
+                </div>
+            </section>
+
+            <section class="reader-tool-card scratchpad-card">
+                <div class="reader-panel-heading">
+                    <div>
+                        <h2>My Revision Scratchpad</h2>
+                        <p>Private to your account</p>
+                    </div>
+                </div>
+                <textarea id="scratchpadContent" class="form-control scratchpad-textarea"
+                          maxlength="50000" placeholder="Write your revision notes here...">{{ scratchpad_content }}</textarea>
+                <div class="scratchpad-actions">
+                    <button id="saveScratchpad" class="primary-btn" type="button">Save notes</button>
+                    <span id="scratchpadStatus" class="reader-status" aria-live="polite"></span>
+                </div>
+            </section>
+
+            <section class="reader-tool-card ai-tool-card">
+                <div class="reader-panel-heading">
+                    <div>
+                        <h2>VaultAssist</h2>
+                        <p>AI revision guide and exam questions</p>
+                    </div>
+                </div>
+                <p class="ai-disclosure">
+                    When requested, extracted PDF text is sent to the configured AI provider to generate your guide.
+                </p>
+                <button id="generateAiSummary" class="secondary-btn" type="button">
+                    AI Summary &amp; Exam Questions
+                </button>
+                <div id="aiSummaryStatus" class="reader-status" aria-live="polite"></div>
+                <div id="aiSummaryResult" class="ai-summary-result" hidden>
+                    <div id="aiProviderBadge" class="ai-provider-badge"></div>
+                    <h3>Five revision points</h3>
+                    <ul id="aiSummaryList"></ul>
+                    <h3>Likely 10-mark questions</h3>
+                    <ol id="aiQuestionsList"></ol>
+                </div>
+            </section>
+        </aside>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const noteId = {{ note.id|tojson }};
+
+const scratchpad = document.getElementById("scratchpadContent");
+const scratchpadStatus = document.getElementById("scratchpadStatus");
+const saveScratchpadButton = document.getElementById("saveScratchpad");
+let scratchpadTimer;
+
+async function saveScratchpad() {
+    scratchpadStatus.textContent = "Saving...";
+    saveScratchpadButton.disabled = true;
+    try {
+        const response = await fetch(`/notes/${noteId}/scratchpad`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: scratchpad.value })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not save your notes.");
+        scratchpadStatus.textContent = "Saved";
+    } catch (error) {
+        scratchpadStatus.textContent = error.message;
+    } finally {
+        saveScratchpadButton.disabled = false;
+    }
+}
+
+scratchpad.addEventListener("input", () => {
+    scratchpadStatus.textContent = "Unsaved changes";
+    window.clearTimeout(scratchpadTimer);
+    scratchpadTimer = window.setTimeout(saveScratchpad, 800);
+});
+saveScratchpadButton.addEventListener("click", saveScratchpad);
+
+const upvoteButton = document.getElementById("readerUpvote");
+upvoteButton.addEventListener("click", async () => {
+    upvoteButton.disabled = true;
+    try {
+        const response = await fetch(`/notes/${noteId}/upvote`, { method: "POST" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Upvote failed.");
+        upvoteButton.querySelector(".upvote-count").textContent = data.upvotes;
+        upvoteButton.classList.toggle("is-upvoted", data.upvoted);
+        upvoteButton.setAttribute("aria-pressed", String(data.upvoted));
+    } catch (error) {
+        window.alert(error.message);
+    } finally {
+        upvoteButton.disabled = false;
+    }
+});
+
+const rateStatus = document.getElementById("rateStatusMsg");
+if (rateStatus) {
+    const stars = document.querySelectorAll(".star-btn");
+    stars.forEach((button) => {
+        button.addEventListener("click", async () => {
+            rateStatus.textContent = "Saving rating...";
+            try {
+                const response = await fetch(`/notes/rate/${noteId}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ score: Number(button.dataset.score) })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || "Could not save rating.");
+                rateStatus.textContent = "Rating saved.";
+                stars.forEach((star) => {
+                    star.classList.toggle("active", Number(star.dataset.score) <= data.user_score);
+                });
+            } catch (error) {
+                rateStatus.textContent = error.message;
+            }
+        });
+    });
+}
+
+const aiButton = document.getElementById("generateAiSummary");
+aiButton.addEventListener("click", async () => {
+    const status = document.getElementById("aiSummaryStatus");
+    const result = document.getElementById("aiSummaryResult");
+    aiButton.disabled = true;
+    status.textContent = "Generating your revision guide...";
+    result.hidden = true;
+    try {
+        const response = await fetch(`/notes/${noteId}/ai-summary`, { method: "POST" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not generate the guide.");
+
+        const summaryList = document.getElementById("aiSummaryList");
+        const questionsList = document.getElementById("aiQuestionsList");
+        summaryList.replaceChildren();
+        questionsList.replaceChildren();
+        data.summary.forEach((point) => {
+            const item = document.createElement("li");
+            item.textContent = point;
+            summaryList.appendChild(item);
+        });
+        data.questions.forEach((question) => {
+            const item = document.createElement("li");
+            item.textContent = question;
+            questionsList.appendChild(item);
+        });
+        document.getElementById("aiProviderBadge").textContent =
+            `⚡ Generated via ${data.provider_used}`;
+        result.hidden = false;
+        status.textContent = "";
+    } catch (error) {
+        status.textContent = error.message;
+    } finally {
+        aiButton.disabled = false;
+    }
+});
+</script>
+{% endblock %}

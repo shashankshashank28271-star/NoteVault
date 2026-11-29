@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+
+{% block title %}RRCE Syllabus Tracker | NoteVault{% endblock %}
+
+{% block content %}
+<section class="syllabus-section">
+    <div class="page-header">
+        <span class="dashboard-tag">RRCE SYLLABUS TRACKER</span>
+        <h1>Explore and track your syllabus</h1>
+        <p>Mark modules as complete, track your progress, and jump straight to matching study materials.</p>
+    </div>
+
+    <form method="GET" action="{{ url_for('syllabus') }}" class="selection-card syllabus-filter-form">
+        <div class="filter-grid">
+            <div class="form-group">
+                <label for="branchSelect">Branch</label>
+                <select id="branchSelect" name="branch" class="form-control">
+                    {% for branch in branch_options %}
+                        <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
+                            {{ branch }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="semesterSelect">Semester</label>
+                <select id="semesterSelect" name="semester" class="form-control">
+                    {% for semester in semester_options %}
+                        <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
+                            {{ semester }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="filter-actions">
+                <button type="submit" class="primary-btn">View syllabus</button>
+            </div>
+        </div>
+    </form>
+
+    {% if not current_user %}
+        <p class="tracker-login-hint">
+            <a href="{{ url_for('login', next=request.full_path) }}">Sign in</a> to save your module completion progress.
+        </p>
+    {% endif %}
+
+    <div class="syllabus-subjects-container">
+        {% if subjects %}
+            {% for subject in subjects %}
+                {% set subject_progress = progress_by_subject.get(subject.id, {"completed": 0, "total": 0, "percent": 0}) %}
+                <details class="syllabus-card tracker-subject-card" open>
+                    <summary class="syllabus-card-header tracker-subject-summary">
+                        <div>
+                            <span class="cycle-pill {{ subject.cycle|lower }}">{{ subject.cycle }} Cycle · {{ subject.credits }} Credits</span>
+                            <h2>{{ subject.name }}</h2>
+                            <span class="subject-code-badge">{{ subject_code_display[subject.id] }}</span>
+                        </div>
+                        <span class="subject-progress-label">
+                            {{ subject_progress.completed }}/{{ subject_progress.total }} modules
+                        </span>
+                    </summary>
+
+                    <div class="subject-progress-track" role="progressbar"
+                         aria-valuenow="{{ subject_progress.percent }}" aria-valuemin="0" aria-valuemax="100">
+                        <span class="subject-progress-fill" style="width: {{ subject_progress.percent }}%"></span>
+                    </div>
+
+                    <div class="tracker-module-list">
+                        {% for module in subject.modules %}
+                            {% set module_label = "Module " ~ module.module_number %}
+                            <article class="tracker-module-card">
+                                <div class="tracker-module-copy">
+                                    <label class="module-complete-label">
+                                        <input type="checkbox" class="progress-checkbox"
+                                               data-subject-code="{{ subject.code }}"
+                                               data-module-number="{{ module_label }}"
+                                               {% if (subject.code, module_label) in completed_modules %}checked{% endif %}
+                                               {% if not current_user %}disabled{% endif %}>
+                                        <span>{{ module_label }}: {{ module.title }}</span>
+                                    </label>
+                                    <p>{{ module.description }}</p>
+                                </div>
+                                <a class="secondary-btn"
+                                   href="{{ url_for('find_notes', branch=selected_branch, semester=selected_semester, module_number=module_label, q=subject_code_display[subject.id]) }}">
+                                    Find Notes
+                                </a>
+                            </article>
+                        {% endfor %}
+                    </div>
+
+                    {% if subject.syllabus_detail %}
+                        <div class="evaluation-grid tracker-evaluation-grid">
+                            <div class="eval-box cie">
+                                <h4>Continuous Internal Evaluation (CIE)</h4>
+                                <pre>{{ subject.syllabus_detail.cie_pattern }}</pre>
+                            </div>
+                            <div class="eval-box see">
+                                <h4>Semester End Examination (SEE)</h4>
+                                <pre>{{ subject.syllabus_detail.see_pattern }}</pre>
+                            </div>
+                        </div>
+                        <div class="books-section">
+                            <div class="book-box">
+                                <strong>Prescribed Textbooks</strong>
+                                <pre>{{ subject.syllabus_detail.textbooks }}</pre>
+                            </div>
+                            {% if subject.syllabus_detail.reference_books %}
+                                <div class="book-box">
+                                    <strong>Reference Books</strong>
+                                    <pre>{{ subject.syllabus_detail.reference_books }}</pre>
+                                </div>
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                </details>
+            {% endfor %}
+        {% else %}
+            <div class="empty-state-box">
+                <span class="empty-state-icon">📖</span>
+                <h3>No syllabus data for this selection yet</h3>
+                <p>The tracker will show modules as curriculum data is added for {{ selected_branch }}, {{ selected_semester }}.</p>
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll(".progress-checkbox").forEach((checkbox) => {
+    checkbox.addEventListener("change", async () => {
+        const previousValue = !checkbox.checked;
+        checkbox.disabled = true;
+        try {
+            const response = await fetch("{{ url_for('toggle_syllabus_progress') }}", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    subject_code: checkbox.dataset.subjectCode,
+                    module_number: checkbox.dataset.moduleNumber,
+                    completed: checkbox.checked
+                })
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || "Could not save progress.");
+
+            const card = checkbox.closest(".syllabus-card");
+            const boxes = Array.from(card.querySelectorAll(".progress-checkbox"));
+            const completed = boxes.filter((box) => box.checked).length;
+            const percent = boxes.length ? Math.round((completed / boxes.length) * 100) : 0;
+            card.querySelector(".subject-progress-label").textContent =
+                `${completed}/${boxes.length} modules`;
+            card.querySelector(".subject-progress-track").setAttribute("aria-valuenow", percent);
+            card.querySelector(".subject-progress-fill").style.width = `${percent}%`;
+        } catch (error) {
+            checkbox.checked = previousValue;
+            window.alert(error.message);
+        } finally {
+            checkbox.disabled = false;
+        }
+    });
+});
+</script>
+{% endblock %}

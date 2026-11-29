@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+
+{% block title %}My Profile | NoteVault{% endblock %}
+
+{% block content %}
+
+<section class="profile-section">
+
+    <div class="page-header">
+        <span class="dashboard-tag">STUDENT PROFILE</span>
+        <h1>Academic Profile & Contributions</h1>
+        <p>Manage your student information and view all study materials you have shared.</p>
+    </div>
+
+    <!-- User Profile Card -->
+    <div class="profile-main-card">
+        <div class="profile-header-flex">
+            <div class="profile-avatar-large">
+                {% if user.role == 'teacher' %}👨‍🏫{% else %}🎓{% endif %}
+            </div>
+            <div class="profile-info-block">
+                <h2>{{ user.full_name }}</h2>
+                <p class="profile-email-sub">{{ user.email }}</p>
+                <div class="profile-tags-row">
+                    <span class="profile-tag-pill">{{ user.branch_code }}</span>
+                    <span class="profile-tag-pill">Semester {{ user.semester }}</span>
+                    <span class="profile-tag-pill role-pill">{{ user.role|capitalize }}</span>
+                    <span class="profile-tag-pill inst-pill">RRCE Bengaluru</span>
+                    <span class="profile-tag-pill">{{ user.points }} contributor points</span>
+                </div>
+            </div>
+            <div class="profile-action-block">
+                <a href="{{ url_for('upload_note') }}" class="primary-btn">+ Share New Note</a>
+            </div>
+        </div>
+
+        <div class="profile-stats-grid">
+            <div class="pstat-item">
+                <span class="pstat-num">{{ notes|length }}</span>
+                <span class="pstat-lbl">Notes Uploaded</span>
+            </div>
+            <div class="pstat-item">
+                {% set total_pages = namespace(count=0) %}
+                {% for n in notes %}
+                    {% set total_pages.count = total_pages.count + n.page_count %}
+                {% endfor %}
+                <span class="pstat-num">{{ total_pages.count }}</span>
+                <span class="pstat-lbl">Total Pages Shared</span>
+            </div>
+            <div class="pstat-item">
+                <span class="pstat-num">
+                    {% if notes %}
+                        {% set total_ratings = namespace(sum=0, count=0) %}
+                        {% for n in notes %}
+                            {% if n.rating_count > 0 %}
+                                {% set total_ratings.sum = total_ratings.sum + (n.average_rating * n.rating_count) %}
+                                {% set total_ratings.count = total_ratings.count + n.rating_count %}
+                            {% endif %}
+                        {% endfor %}
+                        {% if total_ratings.count > 0 %}
+                            ⭐ {{ (total_ratings.sum / total_ratings.count)|round(1) }}
+                        {% else %}
+                            —
+                        {% endif %}
+                    {% else %}
+                        —
+                    {% endif %}
+                </span>
+                <span class="pstat-lbl">Community Rating</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Uploaded Notes List -->
+    <div class="profile-notes-section" style="margin-top: 40px;">
+        <h2 class="dashboard-title">My Uploaded Resources ({{ notes|length }})</h2>
+
+        {% if notes %}
+            <div class="notes-feed-grid">
+                {% for note in notes %}
+                    <div class="note-feed-card">
+                        <div class="note-card-badge {{ note.uploader_role }}">
+                            {{ '⭐ Faculty Note' if note.uploader_role == 'teacher' else '🎓 Student Note' }}
+                        </div>
+                        <h4>{{ note.title }}</h4>
+                        <p class="note-feed-meta">
+                            {{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}
+                        </p>
+                        <div class="note-feed-footer">
+                            <span class="note-rating">⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
+                            <span class="note-pages">📄 {{ note.page_count }} pages</span>
+                            <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">View Note ↗</a>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state-box">
+                <span style="font-size: 40px;">📤</span>
+                <h3>You haven't uploaded any notes yet</h3>
+                <p>Help your classmates by uploading lecture notes, problem sets, or study guides.</p>
+                <a href="{{ url_for('upload_note') }}" class="primary-btn" style="margin-top: 15px;">+ Upload Your First Note</a>
+            </div>
+        {% endif %}
+    </div>
+
+</section>
+
+{% endblock %}

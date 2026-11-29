@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}Community Note Requests | NoteVault{% endblock %}
+
+{% block content %}
+<section class="requests-section">
+    <div class="page-header">
+        <span class="dashboard-tag">COMMUNITY COLLABORATION</span>
+        <h1>Note requests</h1>
+        <p>Ask for a missing resource or help another RRCE student complete their notes.</p>
+    </div>
+
+    <form method="POST" action="{{ url_for('note_requests') }}" class="selection-card request-form">
+        <h2>Request a resource</h2>
+        <div class="filter-grid">
+            <div class="form-group">
+                <label for="requestTitle">What do you need? *</label>
+                <input id="requestTitle" name="title" class="form-control" maxlength="200"
+                       required placeholder="e.g. Data Structures Module 2 notes">
+            </div>
+            <div class="form-group">
+                <label for="requestSubject">Subject code *</label>
+                <input id="requestSubject" name="subject_code" class="form-control" maxlength="30"
+                       required placeholder="e.g. BCS301">
+            </div>
+            <div class="form-group">
+                <label for="requestBranch">Branch *</label>
+                <select id="requestBranch" name="branch" class="form-control" required>
+                    {% for branch in branch_options %}
+                        <option value="{{ branch }}" {% if current_user.branch_code == branch or (current_user.branch_code == "CE" and branch == "CV") %}selected{% endif %}>
+                            {{ branch }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="requestSemester">Semester *</label>
+                <select id="requestSemester" name="semester" class="form-control" required>
+                    {% for semester in semester_options %}
+                        <option value="{{ semester }}" {% if current_user.semester == loop.index %}selected{% endif %}>
+                            {{ semester }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="requestModule">Module *</label>
+                <select id="requestModule" name="module_number" class="form-control" required>
+                    {% for module in module_options %}
+                        <option value="{{ module }}">{{ module }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group request-description">
+                <label for="requestDescription">Details (optional)</label>
+                <textarea id="requestDescription" name="description" class="form-control"
+                          rows="2" maxlength="2000" placeholder="Add a short description"></textarea>
+            </div>
+        </div>
+        <button type="submit" class="primary-btn">Post request</button>
+    </form>
+
+    <div class="requests-list-section">
+        <div class="notes-results-heading">
+            <h2>Open requests</h2>
+            <span>{{ open_requests|length }} open</span>
+        </div>
+        {% if open_requests %}
+            <div class="request-list">
+                {% for item in open_requests %}
+                    <article class="request-card">
+                        <div class="request-card-main">
+                            <span class="request-status open">Open</span>
+                            <h3>{{ item.title }}</h3>
+                            <p>{{ item.description or "No additional details." }}</p>
+                            <div class="academic-meta">
+                                <span>{{ item.subject_code }} · {{ item.branch }} · {{ item.semester }}</span>
+                                <span>{{ item.module_number }} · requested by {{ item.requester.full_name }}</span>
+                            </div>
+                        </div>
+                        <a class="primary-btn"
+                           href="{{ url_for('upload_note', request_id=item.id) }}">Fulfill · earn 100 pts</a>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state-box">
+                <h3>No open requests</h3>
+                <p>Post a request above if you need a resource for your course.</p>
+            </div>
+        {% endif %}
+    </div>
+
+    {% if recent_fulfilled %}
+        <div class="requests-list-section">
+            <div class="notes-results-heading"><h2>Recently fulfilled</h2></div>
+            <div class="request-list">
+                {% for item in recent_fulfilled %}
+                    <article class="request-card fulfilled-request">
+                        <div>
+                            <span class="request-status fulfilled">Fulfilled</span>
+                            <h3>{{ item.title }}</h3>
+                            <p>{{ item.subject_code }} · {{ item.module_number }}</p>
+                        </div>
+                        {% if item.fulfilled_note %}
+                            <a class="secondary-btn"
+                               href="{{ url_for('view_note', note_id=item.fulfilled_note.id) }}">Read resource</a>
+                        {% endif %}
+                    </article>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}
