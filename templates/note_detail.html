@@ -1,0 +1,354 @@
+{% extends "base.html" %}
+
+{% block title %}{{ note.title }} | NoteVault{% endblock %}
+
+{% block content %}
+
+<section class="note-detail-section">
+
+    <div class="note-header-card">
+
+        <div class="note-breadcrumb">
+            <a href="{{ url_for('find_notes') }}">Find Notes</a> › 
+            <span>{{ note.module.subject.branch_code }}</span> › 
+            <span>Semester {{ note.module.subject.semester }}</span> › 
+            <span>{{ note.module.subject.code }}</span> › 
+            <strong>Module {{ note.module.module_number }}</strong>
+        </div>
+
+        <div class="note-title-row">
+            <div>
+                <div class="note-card-badge {{ note.uploader_role }}" style="margin-bottom: 12px;">
+                    {{ '⭐ Faculty Contribution' if note.uploader_role == 'teacher' else '🎓 Student Contribution' }}
+                </div>
+                <h1>{{ note.title }}</h1>
+                <p class="note-detail-sub">
+                    {{ note.module.subject.name }} — Module {{ note.module.module_number }}: {{ note.module.title }}
+                </p>
+            </div>
+
+            <div class="note-top-actions">
+                <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn download-large-btn">
+                    📥 Download PDF ({{ (note.file_size / (1024 * 1024))|round(2) }} MB)
+                </a>
+            </div>
+        </div>
+
+        {% if note.description %}
+            <div class="note-description-box">
+                <p>{{ note.description }}</p>
+            </div>
+        {% endif %}
+
+        <!-- Metadata & Contributor Info -->
+        <div class="note-meta-grid">
+            <div class="meta-item">
+                <span class="meta-label">CONTRIBUTOR</span>
+                <span class="meta-val">👤 {{ note.uploader.full_name }}</span>
+                <small class="meta-sub">{{ note.uploader.branch_code }} · Semester {{ note.uploader.semester }}</small>
+            </div>
+
+            <div class="meta-item">
+                <span class="meta-label">DOCUMENT SPECS</span>
+                <span class="meta-val">📄 {{ note.page_count }} Pages</span>
+                <small class="meta-sub">{{ (note.file_size / (1024 * 1024))|round(2) }} MB · Verified PDF</small>
+            </div>
+
+            <div class="meta-item">
+                <span class="meta-label">UPLOAD DATE</span>
+                <span class="meta-val">📅 {{ note.created_at.strftime('%B %d, %Y') }}</span>
+                <small class="meta-sub">RRCE Academic Repository</small>
+            </div>
+
+            <!-- Rating Box -->
+            <div class="meta-item rating-box" id="ratingBox">
+                <span class="meta-label">COMMUNITY RATING</span>
+                <div class="stars-display">
+                    <span class="stars-gold" id="avgStarsText">⭐ <strong id="avgScoreDisplay">{{ note.average_rating }}</strong> / 5.0</span>
+                    <small class="meta-sub">(<span id="ratingCountDisplay">{{ note.rating_count }}</span> student ratings)</small>
+                </div>
+
+                {% if current_user and current_user.id != note.user_id %}
+                    <div class="user-rate-action" style="margin-top: 10px;">
+                        <span style="font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 5px;">Your Rating:</span>
+                        <div class="star-rating-buttons" id="starButtons">
+                            {% for i in range(1, 6) %}
+                                <button type="button" class="star-btn {% if user_rating >= i %}active{% endif %}" data-score="{{ i }}">★</button>
+                            {% endfor %}
+                        </div>
+                        <span id="rateStatusMsg" style="font-size: 11px; color: var(--purple); font-weight: 600; display: block; margin-top: 4px;"></span>
+                    </div>
+                {% elif current_user and current_user.id == note.user_id %}
+                    <small class="meta-sub" style="margin-top: 8px; color: var(--muted);">You uploaded this note.</small>
+                {% endif %}
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Groq AI Study Companion Box -->
+    <div class="ai-companion-card" id="aiCompanionCard">
+        <div class="ai-header">
+            <div>
+                <span class="ai-badge">⚡ POWERED BY GROQ AI</span>
+                <h2>AI Study Companion</h2>
+                <p>Generate instant revision summaries, interactive flashcards, and verify curriculum alignment.</p>
+            </div>
+
+            <div class="ai-actions-strip">
+                <button id="aiSummaryBtn" class="ai-tool-btn active">
+                    📝 Generate Summary
+                </button>
+                <button id="aiFlashcardsBtn" class="ai-tool-btn">
+                    🃏 Study Flashcards
+                </button>
+                <button id="aiVerifyBtn" class="ai-tool-btn">
+                    🛡️ Verify Relevance
+                </button>
+            </div>
+        </div>
+
+        <!-- AI Output Window -->
+        <div class="ai-output-area" id="aiOutputArea">
+            <div id="aiPlaceholder" class="ai-placeholder">
+                <span style="font-size: 32px;">💡</span>
+                <p>Click any AI tool above to generate instant study aids from this document using Groq's high-speed inference.</p>
+            </div>
+
+            <div id="aiLoading" class="ai-loading" style="display: none;">
+                <div class="spinner"></div>
+                <p id="aiLoadingText">Groq AI is processing your document...</p>
+            </div>
+
+            <div id="aiSummaryContent" class="ai-rendered-content" style="display: none;"></div>
+
+            <div id="aiFlashcardsContainer" class="ai-flashcards-grid" style="display: none;"></div>
+
+            <div id="aiVerifyResult" class="ai-verify-card" style="display: none;"></div>
+        </div>
+    </div>
+
+    <!-- Embedded PDF Viewer -->
+    <div class="pdf-viewer-container" style="margin-top: 30px;">
+        <div class="pdf-viewer-header">
+            <h3>📖 PDF Document Viewer</h3>
+            <span class="viewer-hint">Scroll inside to read the complete note</span>
+        </div>
+
+        <div class="pdf-frame-wrapper">
+            <iframe
+                src="{{ url_for('preview_note_pdf', note_id=note.id) }}"
+                class="pdf-iframe"
+                title="{{ note.title }}"
+            ></iframe>
+        </div>
+    </div>
+
+</section>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    // Rating Logic
+    const starButtons = document.querySelectorAll(".star-btn");
+    const rateStatusMsg = document.getElementById("rateStatusMsg");
+    const avgScoreDisplay = document.getElementById("avgScoreDisplay");
+    const ratingCountDisplay = document.getElementById("ratingCountDisplay");
+
+    starButtons.forEach(btn => {
+        btn.addEventListener("click", async () => {
+            const score = parseInt(btn.getAttribute("data-score"), 10);
+            rateStatusMsg.textContent = "Submitting rating...";
+
+            try {
+                const res = await fetch("{{ url_for('rate_note', note_id=note.id) }}", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ score: score })
+                });
+
+                const data = await res.json();
+                if (data.success) {
+                    rateStatusMsg.textContent = "Rating saved!";
+                    avgScoreDisplay.textContent = data.average_rating;
+                    ratingCountDisplay.textContent = data.rating_count;
+
+                    starButtons.forEach(b => {
+                        const bScore = parseInt(b.getAttribute("data-score"), 10);
+                        b.classList.toggle("active", bScore <= score);
+                    });
+                } else {
+                    rateStatusMsg.textContent = data.error || "Failed to record rating.";
+                }
+            } catch (err) {
+                console.error("Rating error:", err);
+                rateStatusMsg.textContent = "Network error. Try again.";
+            }
+        });
+    });
+
+    // Groq AI Companion Logic
+    const aiSummaryBtn = document.getElementById("aiSummaryBtn");
+    const aiFlashcardsBtn = document.getElementById("aiFlashcardsBtn");
+    const aiVerifyBtn = document.getElementById("aiVerifyBtn");
+
+    const aiPlaceholder = document.getElementById("aiPlaceholder");
+    const aiLoading = document.getElementById("aiLoading");
+    const aiLoadingText = document.getElementById("aiLoadingText");
+    const aiSummaryContent = document.getElementById("aiSummaryContent");
+    const aiFlashcardsContainer = document.getElementById("aiFlashcardsContainer");
+    const aiVerifyResult = document.getElementById("aiVerifyResult");
+
+    function resetAiViews() {
+        aiPlaceholder.style.display = "none";
+        aiLoading.style.display = "none";
+        aiSummaryContent.style.display = "none";
+        aiFlashcardsContainer.style.display = "none";
+        aiVerifyResult.style.display = "none";
+
+        [aiSummaryBtn, aiFlashcardsBtn, aiVerifyBtn].forEach(b => b.classList.remove("active"));
+    }
+
+    // 1. AI Summary
+    aiSummaryBtn.addEventListener("click", async () => {
+        resetAiViews();
+        aiSummaryBtn.classList.add("active");
+        aiLoading.style.display = "flex";
+        aiLoadingText.textContent = "Groq AI is analyzing key formulas and concepts...";
+
+        try {
+            const res = await fetch("{{ url_for('api_note_summary', note_id=note.id) }}", { method: "POST" });
+            const data = await res.json();
+            aiLoading.style.display = "none";
+
+            if (data.success) {
+                aiSummaryContent.style.display = "block";
+                aiSummaryContent.innerHTML = formatMarkdown(data.summary);
+            } else {
+                showAiError(data.error);
+            }
+        } catch (err) {
+            aiLoading.style.display = "none";
+            showAiError("Failed to communicate with Groq AI service.");
+        }
+    });
+
+    // 2. AI Flashcards
+    aiFlashcardsBtn.addEventListener("click", async () => {
+        resetAiViews();
+        aiFlashcardsBtn.classList.add("active");
+        aiLoading.style.display = "flex";
+        aiLoadingText.textContent = "Groq AI is generating revision flashcards...";
+
+        try {
+            const res = await fetch("{{ url_for('api_note_flashcards', note_id=note.id) }}", { method: "POST" });
+            const data = await res.json();
+            aiLoading.style.display = "none";
+
+            if (data.success && data.flashcards) {
+                aiFlashcardsContainer.style.display = "grid";
+                aiFlashcardsContainer.innerHTML = "";
+
+                data.flashcards.forEach((card, idx) => {
+                    const cardEl = document.createElement("div");
+                    cardEl.className = "ai-flashcard";
+                    cardEl.innerHTML = `
+                        <div class="fc-number">Card ${idx + 1} of ${data.flashcards.length}</div>
+                        <h4 class="fc-question">❓ ${escapeHtml(card.question)}</h4>
+                        <div class="fc-answer-box" style="display: none;">
+                            <strong>Answer:</strong>
+                            <p>${escapeHtml(card.answer)}</p>
+                        </div>
+                        <button class="fc-reveal-btn">Show Answer 👁️</button>
+                    `;
+
+                    const revealBtn = cardEl.querySelector(".fc-reveal-btn");
+                    const answerBox = cardEl.querySelector(".fc-answer-box");
+
+                    revealBtn.addEventListener("click", () => {
+                        const isHidden = answerBox.style.display === "none";
+                        answerBox.style.display = isHidden ? "block" : "none";
+                        revealBtn.textContent = isHidden ? "Hide Answer 🙈" : "Show Answer 👁️";
+                    });
+
+                    aiFlashcardsContainer.appendChild(cardEl);
+                });
+            } else {
+                showAiError(data.error);
+            }
+        } catch (err) {
+            aiLoading.style.display = "none";
+            showAiError("Failed to generate flashcards.");
+        }
+    });
+
+    // 3. AI Verification
+    aiVerifyBtn.addEventListener("click", async () => {
+        resetAiViews();
+        aiVerifyBtn.classList.add("active");
+        aiLoading.style.display = "flex";
+        aiLoadingText.textContent = "Comparing note content with official RRCE syllabus...";
+
+        try {
+            const res = await fetch("{{ url_for('api_note_verify', note_id=note.id) }}", { method: "POST" });
+            const data = await res.json();
+            aiLoading.style.display = "none";
+
+            if (data.success && data.verification) {
+                const v = data.verification;
+                aiVerifyResult.style.display = "block";
+                const isMatch = v.is_relevant;
+
+                aiVerifyResult.innerHTML = `
+                    <div class="verify-badge-row">
+                        <span class="v-verdict ${isMatch ? 'match' : 'mismatch'}">
+                            ${isMatch ? '✅ ' + v.verdict : '⚠️ ' + v.verdict}
+                        </span>
+                        <span class="v-score">Confidence Score: <strong>${v.confidence_score}%</strong></span>
+                    </div>
+                    <p class="v-reason"><strong>AI Analysis:</strong> ${escapeHtml(v.reason)}</p>
+                    <small style="color: var(--muted); font-size: 11px;">Validated against RRCE 2025 Scheme module topics.</small>
+                `;
+            } else {
+                showAiError(data.error);
+            }
+        } catch (err) {
+            aiLoading.style.display = "none";
+            showAiError("Failed to run curriculum verification.");
+        }
+    });
+
+    function showAiError(msg) {
+        aiSummaryContent.style.display = "block";
+        aiSummaryContent.innerHTML = `
+            <div class="ai-error-notice">
+                <span>⚠️</span>
+                <div>
+                    <strong>AI Feature Notice:</strong>
+                    <p>${escapeHtml(msg || 'An error occurred.')}</p>
+                    <small>To activate Groq AI, add your free <code>GROQ_API_KEY</code> into the <code>.env</code> file.</small>
+                </div>
+            </div>
+        `;
+    }
+
+    function formatMarkdown(text) {
+        return text
+            .replace(/^### (.*$)/gim, '<h3 style="font-size:16px; font-weight:700; color:var(--dark); margin:14px 0 6px;">$1</h3>')
+            .replace(/^## (.*$)/gim, '<h2 style="font-size:18px; font-weight:700; color:var(--dark); margin:18px 0 8px;">$1</h2>')
+            .replace(/^\* (.*$)/gim, '<li style="margin-left: 20px; line-height: 1.6;">$1</li>')
+            .replace(/^- (.*$)/gim, '<li style="margin-left: 20px; line-height: 1.6;">$1</li>')
+            .replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>')
+            .replace(/\n\n/gim, '<br><br>');
+    }
+
+    function escapeHtml(t) {
+        const d = document.createElement("div");
+        d.textContent = t;
+        return d.innerHTML;
+    }
+});
+</script>
+{% endblock %}

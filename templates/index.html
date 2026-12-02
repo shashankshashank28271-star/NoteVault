@@ -1,0 +1,133 @@
+
+{% extends "base.html" %}
+
+{% block title %}NoteVault | Learn Together{% endblock %}
+
+{% block content %}
+
+<section class="hero">
+
+    <div class="hero-content">
+        <div class="announcement">
+            ✦ Your academic companion at RRCE
+        </div>
+
+        <h1>
+            Your knowledge.<br>
+            Your community.<br>
+            <span>One Vault.</span>
+        </h1>
+
+        <p>
+            Discover quality notes, share your knowledge,
+            explore your syllabus and learn better together.
+            Everything you need for your academic journey
+            in one place.
+        </p>
+
+        <div class="hero-buttons">
+            <a href="/register" class="primary-btn">
+                Get Started →
+            </a>
+
+            <a href="#features" class="secondary-btn">
+                Explore Features
+            </a>
+        </div>
+
+        <div class="hero-stats">
+            <div>
+                <h3>01</h3>
+                <small>Student Community</small>
+            </div>
+            <div>
+                <h3>02</h3>
+                <small>Knowledge Sharing</small>
+            </div>
+            <div>
+                <h3>03</h3>
+                <small>Academic Growth</small>
+            </div>
+        </div>
+    </div>
+
+    <div class="hero-visual">
+        <div class="visual-card main-card">
+            <div class="card-icon">📚</div>
+            <h2>Your Learning Space</h2>
+            <p>Everything organised. Everything accessible.</p>
+
+            <div class="mini-card">
+                <span>📄</span>
+                <div>
+                    <strong>Study Notes</strong>
+                    <small>Learn from your community</small>
+                </div>
+            </div>
+
+            <div class="mini-card">
+                <span>📖</span>
+                <div>
+                    <strong>RRCE Syllabus</strong>
+                    <small>Explore your curriculum</small>
+                </div>
+            </div>
+
+            <div class="mini-card">
+                <span>🎓</span>
+                <div>
+                    <strong>Academic Resources</strong>
+                    <small>Prepare with confidence</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="floating-label">✨ Learn. Share. Grow.</div>
+    </div>
+
+</section>
+
+<section class="features" id="features">
+
+    <div class="section-heading">
+        <span>WHAT WE OFFER</span>
+        <h2>Everything in one place.</h2>
+        <p>Designed to make student life simpler.</p>
+    </div>
+
+    <div class="feature-grid">
+
+        <div class="feature-card">
+            <div class="feature-icon purple">📚</div>
+            <h3>Find Notes</h3>
+            <p>Explore notes by branch, semester, subject and module.</p>
+        </div>
+
+        <div class="feature-card">
+            <div class="feature-icon orange">📤</div>
+            <h3>Share Knowledge</h3>
+            <p>Upload your PDF notes and help fellow students.</p>
+        </div>
+
+        <div class="feature-card">
+            <div class="feature-icon green">📖</div>
+            <h3>Find Syllabus</h3>
+            <p>Access your academic syllabus and module details.</p>
+        </div>
+
+        <div class="feature-card">
+            <div class="feature-icon pink">🏆</div>
+            <h3>Teacher Resources</h3>
+            <p>Discover important questions, PYQs and study material.</p>
+        </div>
+
+    </div>
+</section>
+
+<section class="about" id="about">
+    <h2>Knowledge grows when it is shared.</h2>
+    <p>NoteVault brings students and academic resources together.</p>
+    <a href="/register" class="primary-btn">Join NoteVault →</a>
+</section>
+
+{% endblock %}

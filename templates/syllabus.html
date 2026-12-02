@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+
+{% block title %}Curriculum Syllabus | NoteVault{% endblock %}
+
+{% block content %}
+
+<section class="syllabus-section">
+
+    <div class="page-header">
+        <span class="dashboard-tag">OFFICIAL RRCE CURRICULUM</span>
+        <h1>First Year B.E. Syllabus (2025 Scheme)</h1>
+        <p>Verified syllabus, module topics, assessment patterns (CIE & SEE), and prescribed textbooks.</p>
+    </div>
+
+    <!-- Ordered Selection Bar: Branch -> Semester -> Subject -> Get Syllabus -->
+    <div class="selection-card" style="margin-bottom: 35px;">
+        <h3 class="selection-heading">Curriculum Hierarchy Navigation</h3>
+        <p class="selection-sub">Select your Branch, Semester, and Subject in order to retrieve the official syllabus.</p>
+
+        <form method="GET" action="{{ url_for('syllabus') }}" id="syllabusFilterForm" class="selection-grid" style="align-items: flex-end;">
+
+            <!-- 1. Branch -->
+            <div class="form-group" style="margin-bottom: 0;">
+                <label for="branchSelect">1. Engineering Branch</label>
+                <select id="branchSelect" name="branch" class="form-control" onchange="updateSubjectsAndSubmit()">
+                    {% for b in branches %}
+                        <option value="{{ b.code }}" {% if b.code == selected_branch %}selected{% endif %}>
+                            {{ b.code }} — {{ b.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 2. Semester -->
+            <div class="form-group" style="margin-bottom: 0;">
+                <label for="semesterSelect">2. Semester</label>
+                <select id="semesterSelect" name="semester" class="form-control" onchange="updateSubjectsAndSubmit()">
+                    <option value="1" {% if selected_semester == 1 %}selected{% endif %}>Semester 1 (2026-2027)</option>
+                    <option value="2" {% if selected_semester == 2 %}selected{% endif %}>Semester 2 (2026-2027)</option>
+                </select>
+            </div>
+
+            <!-- 3. Subject -->
+            <div class="form-group" style="margin-bottom: 0;">
+                <label for="subjectSelect">3. Subject</label>
+                <select id="subjectSelect" name="subject_id" class="form-control" onchange="this.form.submit()">
+                    {% if subjects %}
+                        {% for sub in subjects %}
+                            <option value="{{ sub.id }}" {% if selected_subject and selected_subject.id == sub.id %}selected{% endif %}>
+                                {{ sub.code }} — {{ sub.name }}
+                            </option>
+                        {% endfor %}
+                    {% else %}
+                        <option value="">No subjects found</option>
+                    {% endif %}
+                </select>
+            </div>
+
+            <div>
+                <button type="submit" class="primary-btn" style="border: none; padding: 13px 25px; cursor: pointer; height: 48px;">
+                    Get Syllabus ↗
+                </button>
+            </div>
+
+        </form>
+    </div>
+
+    <!-- Quick Subject Switcher Strip -->
+    {% if subjects %}
+        <div class="subject-quick-strip" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 25px;">
+            {% for s in subjects %}
+                <a href="{{ url_for('syllabus', branch=selected_branch, semester=selected_semester, subject_id=s.id) }}"
+                   class="quick-subject-tab {% if selected_subject and selected_subject.id == s.id %}active{% endif %}">
+                    {{ s.code }} ({{ s.name[:25] }}{% if s.name|length > 25 %}...{% endif %})
+                </a>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <!-- Selected Subject Syllabus Card -->
+    {% if selected_subject %}
+        <div class="syllabus-card" id="sub-{{ selected_subject.id }}">
+
+            <div class="syllabus-card-header">
+                <div>
+                    <span class="cycle-pill {{ selected_subject.cycle|lower }}">
+                        {{ selected_subject.cycle }} Cycle · {{ selected_subject.credits }} Credits · 
+                        Semester {{ selected_subject.semester }}
+                    </span>
+                    <h2>{{ selected_subject.name }}</h2>
+                    <span class="subject-code-badge">{{ selected_subject.code }}</span>
+                </div>
+
+                <a href="{{ url_for('find_notes', branch=selected_branch, semester=selected_semester) }}" class="browse-sub-notes-btn">
+                    Browse Notes for this Subject ↗
+                </a>
+            </div>
+
+            <!-- Module-Wise Content -->
+            <div class="syllabus-modules-list">
+                <h3>Module-Wise Course Content (5 Modules)</h3>
+                <div class="modules-grid">
+                    {% for mod in selected_subject.modules %}
+                        <div class="module-card">
+                            <div class="module-header">
+                                <span class="module-num-badge">Module {{ mod.module_number }}</span>
+                                <h4>{{ mod.title }}</h4>
+                            </div>
+                            <p class="module-desc">{{ mod.description }}</p>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Evaluation Pattern -->
+            {% if selected_subject.syllabus_detail %}
+                <div class="evaluation-grid">
+                    <div class="eval-box cie">
+                        <h4>📊 Continuous Internal Evaluation (CIE)</h4>
+                        <pre>{{ selected_subject.syllabus_detail.cie_pattern }}</pre>
+                    </div>
+
+                    <div class="eval-box see">
+                        <h4>📝 Semester End Examination (SEE)</h4>
+                        <pre>{{ selected_subject.syllabus_detail.see_pattern }}</pre>
+                    </div>
+                </div>
+
+                <!-- Textbooks -->
+                <div class="books-section">
+                    <div class="book-box">
+                        <strong>📚 Prescribed Textbooks:</strong>
+                        <pre>{{ selected_subject.syllabus_detail.textbooks }}</pre>
+                    </div>
+                    {% if selected_subject.syllabus_detail.reference_books %}
+                        <div class="book-box" style="margin-top: 15px;">
+                            <strong>📖 Reference Publications:</strong>
+                            <pre>{{ selected_subject.syllabus_detail.reference_books }}</pre>
+                        </div>
+                    {% endif %}
+                </div>
+            {% endif %}
+
+        </div>
+    {% else %}
+        <div class="empty-state-box">
+            <span style="font-size: 40px;">📖</span>
+            <h3>No subject selected</h3>
+            <p>Please select your branch, semester, and subject above to display the curriculum.</p>
+        </div>
+    {% endif %}
+
+</section>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function updateSubjectsAndSubmit() {
+    // When branch or semester changes, reset subject_id and submit to reload subjects list
+    const form = document.getElementById("syllabusFilterForm");
+    const subjectSelect = document.getElementById("subjectSelect");
+    subjectSelect.value = "";
+    form.submit();
+}
+</script>
+{% endblock %}

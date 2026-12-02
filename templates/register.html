@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}Register | NoteVault{% endblock %}
+
+{% block content %}
+
+<section class="auth-section">
+    <div class="auth-card">
+
+        <div class="auth-icon">🎓</div>
+
+        <h1>Create your account</h1>
+        <p>Join the NoteVault academic community at RRCE.</p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert {{ category }}">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST" action="{{ url_for('register') }}">
+
+            <div class="form-group">
+                <label>Full Name</label>
+                <input type="text" name="full_name" class="form-control" placeholder="Your full name" maxlength="100" required>
+            </div>
+
+            <div class="form-group">
+                <label>Email Address</label>
+                <input type="email" name="email" class="form-control" placeholder="Enter your email" required>
+            </div>
+
+            <div class="form-group">
+                <label>Role</label>
+                <select name="role" class="form-control" required>
+                    <option value="student" selected>Student</option>
+                    <option value="teacher">Teacher / Faculty</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Engineering Branch</label>
+                <select name="branch" class="form-control" required>
+                    <option value="">Select Branch</option>
+                    {% if branches %}
+                        {% for b in branches %}
+                            <option value="{{ b.code }}">{{ b.code }} — {{ b.name }}</option>
+                        {% endfor %}
+                    {% else %}
+                        <option value="CSE">CSE — Computer Science and Engineering</option>
+                        <option value="AIML">AIML — Artificial Intelligence and Machine Learning</option>
+                        <option value="ISE">ISE — Information Science and Engineering</option>
+                        <option value="ECE">ECE — Electronics and Communication</option>
+                        <option value="EEE">EEE — Electrical and Electronics</option>
+                        <option value="ME">ME — Mechanical Engineering</option>
+                        <option value="CE">CE — Civil Engineering</option>
+                    {% endif %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Semester</label>
+                <select name="semester" class="form-control" required>
+                    <option value="">Select Semester</option>
+                    {% for number in range(1, 9) %}
+                        <option value="{{ number }}">Semester {{ number }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" name="password" class="form-control" placeholder="Minimum 8 characters" minlength="8" required>
+            </div>
+
+            <div class="form-group">
+                <label>Confirm Password</label>
+                <input type="password" name="confirm_password" class="form-control" placeholder="Re-enter password" required>
+            </div>
+
+            <button type="submit" class="auth-submit" style="margin-top: 15px;">Create Account →</button>
+
+        </form>
+
+        <p class="auth-bottom">
+            Already registered?
+            <a href="{{ url_for('login') }}">Login here</a>
+        </p>
+
+    </div>
+</section>
+
+{% endblock %}

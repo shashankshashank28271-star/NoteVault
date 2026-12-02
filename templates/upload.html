@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+
+{% block title %}Upload Notes | NoteVault{% endblock %}
+
+{% block content %}
+
+<section class="upload-section">
+
+    <div class="page-header">
+        <span class="dashboard-tag">KNOWLEDGE SHARING</span>
+        <h1>Upload Academic Notes</h1>
+        <p>Contribute your verified notes, important questions, or PYQs to the RRCE community.</p>
+    </div>
+
+    <div class="upload-card">
+
+        <form method="POST" enctype="multipart/form-data" id="uploadForm">
+
+            <!-- 1. Academic Hierarchy -->
+            <div class="form-section-header">
+                <h3>1. Select Curriculum Hierarchy</h3>
+                <p>Choose where this note belongs in the official RRCE 2026–2027 curriculum.</p>
+            </div>
+
+            <div class="selection-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 25px;">
+
+                <div class="form-group">
+                    <label for="branchSelect">Branch *</label>
+                    <select id="branchSelect" name="branch" class="form-control" required>
+                        {% for b in branches %}
+                            <option value="{{ b.code }}" {% if user and user.branch_code == b.code %}selected{% endif %}>
+                                {{ b.code }} — {{ b.name }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="semesterSelect">Semester *</label>
+                    <select id="semesterSelect" name="semester" class="form-control" required>
+                        <option value="1" {% if user and user.semester == 1 %}selected{% endif %}>Semester 1</option>
+                        <option value="2" {% if user and user.semester == 2 %}selected{% endif %}>Semester 2</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="subjectSelect">Subject *</label>
+                    <select id="subjectSelect" name="subject_id" class="form-control" required>
+                        <option value="">Loading subjects...</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="moduleSelect">Module *</label>
+                    <select id="moduleSelect" name="module_id" class="form-control" required>
+                        <option value="">Select a subject first</option>
+                    </select>
+                </div>
+
+            </div>
+
+            <!-- 2. Resource Details -->
+            <div class="form-section-header">
+                <h3>2. Resource Details</h3>
+                <p>Provide a descriptive title and choose the resource classification.</p>
+            </div>
+
+            <div class="form-group">
+                <label for="titleInput">Note Title *</label>
+                <input
+                    type="text"
+                    id="titleInput"
+                    name="title"
+                    class="form-control"
+                    placeholder="e.g. Module 1: Comprehensive Notes on Polar Curves & Curvature"
+                    maxlength="200"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="descInput">Description (Optional)</label>
+                <textarea
+                    id="descInput"
+                    name="description"
+                    class="form-control"
+                    rows="3"
+                    placeholder="Key concepts covered, textbook problems solved, or lecture references..."
+                ></textarea>
+            </div>
+
+            <div class="form-group">
+                <label for="resourceTypeSelect">Resource Type *</label>
+                <select id="resourceTypeSelect" name="resource_type" class="form-control" required>
+                    <option value="notes">Academic Lecture Notes</option>
+                    <option value="important_questions">Important Questions / Question Bank</option>
+                    <option value="pyq">Previous Year Questions (PYQs) & Solutions</option>
+                </select>
+            </div>
+
+            <!-- 3. PDF File Upload -->
+            <div class="form-section-header">
+                <h3>3. Document Upload (PDF Only)</h3>
+                <p>Ensure your document is clean, readable, and not password-protected (Max: 25 MB).</p>
+            </div>
+
+            <div class="file-dropzone" id="dropzone">
+                <input
+                    type="file"
+                    id="pdfFileInput"
+                    name="file"
+                    accept=".pdf,application/pdf"
+                    class="file-input-hidden"
+                    required
+                >
+                <div class="dropzone-content">
+                    <span class="dropzone-icon">📄</span>
+                    <h4>Drag & Drop your PDF here, or <span class="browse-link">browse files</span></h4>
+                    <p class="dropzone-hint">Accepted format: <strong>.pdf only</strong> · Max file size: 25 MB</p>
+                    <div id="fileSelectedDisplay" class="file-selected-info" style="display: none;">
+                        <span id="selectedFileName"></span>
+                        <span id="selectedFileSize"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Contributor Notice -->
+            <div class="contributor-notice-box">
+                <span>ℹ️</span>
+                <div>
+                    <strong>Contributing as: {{ user.full_name }} ({{ user.role|capitalize }})</strong>
+                    <p>Your contribution will be attributed to your profile ({{ user.branch_code }}, Semester {{ user.semester }}). Your private personal data such as Date of Birth is never shared.</p>
+                </div>
+            </div>
+
+            <!-- Submit Button -->
+            <div class="upload-action-row">
+                <button type="submit" id="submitBtn" class="primary-btn upload-submit-btn">
+                    Verify & Upload Note →
+                </button>
+            </div>
+
+        </form>
+
+    </div>
+
+</section>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const branchSelect = document.getElementById("branchSelect");
+    const semesterSelect = document.getElementById("semesterSelect");
+    const subjectSelect = document.getElementById("subjectSelect");
+    const moduleSelect = document.getElementById("moduleSelect");
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("pdfFileInput");
+    const fileInfo = document.getElementById("fileSelectedDisplay");
+    const fileNameSpan = document.getElementById("selectedFileName");
+    const fileSizeSpan = document.getElementById("selectedFileSize");
+    const submitBtn = document.getElementById("submitBtn");
+
+    // Pre-populate query params if any
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramBranch = urlParams.get("branch");
+    const paramSemester = urlParams.get("semester");
+    const paramSubject = urlParams.get("subject_id");
+    const paramModule = urlParams.get("module_id");
+
+    if (paramBranch) branchSelect.value = paramBranch;
+    if (paramSemester) semesterSelect.value = paramSemester;
+
+    // Load Subjects
+    async function loadSubjects(selectedSubId = null) {
+        const branch = branchSelect.value;
+        const semester = semesterSelect.value;
+        subjectSelect.innerHTML = '<option value="">Loading subjects...</option>';
+        moduleSelect.innerHTML = '<option value="">Select a subject first</option>';
+
+        try {
+            const res = await fetch(`/api/curriculum/subjects?branch=${branch}&semester=${semester}`);
+            const subjects = await res.json();
+            subjectSelect.innerHTML = '';
+
+            if (subjects.length === 0) {
+                subjectSelect.innerHTML = '<option value="">No subjects found</option>';
+                return;
+            }
+
+            subjects.forEach(sub => {
+                const opt = document.createElement("option");
+                opt.value = sub.id;
+                opt.textContent = `${sub.code} — ${sub.name}`;
+                if (selectedSubId && selectedSubId == sub.id) {
+                    opt.selected = true;
+                }
+                subjectSelect.appendChild(opt);
+            });
+
+            loadModules(paramModule);
+        } catch (err) {
+            console.error("Failed to load subjects:", err);
+            subjectSelect.innerHTML = '<option value="">Error loading subjects</option>';
+        }
+    }
+
+    // Load Modules
+    async function loadModules(selectedModId = null) {
+        const subjectId = subjectSelect.value;
+        if (!subjectId) {
+            moduleSelect.innerHTML = '<option value="">Select a subject first</option>';
+            return;
+        }
+
+        moduleSelect.innerHTML = '<option value="">Loading modules...</option>';
+
+        try {
+            const res = await fetch(`/api/curriculum/modules?subject_id=${subjectId}`);
+            const modules = await res.json();
+            moduleSelect.innerHTML = '';
+
+            modules.forEach(mod => {
+                const opt = document.createElement("option");
+                opt.value = mod.id;
+                opt.textContent = `Module ${mod.module_number}: ${mod.title}`;
+                if (selectedModId && selectedModId == mod.id) {
+                    opt.selected = true;
+                }
+                moduleSelect.appendChild(opt);
+            });
+        } catch (err) {
+            console.error("Failed to load modules:", err);
+            moduleSelect.innerHTML = '<option value="">Error loading modules</option>';
+        }
+    }
+
+    // File Drag and Drop Handling
+    dropzone.addEventListener("click", () => fileInput.click());
+
+    dropzone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+    });
+
+    dropzone.addEventListener("dragleave", () => {
+        dropzone.classList.remove("dragover");
+    });
+
+    dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+        if (e.dataTransfer.files.length > 0) {
+            fileInput.files = e.dataTransfer.files;
+            handleFileSelected();
+        }
+    });
+
+    fileInput.addEventListener("change", handleFileSelected);
+
+    function handleFileSelected() {
+        if (fileInput.files.length > 0) {
+            const file = fileInput.files[0];
+
+            // Client side validation
+            if (!file.name.toLowerCase().endsWith(".pdf")) {
+                alert("Only PDF files (.pdf) are allowed.");
+                fileInput.value = "";
+                fileInfo.style.display = "none";
+                return;
+            }
+
+            if (file.size > 25 * 1024 * 1024) {
+                alert("File size exceeds 25 MB. Please select a smaller PDF.");
+                fileInput.value = "";
+                fileInfo.style.display = "none";
+                return;
+            }
+
+            fileNameSpan.textContent = `📄 ${file.name}`;
+            fileSizeSpan.textContent = `(${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+            fileInfo.style.display = "flex";
+        } else {
+            fileInfo.style.display = "none";
+        }
+    }
+
+    branchSelect.addEventListener("change", () => loadSubjects());
+    semesterSelect.addEventListener("change", () => loadSubjects());
+    subjectSelect.addEventListener("change", () => loadModules());
+
+    // Initial Load
+    loadSubjects(paramSubject);
+});
+</script>
+{% endblock %}

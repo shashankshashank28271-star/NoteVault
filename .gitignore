@@ -1,0 +1,36 @@
+# Environments and Secrets
+.env
+.env.local
+*.env
+
+# Python Virtual Environment
+.venv/
+venv/
+ENV/
+env/
+
+# Python Cache & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+
+# SQLite Database & Session Files
+instance/*.db
+instance/flask_session/
+instance/
+
+# Uploaded User Notes (PDFs)
+uploads/notes/*
+!uploads/notes/.gitkeep
+
+# Testing and Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE and OS Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+
+{% block title %}Find Notes | NoteVault{% endblock %}
+
+{% block content %}
+
+<section class="find-notes-section">
+
+    <div class="page-header">
+        <span class="dashboard-tag">ACADEMIC DISCOVERY</span>
+        <h1>Find Academic Notes</h1>
+        <p>Explore structured module-wise study materials contributed by RRCE students & faculty.</p>
+    </div>
+
+    <!-- Selection Bar -->
+    <div class="selection-card">
+        <h3 class="selection-heading">Structured Selection Navigation</h3>
+        <p class="selection-sub">Select your curriculum filters in sequence to browse verified notes.</p>
+
+        <div class="selection-grid">
+            <!-- 1. Branch -->
+            <div class="form-group">
+                <label for="branchSelect">1. Engineering Branch</label>
+                <select id="branchSelect" class="form-control">
+                    {% for b in branches %}
+                        <option value="{{ b.code }}" {% if b.code == default_branch %}selected{% endif %}>
+                            {{ b.code }} — {{ b.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 2. Semester -->
+            <div class="form-group">
+                <label for="semesterSelect">2. Semester</label>
+                <select id="semesterSelect" class="form-control">
+                    <option value="1" {% if default_semester == 1 %}selected{% endif %}>Semester 1 (2026-2027)</option>
+                    <option value="2" {% if default_semester == 2 %}selected{% endif %}>Semester 2 (2026-2027)</option>
+                </select>
+            </div>
+
+            <!-- 3. Subject -->
+            <div class="form-group">
+                <label for="subjectSelect">3. Subject</label>
+                <select id="subjectSelect" class="form-control">
+                    <option value="">Loading subjects...</option>
+                </select>
+            </div>
+
+            <!-- 4. Module -->
+            <div class="form-group">
+                <label for="moduleSelect">4. Module</label>
+                <select id="moduleSelect" class="form-control">
+                    <option value="">Select a subject first</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="selection-actions">
+            <button id="browseNotesBtn" class="primary-btn" style="border: none; cursor: pointer;">
+                View Available Notes →
+            </button>
+        </div>
+    </div>
+
+    <!-- Results Section -->
+    <div id="notesContainer" class="notes-results-section" style="margin-top: 40px;">
+        <div id="selectedHierarchyBanner" class="hierarchy-banner" style="display: none;">
+            <span id="hierarchyPath"></span>
+            <span id="resultsCountBadge" class="results-badge"></span>
+        </div>
+
+        <!-- Notes Grid Output -->
+        <div id="notesGrid" class="notes-display-grid"></div>
+
+        <!-- Empty State -->
+        <div id="emptyNotesState" class="empty-state-box" style="display: none;">
+            <span style="font-size: 48px;">📄</span>
+            <h3>No notes uploaded for this module yet</h3>
+            <p>Be the first contributor to share notes for this module!</p>
+            <a id="uploadForModuleBtn" href="{{ url_for('upload_note') }}" class="primary-btn" style="margin-top: 15px;">
+                + Upload Notes for this Module
+            </a>
+        </div>
+    </div>
+
+</section>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const branchSelect = document.getElementById("branchSelect");
+    const semesterSelect = document.getElementById("semesterSelect");
+    const subjectSelect = document.getElementById("subjectSelect");
+    const moduleSelect = document.getElementById("moduleSelect");
+    const browseBtn = document.getElementById("browseNotesBtn");
+    const notesContainer = document.getElementById("notesContainer");
+    const notesGrid = document.getElementById("notesGrid");
+    const emptyState = document.getElementById("emptyNotesState");
+    const hierarchyBanner = document.getElementById("selectedHierarchyBanner");
+    const hierarchyPath = document.getElementById("hierarchyPath");
+    const resultsCount = document.getElementById("resultsCountBadge");
+
+    // 1. Fetch Subjects when Branch or Semester changes
+    async function loadSubjects() {
+        const branch = branchSelect.value;
+        const semester = semesterSelect.value;
+        subjectSelect.innerHTML = '<option value="">Loading subjects...</option>';
+        moduleSelect.innerHTML = '<option value="">Select a subject first</option>';
+
+        try {
+            const res = await fetch(`/api/curriculum/subjects?branch=${branch}&semester=${semester}`);
+            const subjects = await res.json();
+            subjectSelect.innerHTML = '';
+
+            if (subjects.length === 0) {
+                subjectSelect.innerHTML = '<option value="">No subjects found</option>';
+                return;
+            }
+
+            subjects.forEach(sub => {
+                const opt = document.createElement("option");
+                opt.value = sub.id;
+                opt.textContent = `${sub.code} — ${sub.name}`;
+                subjectSelect.appendChild(opt);
+            });
+
+            // Automatically load modules for the first subject
+            loadModules();
+        } catch (err) {
+            console.error("Failed to load subjects:", err);
+            subjectSelect.innerHTML = '<option value="">Error loading subjects</option>';
+        }
+    }
+
+    // 2. Fetch Modules when Subject changes
+    async function loadModules() {
+        const subjectId = subjectSelect.value;
+        if (!subjectId) {
+            moduleSelect.innerHTML = '<option value="">Select a subject first</option>';
+            return;
+        }
+
+        moduleSelect.innerHTML = '<option value="">Loading modules...</option>';
+
+        try {
+            const res = await fetch(`/api/curriculum/modules?subject_id=${subjectId}`);
+            const modules = await res.json();
+            moduleSelect.innerHTML = '';
+
+            modules.forEach(mod => {
+                const opt = document.createElement("option");
+                opt.value = mod.id;
+                opt.textContent = `Module ${mod.module_number}: ${mod.title}`;
+                moduleSelect.appendChild(opt);
+            });
+
+            // Automatically load notes for the first module
+            loadNotes();
+        } catch (err) {
+            console.error("Failed to load modules:", err);
+            moduleSelect.innerHTML = '<option value="">Error loading modules</option>';
+        }
+    }
+
+    // 3. Fetch Notes for the selected Module
+    async function loadNotes() {
+        const moduleId = moduleSelect.value;
+        if (!moduleId) return;
+
+        const branchText = branchSelect.value;
+        const semText = `Semester ${semesterSelect.value}`;
+        const subText = subjectSelect.options[subjectSelect.selectedIndex]?.text || '';
+        const modText = moduleSelect.options[moduleSelect.selectedIndex]?.text || '';
+
+        hierarchyPath.innerHTML = `<strong>${branchText}</strong> › ${semText} › ${subText} › <strong>${modText}</strong>`;
+        hierarchyBanner.style.display = "flex";
+
+        notesGrid.innerHTML = '<p style="text-align:center; padding: 40px; color: var(--muted);">Searching for verified notes...</p>';
+        emptyState.style.display = "none";
+
+        try {
+            const res = await fetch(`/api/notes?module_id=${moduleId}`);
+            const notes = await res.json();
+
+            notesGrid.innerHTML = '';
+
+            if (notes.length === 0) {
+                resultsCount.textContent = "0 Notes Found";
+                emptyState.style.display = "block";
+                const uploadBtn = document.getElementById("uploadForModuleBtn");
+                uploadBtn.href = `/upload?branch=${branchSelect.value}&semester=${semesterSelect.value}&subject_id=${subjectSelect.value}&module_id=${moduleId}`;
+                return;
+            }
+
+            resultsCount.textContent = `${notes.length} ${notes.length === 1 ? 'Note' : 'Notes'} Found`;
+
+            notes.forEach(note => {
+                const card = document.createElement("div");
+                card.className = "note-item-card";
+
+                const badgeClass = note.uploader_role === 'teacher' ? 'badge-teacher' : 'badge-student';
+                const badgeLabel = note.uploader_role === 'teacher' ? '⭐ Faculty Contributor' : '🎓 Student Contributor';
+
+                let resourceBadge = '';
+                if (note.resource_type === 'pyq') {
+                    resourceBadge = '<span class="type-pill pyq">PYQ</span>';
+                } else if (note.resource_type === 'important_questions') {
+                    resourceBadge = '<span class="type-pill imp">Imp Questions</span>';
+                }
+
+                card.innerHTML = `
+                    <div class="note-card-top">
+                        <span class="contributor-pill ${badgeClass}">${badgeLabel}</span>
+                        ${resourceBadge}
+                    </div>
+                    <h3 class="note-title">${escapeHtml(note.title)}</h3>
+                    <p class="note-desc">${escapeHtml(note.description || 'No description provided.')}</p>
+
+                    <div class="note-meta-row">
+                        <span>👤 <strong>${escapeHtml(note.uploader_name)}</strong> (${note.uploader_branch || ''} Sem ${note.uploader_semester || 1})</span>
+                        <span>📅 ${note.created_at}</span>
+                    </div>
+
+                    <div class="note-stats-row">
+                        <span class="note-star-rating">⭐ <strong>${note.average_rating}</strong> (${note.rating_count} reviews)</span>
+                        <span class="note-doc-pages">📄 ${note.page_count} pages · ${(note.file_size / (1024 * 1024)).toFixed(2)} MB</span>
+                    </div>
+
+                    <div class="note-actions-row">
+                        <a href="/notes/view/${note.id}" class="view-btn">View Note ↗</a>
+                        <a href="/notes/download/${note.id}" class="download-btn">Download PDF 📥</a>
+                    </div>
+                `;
+
+                notesGrid.appendChild(card);
+            });
+
+        } catch (err) {
+            console.error("Failed to load notes:", err);
+            notesGrid.innerHTML = '<p style="color: red; text-align: center;">Error loading notes. Please try again.</p>';
+        }
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement("div");
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    // Event Listeners
+    branchSelect.addEventListener("change", loadSubjects);
+    semesterSelect.addEventListener("change", loadSubjects);
+    subjectSelect.addEventListener("change", loadModules);
+    moduleSelect.addEventListener("change", loadNotes);
+    browseBtn.addEventListener("click", loadNotes);
+
+    // Initial load
+    loadSubjects();
+});
+</script>
+{% endblock %}

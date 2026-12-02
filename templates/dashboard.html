@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard | NoteVault{% endblock %}
+
+{% block content %}
+
+<section class="dashboard">
+
+    <div class="dashboard-header">
+        <div>
+            <span class="dashboard-tag">
+                {% if user.role == 'teacher' %}FACULTY DASHBOARD{% else %}STUDENT DASHBOARD{% endif %}
+            </span>
+            <h1>Hello, {{ user.full_name }}! 👋</h1>
+            <p>Welcome to your personal NoteVault workspace for RRCE 2026–2027.</p>
+        </div>
+
+        <div style="display: flex; gap: 12px; align-items: center;">
+            <a href="{{ url_for('upload_note') }}" class="primary-btn" style="padding: 10px 18px; font-size: 14px;">+ Upload Note</a>
+            <a href="{{ url_for('logout') }}" class="logout-btn">Logout ↗</a>
+        </div>
+    </div>
+
+    <div class="profile-card">
+        <div class="profile-avatar">
+            {% if user.role == 'teacher' %}👨‍🏫{% else %}🎓{% endif %}
+        </div>
+        <div style="flex-grow: 1;">
+            <h2>{{ user.full_name }}</h2>
+            <p>{{ user.email }}</p>
+            <span>
+                <strong>{{ user.branch_code }}</strong> · Semester {{ user.semester }} · 
+                <span style="text-transform: capitalize; color: var(--purple); font-weight: 700;">{{ user.role }}</span>
+            </span>
+        </div>
+        <div class="profile-metric">
+            <span class="metric-val">{{ my_uploads_count }}</span>
+            <span class="metric-lbl">My Uploads</span>
+        </div>
+    </div>
+
+    <h2 class="dashboard-title">Your Academic Hub</h2>
+
+    <div class="dashboard-grid">
+
+        <a href="{{ url_for('find_notes') }}" class="dashboard-item">
+            <span>📚</span>
+            <h3>Find Notes</h3>
+            <p>Selection-based notes by branch, semester, subject & module.</p>
+        </a>
+
+        <a href="{{ url_for('upload_note') }}" class="dashboard-item">
+            <span>📤</span>
+            <h3>Upload Notes</h3>
+            <p>Share your verified study materials with the RRCE community.</p>
+        </a>
+
+        <a href="{{ url_for('syllabus') }}" class="dashboard-item">
+            <span>📖</span>
+            <h3>Find Syllabus</h3>
+            <p>Explore official 2026–2027 curriculum, modules & IA schemes.</p>
+        </a>
+
+        <a href="{{ url_for('profile') }}" class="dashboard-item">
+            <span>👤</span>
+            <h3>My Profile</h3>
+            <p>Manage your academic profile and contribution history.</p>
+        </a>
+
+    </div>
+
+    <!-- Recent Community Notes -->
+    <div style="margin-top: 50px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h2 class="dashboard-title" style="margin-bottom: 0;">Recently Shared Notes</h2>
+            <a href="{{ url_for('find_notes') }}" style="color: var(--purple); font-weight: 700; font-size: 14px;">Browse All →</a>
+        </div>
+
+        {% if recent_notes %}
+            <div class="notes-feed-grid">
+                {% for note in recent_notes %}
+                    <div class="note-feed-card">
+                        <div class="note-card-badge {{ note.uploader_role }}">
+                            {{ '⭐ Faculty Note' if note.uploader_role == 'teacher' else '🎓 Student Note' }}
+                        </div>
+                        <h4>{{ note.title }}</h4>
+                        <p class="note-feed-meta">
+                            {{ note.module.subject.code }} · Module {{ note.module.module_number }}
+                        </p>
+                        <div class="note-feed-footer">
+                            <span class="note-rating">⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
+                            <span class="note-pages">{{ note.page_count }} pages</span>
+                            <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">View Note</a>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state-box">
+                <span style="font-size: 40px;">📂</span>
+                <h3>No notes uploaded yet</h3>
+                <p>Be the first in your branch to share notes and help fellow students!</p>
+                <a href="{{ url_for('upload_note') }}" class="primary-btn" style="margin-top: 15px;">+ Upload First Note</a>
+            </div>
+        {% endif %}
+    </div>
+
+</section>
+
+{% endblock %}

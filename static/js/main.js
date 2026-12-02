@@ -1,0 +1,1 @@
+console.log("NoteVault initialized successfully!");
