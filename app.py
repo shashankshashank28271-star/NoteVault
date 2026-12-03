@@ -113,7 +113,24 @@ from services.storage_service import (
 load_dotenv()
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 IS_VERCEL = os.environ.get("VERCEL") == "1"
-INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
+if IS_VERCEL:
+    DATABASE_URL = os.environ.get("DATABASE_URL")
+    if not DATABASE_URL or DATABASE_URL.startswith("sqlite:"):
+        raise RuntimeError(
+            "Set DATABASE_URL to a persistent PostgreSQL database for Vercel."
+        )
+    if DATABASE_URL.startswith("postgres://"):
+        DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+    if DATABASE_URL.startswith("postgresql://"):
+        DATABASE_URL = DATABASE_URL.replace(
+            "postgresql://",
+            "postgresql+psycopg://",
+            1,
+        )
+    INSTANCE_DIR = None
+else:
+    DATABASE_URL = None
+    INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
 UPLOAD_FOLDER = (
     os.path.join("/tmp", "notevault-uploads", "notes")
     if IS_VERCEL
@@ -141,7 +158,10 @@ if not IS_VERCEL:
 app = Flask(__name__)
 app.config.update(
     SECRET_KEY=os.environ.get("SECRET_KEY", "dev-secret-key"),
-    SQLALCHEMY_DATABASE_URI=f"sqlite:///{os.path.join(INSTANCE_DIR, 'notevault.db')}",
+    SQLALCHEMY_DATABASE_URI=(
+        DATABASE_URL
+        or f"sqlite:///{os.path.join(INSTANCE_DIR, 'notevault.db')}"
+    ),
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     UPLOAD_FOLDER=UPLOAD_FOLDER,
     MAX_CONTENT_LENGTH=MAX_FILE_SIZE_BYTES,
@@ -161,6 +181,8 @@ db.init_app(app)
 
 def migrate_existing_schema():
     """Upgrade the existing SQLite database without dropping user data."""
+    if not app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:"):
+        return
     database_path = os.path.join(INSTANCE_DIR, "notevault.db")
     with sqlite3.connect(database_path, timeout=30) as connection:
         connection.execute("PRAGMA foreign_keys = OFF")
