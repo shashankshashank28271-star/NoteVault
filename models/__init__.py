@@ -1,4 +1,21 @@
-from .models import db, User, Branch, Subject, Module, Note, Rating, SyllabusDetail
+from .models import (
+    Branch,
+    CommunityLike,
+    CommunityPost,
+    CommunityReply,
+    Module,
+    Note,
+    NoteRequest,
+    PersonalNote,
+    Rating,
+    SupabaseAuthSession,
+    Subject,
+    SyllabusDetail,
+    SyllabusProgress,
+    Upvote,
+    User,
+    db,
+)
 
 __all__ = [
     "db",
@@ -9,4 +26,12 @@ __all__ = [
     "Note",
     "Rating",
     "SyllabusDetail",
+    "Upvote",
+    "PersonalNote",
+    "SyllabusProgress",
+    "NoteRequest",
+    "CommunityPost",
+    "CommunityReply",
+    "CommunityLike",
+    "SupabaseAuthSession",
 ]

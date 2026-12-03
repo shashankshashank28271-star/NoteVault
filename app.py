@@ -112,27 +112,19 @@ from services.storage_service import (
 
 load_dotenv()
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-IS_VERCEL = os.environ.get("VERCEL") == "1"
-if IS_VERCEL:
-    DATABASE_URL = os.environ.get("DATABASE_URL")
-    if not DATABASE_URL or DATABASE_URL.startswith("sqlite:"):
-        raise RuntimeError(
-            "Set DATABASE_URL to a persistent PostgreSQL database for Vercel."
-        )
-    if DATABASE_URL.startswith("postgres://"):
-        DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
-    if DATABASE_URL.startswith("postgresql://"):
-        DATABASE_URL = DATABASE_URL.replace(
-            "postgresql://",
-            "postgresql+psycopg://",
-            1,
-        )
-    INSTANCE_DIR = None
-else:
-    DATABASE_URL = None
-    INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+if DATABASE_URL and DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "postgresql://",
+        "postgresql+psycopg://",
+        1,
+    )
+INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
 UPLOAD_FOLDER = (
-    os.path.join("/tmp", "notevault-uploads", "notes")
+    "/tmp/uploads"
     if IS_VERCEL
     else os.path.join(BASE_DIR, "uploads", "notes")
 )
@@ -156,12 +148,14 @@ if not IS_VERCEL:
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 app = Flask(__name__)
+sqlite_database_uri = (
+    "sqlite:////tmp/notevault.db"
+    if IS_VERCEL
+    else f"sqlite:///{os.path.join(INSTANCE_DIR, 'notevault.db')}"
+)
 app.config.update(
-    SECRET_KEY=os.environ.get("SECRET_KEY", "dev-secret-key"),
-    SQLALCHEMY_DATABASE_URI=(
-        DATABASE_URL
-        or f"sqlite:///{os.path.join(INSTANCE_DIR, 'notevault.db')}"
-    ),
+    SECRET_KEY=os.environ.get("SECRET_KEY", "notevault-fallback-secret"),
+    SQLALCHEMY_DATABASE_URI=DATABASE_URL or sqlite_database_uri,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     UPLOAD_FOLDER=UPLOAD_FOLDER,
     MAX_CONTENT_LENGTH=MAX_FILE_SIZE_BYTES,

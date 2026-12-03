@@ -15,14 +15,20 @@ class User(db.Model):
     full_name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(256), nullable=False)
+    auth_user_id = db.Column(db.String(36), unique=True, nullable=True, index=True)
     role = db.Column(db.String(20), default="student", nullable=False)  # student, teacher, admin
     branch_code = db.Column(db.String(10), db.ForeignKey("branches.code"), nullable=True)
     semester = db.Column(db.Integer, default=1, nullable=False)
+    academic_year = db.Column(db.String(20), nullable=True)
     dob = db.Column(db.Date, nullable=True)  # Kept private; not exposed to viewers
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
     notes = db.relationship("Note", backref="uploader", lazy="dynamic", cascade="all, delete-orphan")
     ratings = db.relationship("Rating", backref="user", lazy="dynamic", cascade="all, delete-orphan")
+    upvotes = db.relationship("Upvote", backref="user", cascade="all, delete-orphan")
+    personal_notes = db.relationship("PersonalNote", backref="user", cascade="all, delete-orphan")
+    syllabus_progress = db.relationship("SyllabusProgress", backref="user", cascade="all, delete-orphan")
+    note_requests = db.relationship("NoteRequest", backref="requester", cascade="all, delete-orphan")
     branch = db.relationship("Branch", backref="enrolled_users")
 
     def to_dict(self, include_private=False):
@@ -33,6 +39,7 @@ class User(db.Model):
             "role": self.role,
             "branch_code": self.branch_code,
             "semester": self.semester,
+            "academic_year": self.academic_year,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
         if include_private:
@@ -130,15 +137,24 @@ class Note(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text, nullable=True)
-    module_id = db.Column(db.Integer, db.ForeignKey("modules.id"), nullable=False, index=True)
+    module_id = db.Column(db.Integer, db.ForeignKey("modules.id"), nullable=True, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     uploader_role = db.Column(db.String(20), default="student", nullable=False)  # student or teacher
-    resource_type = db.Column(db.String(30), default="notes", nullable=False)  # notes, pyq, important_questions
+    semester = db.Column(db.String(10), default="Sem 1", nullable=False)
+    branch = db.Column(db.String(10), default="CSE", nullable=False)
+    subject_code = db.Column(db.String(20), default="", nullable=False, index=True)
+    module_number = db.Column(db.String(30), default="Full Syllabus", nullable=False)
+    resource_type = db.Column(db.String(30), default="Study Notes", nullable=False)
+    exam_year = db.Column(db.String(4), nullable=True)
     file_path = db.Column(db.String(255), nullable=False)
+    file_url = db.Column(db.String(2048), nullable=True)
     original_filename = db.Column(db.String(255), nullable=False)
+    content_type = db.Column(db.String(100), default="application/pdf", nullable=False)
     file_size = db.Column(db.Integer, nullable=False)
     file_hash = db.Column(db.String(64), nullable=False, index=True)
     page_count = db.Column(db.Integer, default=0, nullable=False)
+    upvotes = db.Column(db.Integer, default=0, nullable=False)
+    downloads = db.Column(db.Integer, default=0, nullable=False)
     is_verified = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
@@ -147,6 +163,13 @@ class Note(db.Model):
         backref="note",
         lazy="dynamic",
         cascade="all, delete-orphan",
+    )
+    upvote_records = db.relationship("Upvote", backref="note", cascade="all, delete-orphan")
+    personal_notes = db.relationship("PersonalNote", backref="note", cascade="all, delete-orphan")
+    requests_fulfilled = db.relationship(
+        "NoteRequest",
+        backref="fulfilled_note",
+        foreign_keys="NoteRequest.fulfilled_note_id",
     )
 
     @property
@@ -170,9 +193,16 @@ class Note(db.Model):
             "uploader_branch": self.uploader.branch_code if self.uploader else "",
             "uploader_semester": self.uploader.semester if self.uploader else 1,
             "resource_type": self.resource_type,
+            "semester": self.semester,
+            "branch": self.branch,
+            "subject_code": self.subject_code,
+            "module_number": self.module_number,
+            "exam_year": self.exam_year,
             "original_filename": self.original_filename,
             "file_size": self.file_size,
             "page_count": self.page_count,
+            "upvotes": self.upvotes,
+            "downloads": self.downloads,
             "average_rating": self.average_rating,
             "rating_count": self.rating_count,
             "created_at": self.created_at.strftime("%b %d, %Y") if self.created_at else "",
@@ -190,6 +220,71 @@ class Rating(db.Model):
 
     __table_args__ = (
         db.UniqueConstraint("note_id", "user_id", name="uq_note_user_rating"),
+    )
+
+
+class Upvote(db.Model):
+    __tablename__ = "upvotes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    note_id = db.Column(db.Integer, db.ForeignKey("notes.id"), nullable=False, index=True)
+
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "note_id", name="uq_user_note_upvote"),
+    )
+
+
+class PersonalNote(db.Model):
+    __tablename__ = "personal_notes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    note_id = db.Column(db.Integer, db.ForeignKey("notes.id"), nullable=False, index=True)
+    content = db.Column(db.Text, default="", nullable=False)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "note_id", name="uq_user_note_scratchpad"),
+    )
+
+
+class SyllabusProgress(db.Model):
+    __tablename__ = "syllabus_progress"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    subject_code = db.Column(db.String(30), nullable=False, index=True)
+    module_number = db.Column(db.String(30), nullable=False)
+    completed = db.Column(db.Boolean, default=False, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "user_id",
+            "subject_code",
+            "module_number",
+            name="uq_user_subject_module_progress",
+        ),
+    )
+
+
+class NoteRequest(db.Model):
+    __tablename__ = "note_requests"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    subject_code = db.Column(db.String(30), nullable=False, index=True)
+    module_number = db.Column(db.String(30), nullable=False)
+    branch = db.Column(db.String(10), default="CSE", nullable=False)
+    semester = db.Column(db.String(10), default="Sem 1", nullable=False)
+    title = db.Column(db.String(200), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(20), default="open", nullable=False, index=True)
+    fulfilled_note_id = db.Column(db.Integer, db.ForeignKey("notes.id"), nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint("status IN ('open', 'fulfilled')", name="ck_note_request_status"),
     )
 
 
@@ -212,3 +307,69 @@ class SyllabusDetail(db.Model):
             "textbooks": self.textbooks,
             "reference_books": self.reference_books,
         }
+
+
+class CommunityPost(db.Model):
+    __tablename__ = "community_posts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    branch_code = db.Column(db.String(10), nullable=False, index=True)
+    content = db.Column(db.String(500), nullable=False)
+    image_path = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    author = db.relationship("User")
+    replies = db.relationship(
+        "CommunityReply",
+        backref="post",
+        lazy="select",
+        cascade="all, delete-orphan",
+        order_by="CommunityReply.created_at",
+    )
+    likes = db.relationship(
+        "CommunityLike",
+        backref="post",
+        lazy="select",
+        cascade="all, delete-orphan",
+    )
+
+
+class CommunityReply(db.Model):
+    __tablename__ = "community_replies"
+
+    id = db.Column(db.Integer, primary_key=True)
+    post_id = db.Column(
+        db.Integer, db.ForeignKey("community_posts.id"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    content = db.Column(db.String(500), nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    author = db.relationship("User")
+
+
+class CommunityLike(db.Model):
+    __tablename__ = "community_likes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    post_id = db.Column(
+        db.Integer, db.ForeignKey("community_posts.id"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("post_id", "user_id", name="uq_community_post_user_like"),
+    )
+
+
+class SupabaseAuthSession(db.Model):
+    __tablename__ = "supabase_auth_sessions"
+
+    session_id = db.Column(db.String(64), primary_key=True)
+    supabase_user_id = db.Column(db.String(36), nullable=False, index=True)
+    access_token_encrypted = db.Column(db.Text, nullable=False)
+    refresh_token_encrypted = db.Column(db.Text, nullable=False)
+    expires_at = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
