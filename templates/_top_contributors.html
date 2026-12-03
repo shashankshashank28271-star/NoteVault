@@ -1,0 +1,16 @@
+<ol class="top-contributors-list">
+    {% for contributor in top_contributors %}
+        <li class="top-contributor">
+            <span class="top-contributor-avatar" aria-hidden="true">
+                {{ contributor.name[:1]|upper }}
+            </span>
+            <span class="top-contributor-identity">
+                <strong>{{ contributor.name }}</strong>
+                <span>{{ contributor.email }}</span>
+            </span>
+            <strong class="top-contributor-count">
+                {{ contributor.upload_count }} Note{% if contributor.upload_count != 1 %}s{% endif %} Uploaded
+            </strong>
+        </li>
+    {% endfor %}
+</ol>

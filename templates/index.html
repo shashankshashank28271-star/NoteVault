@@ -26,7 +26,7 @@
         </p>
 
         <div class="hero-buttons">
-            <a href="/register" class="primary-btn">
+            <a href="{{ url_for('signup') }}" class="primary-btn">
                 Get Started →
             </a>
 
@@ -106,7 +106,7 @@
         <a href="{{ url_for('upload_note') }}" class="feature-card">
             <div class="feature-icon orange">📤</div>
             <h3>Share Knowledge</h3>
-            <p>Upload your PDF notes and help fellow students.</p>
+            <p>Upload PDF or Word notes and help fellow students.</p>
         </a>
 
         <a href="{{ url_for('syllabus') }}" class="feature-card">
@@ -124,10 +124,25 @@
     </div>
 </section>
 
+<section class="top-contributors-section" aria-labelledby="topContributorsHeading">
+    <div class="section-heading">
+        <span>COMMUNITY</span>
+        <h2 id="topContributorsHeading">Top Contributors</h2>
+        <p>Students sharing real study materials with the NoteVault community.</p>
+    </div>
+    {% if contributor_error %}
+        <p class="top-contributors-empty" role="status">{{ contributor_error }}</p>
+    {% elif top_contributors %}
+        {% include "_top_contributors.html" %}
+    {% else %}
+        <p class="top-contributors-empty">No contributors yet—upload the first note!</p>
+    {% endif %}
+</section>
+
 <section class="about" id="about">
     <h2>Knowledge grows when it is shared.</h2>
     <p>NoteVault brings students and academic resources together.</p>
-    <a href="/register" class="primary-btn">Join NoteVault →</a>
+    <a href="{{ url_for('signup') }}" class="primary-btn">Join NoteVault →</a>
 </section>
 
 {% endblock %}

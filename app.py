@@ -4,16 +4,19 @@ Flask application for academic resources, syllabus tracking, and community contr
 """
 
 import hashlib
+import json
 import os
 import re
+import secrets
 import sqlite3
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from io import BytesIO
 
 import pymupdf as fitz
 import requests
+from docx import Document
 from dotenv import load_dotenv
 from flask import (
     Flask,
@@ -30,12 +33,21 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
+from pypdf import PdfReader
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
 
-from curriculum import seed_curriculum_data
+from curriculum import (
+    BRANCHES_DATA,
+    REQUEST_RESOURCE_TYPES,
+    seed_curriculum_data,
+    subject_catalog_data,
+)
 from models import (
     Branch,
+    CommunityLike,
+    CommunityPost,
+    CommunityReply,
     Module,
     Note,
     NoteRequest,
@@ -48,8 +60,51 @@ from models import (
     User,
     db,
 )
-from services.ai_service import StudyGuideUnavailable, generate_study_guide
-from services.storage_service import create_pdf_url, delete_pdf, upload_pdf
+from services.ai_service import (
+    AIServiceUnavailable,
+    answer_question,
+    generate_flashcards,
+    generate_summary,
+)
+from services.auth_service import (
+    SECTION_OPTIONS,
+    academic_year_for_semester,
+    delete_auth_session,
+    exchange_oauth_code,
+    get_auth_access_token,
+    get_user_profile,
+    get_user_from_access_token,
+    save_user_profile,
+    sign_in_with_password,
+    sign_up_with_password,
+    store_auth_session,
+    start_google_oauth,
+    verify_email_token,
+)
+from services.note_repository import (
+    get_note_record,
+    insert_note_record,
+    remove_note_record,
+    set_note_active,
+    top_contributors as get_top_contributors,
+    update_cached_content,
+    find_cached_content,
+)
+from services.moderation_service import (
+    BLOCKED_MESSAGE,
+    MAX_CONTENT_LENGTH,
+    POST_RATE_LIMIT_MESSAGE,
+    validate_community_content,
+)
+from services.storage_service import (
+    create_community_image_url,
+    create_pdf_url,
+    delete_community_image,
+    delete_pdf,
+    log_note_activity,
+    upload_community_image,
+    upload_file,
+)
 
 # ==================================================
 # 1. APPLICATION SETUP & CONFIGURATION
@@ -57,19 +112,35 @@ from services.storage_service import create_pdf_url, delete_pdf, upload_pdf
 
 load_dotenv()
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
-UPLOAD_FOLDER = os.path.join(BASE_DIR, "uploads", "notes")
+IS_VERCEL = os.environ.get("VERCEL") == "1"
+INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
+UPLOAD_FOLDER = (
+    os.path.join("/tmp", "notevault-uploads", "notes")
+    if IS_VERCEL
+    else os.path.join(BASE_DIR, "uploads", "notes")
+)
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB max PDF limit
 SEMESTER_OPTIONS = [f"Sem {number}" for number in range(1, 9)]
 BRANCH_OPTIONS = ("CSE", "ISE", "ECE", "AIML", "ME", "CV", "EEE")
 RESOURCE_TYPES = ("Study Notes", "PYQ Paper", "Lab Manual")
+ACADEMIC_YEAR_OPTIONS = ("1st Year", "2nd Year", "3rd Year", "4th Year")
+PASSWORD_SPECIAL_CHARACTERS = '!@#$%^&*(),.?":{}|<>_-+='
+COMMUNITY_BRANCHES = tuple(
+    {
+        "code": "CV" if branch["code"] == "CE" else branch["code"],
+        "label": "Civil" if branch["code"] in {"CE", "CV"} else branch["code"],
+    }
+    for branch in BRANCHES_DATA
+)
+COMMUNITY_BRANCH_CODES = {branch["code"] for branch in COMMUNITY_BRANCHES}
 
-os.makedirs(INSTANCE_DIR, exist_ok=True)
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+if not IS_VERCEL:
+    os.makedirs(INSTANCE_DIR, exist_ok=True)
+    os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 app = Flask(__name__)
 app.config.update(
-    SECRET_KEY=os.getenv("NOTEVAULT_SECRET_KEY", "notevault-dev-secret-key-rrce-2026"),
+    SECRET_KEY=os.environ.get("SECRET_KEY", "dev-secret-key"),
     SQLALCHEMY_DATABASE_URI=f"sqlite:///{os.path.join(INSTANCE_DIR, 'notevault.db')}",
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     UPLOAD_FOLDER=UPLOAD_FOLDER,
@@ -98,10 +169,24 @@ def migrate_existing_schema():
             user_columns = {
                 row[1] for row in connection.execute("PRAGMA table_info(users)")
             }
-            if "points" not in user_columns:
+            if "academic_year" not in user_columns:
                 connection.execute(
-                    "ALTER TABLE users ADD COLUMN points INTEGER NOT NULL DEFAULT 0"
+                    "ALTER TABLE users ADD COLUMN academic_year VARCHAR(20)"
                 )
+            if "auth_user_id" not in user_columns:
+                connection.execute(
+                    "ALTER TABLE users ADD COLUMN auth_user_id VARCHAR(36)"
+                )
+                connection.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_auth_user_id "
+                    "ON users (auth_user_id)"
+                )
+
+            user_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(users)")
+            }
+            if "points" in user_columns:
+                connection.execute("ALTER TABLE users DROP COLUMN points")
 
             note_info = list(connection.execute("PRAGMA table_info(notes)"))
             note_columns = {row[1] for row in note_info}
@@ -117,6 +202,7 @@ def migrate_existing_schema():
                 "upvotes",
                 "downloads",
                 "file_url",
+                "content_type",
             }
             if required_columns.issubset(note_columns) and not module_id_is_required:
                 connection.execute("COMMIT")
@@ -148,6 +234,7 @@ def migrate_existing_schema():
                     file_path VARCHAR(255) NOT NULL,
                     file_url VARCHAR(2048),
                     original_filename VARCHAR(255) NOT NULL,
+                    content_type VARCHAR(100) NOT NULL DEFAULT 'application/pdf',
                     file_size INTEGER NOT NULL,
                     file_hash VARCHAR(64) NOT NULL,
                     page_count INTEGER NOT NULL DEFAULT 0,
@@ -187,6 +274,7 @@ def migrate_existing_schema():
                 ),
                 "exam_year": "NULL",
                 "file_url": "NULL",
+                "content_type": "'application/pdf'",
                 "upvotes": "0",
                 "downloads": "0",
             }
@@ -194,6 +282,7 @@ def migrate_existing_schema():
                 "id", "title", "description", "module_id", "user_id", "uploader_role",
                 "semester", "branch", "subject_code", "module_number", "resource_type",
                 "exam_year", "file_path", "file_url", "original_filename", "file_size",
+                "content_type",
                 "file_hash", "page_count", "upvotes", "downloads", "is_verified", "created_at",
             )
             source_expressions = []
@@ -256,22 +345,16 @@ def init_db_command():
 # 3. PDF VALIDATION HELPER
 # ==================================================
 
-def validate_pdf_file(file_storage, check_duplicate=True):
-    """
-    Validate an uploaded PDF file:
-    - Extension (.pdf) and non-empty size <= 25 MB
-    - PDF magic header (%PDF-)
-    - SHA-256 duplicate check
-    - PyMuPDF structural check (unencrypted, >= 1 readable page)
-    Returns: (is_valid, error_message, metadata_dict)
-    """
+def validate_upload_file(file_storage):
+    """Validate a PDF or DOCX upload and extract its plain text locally."""
     if not file_storage or not file_storage.filename:
         return False, "No file was selected for upload.", None
 
     filename = file_storage.filename.strip()
-    _, ext = os.path.splitext(filename)
-    if ext.lower() != ".pdf":
-        return False, "Invalid file format. Only PDF documents (.pdf) are permitted.", None
+    _, extension = os.path.splitext(filename)
+    extension = extension.lower()
+    if extension not in {".pdf", ".docx"}:
+        return False, "Invalid file format. Only PDF and DOCX documents are permitted.", None
 
     file_bytes = file_storage.read()
     file_size = len(file_bytes)
@@ -284,51 +367,50 @@ def validate_pdf_file(file_storage, check_duplicate=True):
         max_mb = MAX_FILE_SIZE_BYTES // (1024 * 1024)
         return False, f"File exceeds the maximum allowed size of {max_mb} MB.", None
 
-    if b"%PDF-" not in file_bytes[:1024]:
-        return False, "Invalid file signature. The uploaded file is not a valid PDF document.", None
-
     sha256_hash = hashlib.sha256(file_bytes).hexdigest()
-
-    if check_duplicate:
-        existing = Note.query.filter_by(file_hash=sha256_hash).first()
-        if existing:
-            return (
-                False,
-                f"Duplicate document detected! This identical PDF has already been uploaded "
-                f"under the title '{existing.title}'.",
-                None,
+    try:
+        if extension == ".pdf":
+            if b"%PDF-" not in file_bytes[:1024]:
+                return False, "Invalid file signature. The upload is not a valid PDF.", None
+            with fitz.open(stream=file_bytes, filetype="pdf") as document:
+                if document.is_encrypted:
+                    return False, "Password-protected PDFs cannot be uploaded.", None
+                page_count = document.page_count
+                if page_count < 1:
+                    return False, "The PDF file contains no pages.", None
+                document.load_page(0).get_text("text")
+            reader = PdfReader(BytesIO(file_bytes), strict=False)
+            if reader.is_encrypted:
+                return False, "Password-protected PDFs cannot be uploaded.", None
+            extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+            content_type = "application/pdf"
+        else:
+            document = Document(BytesIO(file_bytes))
+            text_parts = [paragraph.text for paragraph in document.paragraphs]
+            text_parts.extend(
+                cell.text
+                for table in document.tables
+                for row in table.rows
+                for cell in row.cells
             )
+            extracted_text = "\n".join(part for part in text_parts if part.strip())
+            page_count = 0
+            content_type = (
+                "application/vnd.openxmlformats-officedocument."
+                "wordprocessingml.document"
+            )
+    except Exception:
+        kind = "PDF" if extension == ".pdf" else "DOCX"
+        return False, f"{kind} verification failed: The file is corrupted or unreadable.", None
 
-    try:
-        doc = fitz.open(stream=file_bytes, filetype="pdf")
-    except Exception as exc:
-        return False, f"PDF verification failed: The file is corrupted or unreadable ({exc}).", None
-
-    try:
-        if doc.is_encrypted:
-            return False, "Password-protected or encrypted PDFs cannot be uploaded.", None
-
-        page_count = doc.page_count
-        if page_count < 1:
-            return False, "The PDF file contains no pages.", None
-
-        try:
-            page = doc.load_page(0)
-            _ = page.get_text("text")[:200]
-        except Exception:
-            return False, "The PDF structure is damaged and could not be rendered.", None
-
-        return True, None, {
-            "page_count": page_count,
-            "file_size": file_size,
-            "file_hash": sha256_hash,
-            "original_filename": filename,
-        }
-    except Exception as exc:
-        return False, f"Error validating PDF contents: {exc}", None
-    finally:
-        if not doc.is_closed:
-            doc.close()
+    return True, None, {
+        "page_count": page_count,
+        "file_size": file_size,
+        "file_hash": sha256_hash,
+        "original_filename": filename,
+        "content_type": content_type,
+        "extracted_text": extracted_text,
+    }
 
 
 # ==================================================
@@ -371,21 +453,24 @@ def base_subject_code(code, branch_code=None):
     return code
 
 
-def upload_subject_catalog():
-    """Build the upload dropdown catalog from the seeded RRCE curriculum."""
-    catalog = {branch: {} for branch in BRANCH_OPTIONS}
-    subjects = Subject.query.order_by(Subject.semester, Subject.code).all()
-    for branch in BRANCH_OPTIONS:
-        curriculum_branch = curriculum_branch_code(branch)
-        for subject in subjects:
-            if subject.branch_code != curriculum_branch:
-                continue
-            semester = f"Sem {subject.semester}"
-            subject_code = base_subject_code(subject.code, subject.branch_code)
-            choices = catalog[branch].setdefault(semester, [])
-            if not any(choice["code"] == subject_code for choice in choices):
-                choices.append({"code": subject_code, "name": subject.name})
-    return catalog
+def curriculum_subject_catalog():
+    """Return curriculum subject choices for the branch/semester selectors."""
+    return subject_catalog_data()
+
+
+def subject_choices_for(catalog, branch=None, semester=None):
+    branches = (branch,) if branch else BRANCH_OPTIONS
+    choices = []
+    seen_codes = set()
+    for branch_code in branches:
+        branch_catalog = catalog.get(branch_code, {})
+        semesters = (semester,) if semester else SEMESTER_OPTIONS
+        for semester_label_value in semesters:
+            for subject in branch_catalog.get(semester_label_value, []):
+                if subject["code"] not in seen_codes:
+                    choices.append(subject)
+                    seen_codes.add(subject["code"])
+    return choices
 
 
 def normalize_resource_type(raw_value):
@@ -399,6 +484,15 @@ def normalize_resource_type(raw_value):
     return value if value in RESOURCE_TYPES else None
 
 
+def storage_error_reason(error):
+    reason = str(error).strip() or type(error).__name__
+    for variable in ("SUPABASE_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
+        secret = os.getenv(variable)
+        if secret:
+            reason = reason.replace(secret, "[redacted]")
+    return " ".join(reason.split())[:300]
+
+
 def resolve_note_pdf_url(note):
     if note.file_path.startswith("notes/"):
         signed_url = create_pdf_url(note.file_path)
@@ -409,19 +503,15 @@ def resolve_note_pdf_url(note):
     return url_for("preview_note_pdf", note_id=note.id, _external=True)
 
 
-def read_note_pdf_bytes(note):
-    if note.file_path.startswith("notes/"):
-        response = requests.get(resolve_note_pdf_url(note), timeout=20)
-        response.raise_for_status()
-        if len(response.content) > MAX_FILE_SIZE_BYTES:
-            raise ValueError("The PDF exceeds the supported size limit.")
-        return response.content
-
-    local_path = os.path.join(app.config["UPLOAD_FOLDER"], note.file_path)
-    if not os.path.isfile(local_path):
-        raise FileNotFoundError("The stored PDF could not be found.")
-    with open(local_path, "rb") as pdf_file:
-        return pdf_file.read()
+def contributor_data():
+    try:
+        contributors = get_top_contributors()
+        if not isinstance(contributors, list):
+            raise TypeError("Top contributors query did not return a list")
+        return contributors, None
+    except Exception:
+        app.logger.exception("Could not load active NoteVault contributors from Supabase")
+        return [], "Top contributors are temporarily unavailable."
 
 
 def login_required(f):
@@ -445,6 +535,176 @@ def inject_user_context():
     }
 
 
+@app.template_filter("relative_time")
+def relative_time(value):
+    if not value:
+        return ""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    elapsed = max(0, int((datetime.now(timezone.utc) - value).total_seconds()))
+    if elapsed < 60:
+        return f"{elapsed}s ago"
+    if elapsed < 3600:
+        return f"{elapsed // 60}m ago"
+    if elapsed < 86400:
+        return f"{elapsed // 3600}h ago"
+    if elapsed < 2_592_000:
+        return f"{elapsed // 86400}d ago"
+    if elapsed < 31_536_000:
+        return f"{elapsed // 2_592_000}mo ago"
+    return f"{elapsed // 31_536_000}y ago"
+
+
+@app.template_filter("community_branch")
+def community_branch_label(branch_code):
+    if branch_code in {"CV", "CE"}:
+        return "Civil"
+    return branch_code or "Branch"
+
+
+def auth_response_value(response, key):
+    if isinstance(response, dict):
+        return response.get(key)
+    return getattr(response, key, None)
+
+
+def auth_error_message(error):
+    message = str(error).strip() or type(error).__name__
+    for variable in (
+        "NOTEVAULT_SECRET_KEY",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_ANON_KEY",
+        "SUPABASE_KEY",
+    ):
+        secret = os.getenv(variable)
+        if secret:
+            message = message.replace(secret, "[redacted]")
+    message = re.sub(
+        r"(?i)\b(access_token|refresh_token|code_verifier|auth_code|token_hash)"
+        r"([=:]\s*)[^\s&,\"']+",
+        r"\1\2[redacted]",
+        message,
+    )
+    message = re.sub(
+        r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
+        "[redacted-token]",
+        message,
+    )
+    return " ".join(message.split())[:500]
+
+
+def _local_user_from_profile(profile, supabase_user_id, email):
+    full_name = str(profile.get("full_name") or "").strip()
+    branch_code = str(profile.get("branch") or "").strip().upper()
+    if branch_code == "CV":
+        branch_code = "CE"
+    semester = parse_semester_number(profile.get("semester"))
+    academic_year = academic_year_for_semester(semester) if semester else None
+    if (
+        not full_name
+        or len(full_name) > 100
+        or not db.session.get(Branch, branch_code)
+        or not semester
+        or academic_year not in ACADEMIC_YEAR_OPTIONS
+    ):
+        raise ValueError("The saved profile is missing valid onboarding information.")
+
+    user = User.query.filter_by(auth_user_id=supabase_user_id).first()
+    if not user:
+        user = User.query.filter_by(email=email).first()
+    if not user:
+        user = User(
+            full_name=full_name,
+            email=email,
+            password_hash=generate_password_hash(secrets.token_urlsafe(32)),
+            role="student",
+        )
+        db.session.add(user)
+
+    user.auth_user_id = supabase_user_id
+    user.email = email
+    user.full_name = full_name
+    user.branch_code = branch_code
+    user.semester = semester
+    user.academic_year = academic_year
+    db.session.commit()
+    return user
+
+
+def set_authenticated_session(user, supabase_user_id, email, section=None):
+    session.clear()
+    session["user_id"] = user.id
+    session["user_name"] = user.full_name
+    session["user_role"] = user.role
+    session["branch_code"] = user.branch_code
+    session["semester"] = user.semester
+    session["academic_year"] = user.academic_year
+    session["section"] = section or ""
+    session["user_email"] = email
+    session["supabase_user_id"] = supabase_user_id
+    session.permanent = True
+
+
+def set_pending_onboarding_session(supabase_user_id, email, auth_session, full_name=None):
+    auth_session_id = store_auth_session(supabase_user_id, auth_session)
+    session.clear()
+    session["supabase_user_id"] = supabase_user_id
+    session["user_email"] = email
+    session["pending_full_name"] = (full_name or "").strip()[:100]
+    session["supabase_auth_session_id"] = auth_session_id
+    session.permanent = True
+
+
+def complete_supabase_auth(auth_user, auth_session):
+    user_id = auth_response_value(auth_user, "id")
+    email = str(auth_response_value(auth_user, "email") or "").strip().lower()
+    if not user_id or not email:
+        raise ValueError("Supabase did not return a valid user identity.")
+
+    access_token = auth_response_value(auth_session, "access_token")
+    try:
+        profile = get_user_profile(user_id, access_token)
+    except Exception:
+        app.logger.exception("Supabase user_profiles lookup failed after authentication")
+        profile = None
+    if (
+        profile
+        and profile.get("onboarding_completed")
+        and profile.get("section") in SECTION_OPTIONS
+    ):
+        user = _local_user_from_profile(profile, str(user_id), email)
+        set_authenticated_session(
+            user,
+            str(user_id),
+            email,
+            section=profile.get("section"),
+        )
+        return redirect(url_for("dashboard"))
+
+    user_metadata = auth_response_value(auth_user, "user_metadata") or {}
+    full_name = (
+        user_metadata.get("full_name")
+        or user_metadata.get("name")
+        or auth_response_value(auth_user, "full_name")
+        or ""
+    )
+    set_pending_onboarding_session(str(user_id), email, auth_session, full_name)
+    return redirect(url_for("onboarding"))
+
+
+def validate_signup_password(password):
+    errors = []
+    if len(password) < 8:
+        errors.append("at least 8 characters")
+    if not re.search(r"[A-Z]", password):
+        errors.append("an uppercase letter")
+    if not re.search(r"[0-9]", password):
+        errors.append("a number")
+    if not any(character in PASSWORD_SPECIAL_CHARACTERS for character in password):
+        errors.append("a special symbol")
+    return errors
+
+
 # ==================================================
 # 5. PUBLIC & AUTHENTICATION ROUTES
 # ==================================================
@@ -452,92 +712,19 @@ def inject_user_context():
 @app.route("/")
 def home():
     """Landing page."""
-    return render_template("index.html")
-
-
-@app.route("/register", methods=["GET", "POST"])
-def register():
-    """Student and Teacher Registration."""
-    if "user_id" in session:
-        return redirect(url_for("dashboard"))
-
-    branches = Branch.query.filter_by(is_active=True).all()
-
-    if request.method == "POST":
-        full_name = request.form.get("full_name", "").strip()
-        email = request.form.get("email", "").strip().lower()
-        branch_code = request.form.get("branch", "").strip().upper()
-        semester_str = request.form.get("semester", "").strip()
-        password = request.form.get("password", "")
-        confirm_password = request.form.get("confirm_password", "")
-        role = request.form.get("role", "student").strip().lower()
-
-        if not all([full_name, email, branch_code, semester_str, password, confirm_password]):
-            flash("Please complete all required fields.", "error")
-            return render_template("register.html", branches=branches)
-
-        if len(full_name) > 100 or len(email) > 120:
-            flash("Name or email is too long.", "error")
-            return render_template("register.html", branches=branches)
-
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-            flash("Enter a valid email address.", "error")
-            return render_template("register.html", branches=branches)
-
-        if not db.session.get(Branch, branch_code):
-            flash("Please select a valid engineering branch.", "error")
-            return render_template("register.html", branches=branches)
-
-        if not semester_str.isdigit() or not (1 <= int(semester_str) <= 8):
-            flash("Please select a valid semester (1 to 8).", "error")
-            return render_template("register.html", branches=branches)
-
-        if len(password) < 8:
-            flash("Password must contain at least 8 characters.", "error")
-            return render_template("register.html", branches=branches)
-
-        if password != confirm_password:
-            flash("Passwords do not match.", "error")
-            return render_template("register.html", branches=branches)
-
-        if User.query.filter_by(email=email).first():
-            flash("An account with this email already exists. Please login.", "error")
-            return redirect(url_for("login"))
-
-        new_user = User(
-            full_name=full_name,
-            email=email,
-            password_hash=generate_password_hash(password),
-            role="teacher" if role == "teacher" else "student",
-            branch_code=branch_code,
-            semester=int(semester_str),
-        )
-
-        try:
-            db.session.add(new_user)
-            db.session.commit()
-
-            session.clear()
-            session["user_id"] = new_user.id
-            session["user_name"] = new_user.full_name
-            session["user_role"] = new_user.role
-            session["branch_code"] = new_user.branch_code
-            session["semester"] = new_user.semester
-            session.permanent = True
-
-            flash("Registration successful! Welcome to NoteVault.", "success")
-            return redirect(url_for("dashboard"))
-        except Exception:
-            db.session.rollback()
-            app.logger.exception("User registration failed")
-            flash("Could not complete registration. Please try again.", "error")
-
-    return render_template("register.html", branches=branches)
+    contributors, contributor_error = contributor_data()
+    return render_template(
+        "index.html",
+        top_contributors=contributors,
+        contributor_error=contributor_error,
+    )
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    """User Login."""
+    """Sign in with a confirmed Supabase email/password account."""
+    if session.get("supabase_user_id") and not session.get("user_id"):
+        return redirect(url_for("onboarding"))
     if "user_id" in session:
         return redirect(url_for("dashboard"))
 
@@ -547,34 +734,340 @@ def login():
 
         if not email or not password:
             flash("Enter your email and password.", "error")
-            return render_template("login.html")
+            return render_template("login.html", auth_view="signin")
 
-        user = User.query.filter_by(email=email).first()
-        if not user or not check_password_hash(user.password_hash, password):
-            flash("Invalid email or password. Please try again.", "error")
-            return render_template("login.html")
+        if app.config.get("AUTH_TEST_LOCAL_LOGIN"):
+            local_user = User.query.filter_by(email=email).first()
+            if local_user:
+                if check_password_hash(local_user.password_hash, password):
+                    session.clear()
+                    session["user_id"] = local_user.id
+                    session["user_name"] = local_user.full_name
+                    session["user_role"] = local_user.role
+                    session["branch_code"] = local_user.branch_code
+                    session["semester"] = local_user.semester
+                    session["academic_year"] = local_user.academic_year
+                    session.permanent = True
+                    return redirect(url_for("dashboard"))
+                flash("Invalid email or password. Please try again.", "error")
+                return render_template("login.html", auth_view="signin")
 
-        session.clear()
-        session["user_id"] = user.id
-        session["user_name"] = user.full_name
-        session["user_role"] = user.role
-        session["branch_code"] = user.branch_code
-        session["semester"] = user.semester
-        session.permanent = True
+        try:
+            auth_response = sign_in_with_password(email, password)
+        except Exception as error:
+            app.logger.exception("Supabase email sign-in failed")
+            flash(auth_error_message(error), "error")
+            return render_template("login.html", auth_view="signin")
 
-        next_page = request.args.get("next")
-        if next_page and next_page.startswith("/") and not next_page.startswith("//"):
-            return redirect(next_page)
+        auth_user = auth_response_value(auth_response, "user")
+        auth_session = auth_response_value(auth_response, "session")
+        if not auth_user or not auth_session:
+            flash("Please verify your email address before signing in.", "error")
+            return render_template("login.html", auth_view="signin")
+        confirmed_at = (
+            auth_response_value(auth_user, "email_confirmed_at")
+            or auth_response_value(auth_user, "confirmed_at")
+        )
+        if not confirmed_at:
+            flash("Please verify your email address before signing in.", "error")
+            return render_template("login.html", auth_view="signin")
+        try:
+            return complete_supabase_auth(auth_user, auth_session)
+        except Exception as error:
+            db.session.rollback()
+            app.logger.exception("Could not complete the Supabase sign-in")
+            flash(auth_error_message(error), "error")
+            return render_template("login.html", auth_view="signin"), 503
 
-        flash(f"Welcome back, {user.full_name}!", "success")
+    return render_template(
+        "login.html",
+        auth_view=request.args.get("view", "signin"),
+    )
+
+
+@app.route("/signup", methods=["GET", "POST"])
+def signup():
+    """Create an email/password account through Supabase Auth."""
+    if session.get("supabase_user_id") and not session.get("user_id"):
+        return redirect(url_for("onboarding"))
+    if "user_id" in session:
         return redirect(url_for("dashboard"))
 
-    return render_template("login.html")
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 120:
+            flash("Enter a valid email address.", "error")
+            return render_template("login.html", auth_view="signup")
+        password_errors = validate_signup_password(password)
+        if password_errors:
+            flash(
+                "Password must include " + ", ".join(password_errors) + ".",
+                "error",
+            )
+            return render_template("login.html", auth_view="signup")
+        if password != confirm_password:
+            flash("The password fields do not match.", "error")
+            return render_template("login.html", auth_view="signup")
+
+        callback_url = url_for("auth_callback", _external=True)
+        try:
+            sign_up_with_password(email, password, callback_url)
+        except Exception as error:
+            if "already registered" in str(error).casefold():
+                flash("An account with that email already exists. Please sign in.", "error")
+            else:
+                app.logger.exception("Supabase email sign-up failed")
+                flash("Could not create your account. Please try again.", "error")
+            return render_template("login.html", auth_view="signup")
+
+        flash(
+            "Account created. Check your email inbox and confirm your email address "
+            "before signing in.",
+            "success",
+        )
+        return redirect(url_for("login"))
+
+    return render_template("login.html", auth_view="signup")
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    """Keep the former registration URL as an alias for the new sign-up view."""
+    return signup()
+
+
+@app.route("/auth/google")
+def auth_google():
+    if "user_id" in session:
+        return redirect(url_for("dashboard"))
+    if session.get("supabase_user_id"):
+        return redirect(url_for("onboarding"))
+    try:
+        callback_url = url_for("auth_callback", _external=True)
+        session["google_oauth_pending"] = True
+        response = start_google_oauth(
+            callback_url,
+            query_params={"prompt": "select_account"},
+        )
+        if not session.get("pkce_code_verifier"):
+            raise RuntimeError("Supabase did not create an OAuth code verifier.")
+        oauth_url = auth_response_value(response, "url")
+        if not oauth_url:
+            raise RuntimeError("Supabase did not return a Google OAuth URL.")
+        return redirect(oauth_url)
+    except Exception as error:
+        session.pop("google_oauth_pending", None)
+        session.pop("pkce_code_verifier", None)
+        app.logger.exception("Could not start Google OAuth")
+        flash(auth_error_message(error), "error")
+        return redirect(url_for("login"))
+
+
+@app.route("/auth/callback", methods=["GET", "POST"])
+def auth_callback():
+    if request.method == "POST":
+        if not session.get("google_oauth_pending"):
+            flash("Google sign-in was not started in this browser session.", "error")
+            return redirect(url_for("login"))
+        payload = request.get_json(silent=True) or {}
+        access_token = payload.get("access_token")
+        refresh_token = payload.get("refresh_token")
+        if not access_token or not refresh_token:
+            flash("Google did not return a complete sign-in session.", "error")
+            return redirect(url_for("login"))
+        try:
+            auth_response = get_user_from_access_token(access_token)
+            auth_user = auth_response_value(auth_response, "user")
+            if not auth_user:
+                raise ValueError("Supabase did not return a user for this sign-in.")
+            expires_at = payload.get("expires_at")
+            if not expires_at:
+                expires_in = int(payload.get("expires_in") or 3600)
+                expires_at = int(datetime.now(timezone.utc).timestamp()) + expires_in
+            auth_session = {
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "expires_at": int(expires_at),
+            }
+            session.pop("google_oauth_pending", None)
+            session.pop("pkce_code_verifier", None)
+            return complete_supabase_auth(auth_user, auth_session)
+        except Exception as error:
+            db.session.rollback()
+            app.logger.exception("Supabase fragment-token callback could not be completed")
+            session.pop("google_oauth_pending", None)
+            session.pop("pkce_code_verifier", None)
+            flash(auth_error_message(error), "error")
+            return redirect(url_for("login"))
+
+    if request.args.get("error"):
+        session.pop("google_oauth_pending", None)
+        session.pop("pkce_code_verifier", None)
+        error_message = (
+            request.args.get("error_description")
+            or request.args.get("error")
+        )
+        flash(auth_error_message(RuntimeError(error_message)), "error")
+        return redirect(url_for("login"))
+    code = request.args.get("code", "").strip()
+    token_hash = request.args.get("token_hash", "").strip()
+    if not code and not token_hash:
+        return render_template("oauth_callback.html")
+    try:
+        if code:
+            auth_response = exchange_oauth_code(
+                code,
+                code_verifier=session.get("pkce_code_verifier"),
+            )
+            session.pop("google_oauth_pending", None)
+        else:
+            token_type = request.args.get("type", "email").strip().lower()
+            if token_type not in {"email", "signup"}:
+                flash("This confirmation link type is not supported.", "error")
+                return redirect(url_for("login"))
+            auth_response = verify_email_token(token_hash, token_type)
+        auth_user = auth_response_value(auth_response, "user")
+        auth_session = auth_response_value(auth_response, "session")
+        if not auth_user:
+            raise ValueError("Supabase did not return a user for this sign-in.")
+        if not auth_session:
+            raise ValueError("Supabase did not return a session for this sign-in.")
+        return complete_supabase_auth(auth_user, auth_session)
+    except Exception as error:
+        db.session.rollback()
+        app.logger.exception("Supabase OAuth callback could not be completed")
+        session.pop("google_oauth_pending", None)
+        session.pop("pkce_code_verifier", None)
+        flash(auth_error_message(error), "error")
+        return redirect(url_for("login"))
+
+
+@app.route("/onboarding", methods=["GET", "POST"])
+def onboarding():
+    supabase_user_id = session.get("supabase_user_id")
+    email = session.get("user_email")
+    if not supabase_user_id or not email:
+        if session.get("user_id"):
+            return redirect(url_for("dashboard"))
+        flash("Please sign in to complete your profile.", "error")
+        return redirect(url_for("login"))
+
+    auth_session_id = session.get("supabase_auth_session_id")
+    try:
+        access_token = get_auth_access_token(auth_session_id)
+    except Exception as error:
+        db.session.rollback()
+        app.logger.exception("Could not restore the pending Supabase auth session")
+        flash(auth_error_message(error), "error")
+        return render_template(
+            "onboarding.html",
+            branches=BRANCHES_DATA,
+            semester_options=range(1, 9),
+            section_options=SECTION_OPTIONS,
+            full_name=session.get("pending_full_name", ""),
+        ), 503
+
+    try:
+        existing_profile = get_user_profile(supabase_user_id, access_token)
+        if (
+            existing_profile
+            and existing_profile.get("onboarding_completed")
+            and existing_profile.get("section") in SECTION_OPTIONS
+        ):
+            user = _local_user_from_profile(existing_profile, supabase_user_id, email)
+            delete_auth_session(auth_session_id)
+            set_authenticated_session(
+                user,
+                supabase_user_id,
+                email,
+                section=existing_profile.get("section"),
+            )
+            return redirect(url_for("dashboard"))
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Supabase user_profiles lookup failed during onboarding")
+        existing_profile = None
+
+    if request.method == "POST":
+        full_name = request.form.get("full_name", "").strip()
+        branch = request.form.get("branch", "").strip().upper()
+        semester = parse_semester_number(request.form.get("semester"))
+        section = request.form.get("section", "").strip()
+        academic_year = academic_year_for_semester(semester) if semester else None
+        valid_branches = {branch_info["code"] for branch_info in BRANCHES_DATA}
+        if (
+            not full_name
+            or len(full_name) > 100
+            or branch not in valid_branches
+            or not semester
+            or section not in SECTION_OPTIONS
+        ):
+            flash("Complete each field with a valid profile option.", "error")
+            return render_template(
+                "onboarding.html",
+                branches=BRANCHES_DATA,
+                semester_options=range(1, 9),
+                section_options=SECTION_OPTIONS,
+                full_name=full_name,
+            ), 400
+
+        profile = {
+            "user_id": supabase_user_id,
+            "email": email,
+            "full_name": full_name,
+            "branch": branch,
+            "semester": semester,
+            "academic_year": academic_year,
+            "section": section,
+            "onboarding_completed": True,
+        }
+        try:
+            save_user_profile(profile, access_token)
+            user = _local_user_from_profile(profile, supabase_user_id, email)
+            delete_auth_session(session.get("supabase_auth_session_id"))
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Could not save the user's onboarding profile")
+            flash("Your profile could not be saved. Please try again.", "error")
+            return render_template(
+                "onboarding.html",
+                branches=BRANCHES_DATA,
+                semester_options=range(1, 9),
+                section_options=SECTION_OPTIONS,
+                full_name=full_name,
+            ), 503
+
+        set_authenticated_session(
+            user,
+            supabase_user_id,
+            email,
+            section=section,
+        )
+        flash(f"Welcome to NoteVault, {user.full_name}!", "success")
+        return redirect(url_for("dashboard"))
+
+    return render_template(
+        "onboarding.html",
+        branches=BRANCHES_DATA,
+        semester_options=range(1, 9),
+        section_options=SECTION_OPTIONS,
+        full_name=session.get("pending_full_name", ""),
+    )
 
 
 @app.route("/logout")
 def logout():
     """Logout current user."""
+    auth_session_id = session.get("supabase_auth_session_id")
+    if auth_session_id:
+        try:
+            delete_auth_session(auth_session_id)
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Could not remove the pending Supabase auth session")
     session.clear()
     flash("You have logged out successfully.", "success")
     return redirect(url_for("home"))
@@ -599,16 +1092,19 @@ def dashboard():
         .limit(6)
         .all()
     )
-    my_uploads_count = Note.query.filter_by(user_id=user.id).count()
-    leaderboard = User.query.order_by(User.points.desc(), User.full_name.asc()).limit(5).all()
+    my_notes = Note.query.filter_by(user_id=user.id).order_by(Note.created_at.desc()).all()
+    my_uploads_count = len(my_notes)
+    top_contributors, contributor_error = contributor_data()
     syllabus_progress = syllabus_completion_for_user(user)
 
     return render_template(
         "dashboard.html",
         user=user,
         recent_notes=recent_notes,
+        my_notes=my_notes,
         my_uploads_count=my_uploads_count,
-        leaderboard=leaderboard,
+        top_contributors=top_contributors,
+        contributor_error=contributor_error,
         syllabus_progress=syllabus_progress,
     )
 
@@ -644,6 +1140,13 @@ def find_notes():
     user = get_current_user()
     selected_branch = normalize_branch(request.args.get("branch")) or ""
     selected_semester = semester_label(request.args.get("semester")) or ""
+    subject_catalog = curriculum_subject_catalog()
+    subject_choices = subject_choices_for(
+        subject_catalog, selected_branch or None, selected_semester or None
+    )
+    selected_subject_code = request.args.get("subject_code", "").strip().upper()
+    if selected_subject_code not in {subject["code"] for subject in subject_choices}:
+        selected_subject_code = ""
     selected_module = request.args.get("module_number", "").strip()
     if selected_module not in [f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"]:
         selected_module = ""
@@ -658,6 +1161,8 @@ def find_notes():
         query = query.filter_by(branch=selected_branch)
     if selected_semester:
         query = query.filter_by(semester=selected_semester)
+    if selected_subject_code:
+        query = query.filter_by(subject_code=selected_subject_code)
     if selected_module:
         query = query.filter_by(module_number=selected_module)
     if selected_resource:
@@ -668,7 +1173,6 @@ def find_notes():
             or_(
                 Note.title.ilike(term),
                 Note.description.ilike(term),
-                Note.subject_code.ilike(term),
             )
         )
     if sort_by == "upvotes":
@@ -703,10 +1207,13 @@ def find_notes():
         my_upvotes=my_upvotes,
         branch_options=BRANCH_OPTIONS,
         semester_options=SEMESTER_OPTIONS,
+        subject_catalog=subject_catalog,
+        subject_choices=subject_choices,
         resource_types=RESOURCE_TYPES,
         module_options=[f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"],
         selected_branch=selected_branch,
         selected_semester=selected_semester,
+        selected_subject_code=selected_subject_code,
         selected_module=selected_module,
         selected_resource=selected_resource,
         keyword=keyword,
@@ -717,9 +1224,9 @@ def find_notes():
 @app.route("/upload", methods=["GET", "POST"])
 @login_required
 def upload_note():
-    """Validate metadata and upload a PDF directly to Supabase Storage."""
-    user = get_current_user()
-    if not user:
+    """Validate and store a PDF or DOCX plus locally extracted plain text."""
+    current_user = get_current_user()
+    if not current_user:
         session.clear()
         return redirect(url_for("login"))
 
@@ -731,12 +1238,12 @@ def upload_note():
             flash("That note request is no longer open.", "error")
             return redirect(url_for("note_requests"))
 
-    subject_catalog = upload_subject_catalog()
+    subject_catalog = curriculum_subject_catalog()
 
     def render_upload_form():
         return render_template(
             "upload.html",
-            user=user,
+            user=current_user,
             branch_options=BRANCH_OPTIONS,
             semester_options=SEMESTER_OPTIONS,
             resource_types=RESOURCE_TYPES,
@@ -752,10 +1259,6 @@ def upload_note():
         semester_value = semester_label(request.form.get("semester"))
         semester_number = parse_semester_number(semester_value)
         subject_code = request.form.get("subject_code", "").strip().upper()
-        if subject_code == "__custom__":
-            subject_code = request.form.get("custom_subject_code", "").strip().upper()
-        subject_id_str = request.form.get("subject_id", "").strip()
-        module_id_str = request.form.get("module_id", "").strip()
         module_value = request.form.get("module_number", "").strip()
         resource_type = normalize_resource_type(request.form.get("resource_type", "Study Notes"))
         exam_year = request.form.get("exam_year", "").strip()
@@ -771,26 +1274,14 @@ def upload_note():
             flash("Note title must be 200 characters or fewer.", "error")
             return render_upload_form()
 
-        if not subject_code:
-            try:
-                legacy_subject_id = int(subject_id_str)
-                legacy_subject = db.session.get(Subject, legacy_subject_id)
-            except (TypeError, ValueError):
-                legacy_subject = None
-            if legacy_subject:
-                subject_code = base_subject_code(legacy_subject.code, legacy_subject.branch_code)
-                try:
-                    legacy_module_id = int(module_id_str)
-                    legacy_module = Module.query.filter_by(
-                        id=legacy_module_id, subject_id=legacy_subject.id
-                    ).first()
-                except (TypeError, ValueError):
-                    legacy_module = None
-                if legacy_module:
-                    module_value = f"Module {legacy_module.module_number}"
-
-        if not subject_code or len(subject_code) > 20:
-            flash("Enter a valid subject code.", "error")
+        allowed_subject_codes = {
+            subject["code"]
+            for subject in subject_choices_for(
+                subject_catalog, branch_code, semester_value
+            )
+        }
+        if subject_code not in allowed_subject_codes:
+            flash("Select a subject from the chosen branch and semester.", "error")
             return render_upload_form()
 
         allowed_modules = [f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"]
@@ -813,6 +1304,9 @@ def upload_note():
                 if base_subject_code(candidate.code, candidate.branch_code) == subject_code:
                     subject = candidate
                     break
+        if not subject:
+            flash("The selected subject is unavailable in the curriculum.", "error")
+            return render_upload_form()
 
         module = None
         if subject and module_value.startswith("Module "):
@@ -835,33 +1329,47 @@ def upload_note():
                 return redirect(url_for("upload_note", request_id=requested_id))
 
         if "file" not in request.files:
-            flash("Please select a PDF file to upload.", "error")
+            flash("Please select a PDF or DOCX file to upload.", "error")
             return render_upload_form()
 
-        pdf_file = request.files["file"]
+        uploaded_file = request.files["file"]
 
-        is_valid, error_msg, metadata = validate_pdf_file(pdf_file, check_duplicate=True)
+        is_valid, error_msg, metadata = validate_upload_file(uploaded_file)
         if not is_valid:
             flash(error_msg, "error")
             return render_upload_form()
 
         safe_original = secure_filename(metadata["original_filename"])
         if not safe_original:
-            safe_original = f"note_{uuid.uuid4().hex}.pdf"
-        elif not safe_original.lower().endswith(".pdf"):
-            safe_original = f"{safe_original}.pdf"
+            safe_original = f"note_{uuid.uuid4().hex}{os.path.splitext(metadata['original_filename'])[1].lower()}"
 
         object_path = None
+        remote_record_inserted = False
+        uploaded_file.seek(0)
+        file_bytes = uploaded_file.read()
         try:
-            pdf_file.seek(0)
-            object_path, file_url = upload_pdf(pdf_file.read())
+            cached_content = find_cached_content(metadata["file_hash"])
+            object_path, file_url = upload_file(
+                file_bytes,
+                safe_original,
+                metadata["content_type"],
+            )
+        except Exception as e:
+            app.logger.exception("Could not prepare uploaded document storage")
+            flash(
+                "Could not prepare the document in Supabase: "
+                f"{storage_error_reason(e)}. Please try again.",
+                "error",
+            )
+            return render_upload_form()
 
-            new_note = Note(
+        try:
+            note = Note(
                 title=title,
                 description=description,
                 module_id=module.id if module else None,
-                user_id=user.id,
-                uploader_role=user.role,
+                user_id=current_user.id,
+                uploader_role=current_user.role,
                 semester=semester_value,
                 branch=branch_code,
                 subject_code=subject_code,
@@ -871,34 +1379,86 @@ def upload_note():
                 file_path=object_path,
                 file_url=file_url,
                 original_filename=safe_original,
+                content_type=metadata["content_type"],
                 file_size=metadata["file_size"],
                 file_hash=metadata["file_hash"],
                 page_count=metadata["page_count"],
                 is_verified=True,
             )
 
-            db.session.add(new_note)
+            db.session.add(note)
             db.session.flush()
-            user.points += 50
+            insert_note_record(
+                note,
+                current_user,
+                metadata["extracted_text"],
+                cached_content,
+            )
+            remote_record_inserted = True
             if request_data:
                 request_data.status = "fulfilled"
-                request_data.fulfilled_note_id = new_note.id
-                user.points += 100
+                request_data.fulfilled_note_id = note.id
             db.session.commit()
+            log_note_activity("UPLOADED", note, current_user)
 
-            flash("Note uploaded successfully and verified!", "success")
-            return redirect(url_for("view_note", note_id=new_note.id))
+            flash("Document uploaded successfully!", "success")
+            return redirect(url_for("view_note", note_id=note.id))
         except Exception:
             db.session.rollback()
+            if remote_record_inserted:
+                try:
+                    remove_note_record(note.id)
+                except Exception:
+                    app.logger.exception("Could not remove a failed Supabase note record")
             if object_path:
                 try:
                     delete_pdf(object_path)
                 except Exception:
                     app.logger.exception("Could not remove a failed Supabase upload")
             app.logger.exception("Upload processing error")
-            flash("Could not upload the PDF to storage. Please check the Supabase configuration and try again.", "error")
+            flash(
+                "Could not save the document. Its uploaded file was removed; please try again.",
+                "error",
+            )
 
     return render_upload_form()
+
+
+@app.route("/notes/<int:note_id>/delete", methods=["POST"])
+@login_required
+def delete_note(note_id):
+    current_user = get_current_user()
+    if not current_user:
+        session.clear()
+        return redirect(url_for("login"))
+
+    note = db.get_or_404(Note, note_id)
+    if note.user_id != current_user.id:
+        flash("You can only delete your own notes.", "error")
+        return redirect(url_for("dashboard"))
+
+    remote_deactivated = False
+    try:
+        set_note_active(note.id, False)
+        remote_deactivated = True
+        log_note_activity("DELETED", note, current_user)
+        for request_data in note.requests_fulfilled:
+            request_data.fulfilled_note_id = None
+        db.session.delete(note)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        if remote_deactivated:
+            try:
+                set_note_active(note.id, True)
+            except Exception:
+                app.logger.exception("Could not restore the Supabase note after delete failure")
+        app.logger.exception("Could not remove note %s from NoteVault", note.id)
+        flash("Could not remove this note. Please try again.", "error")
+        return redirect(url_for("dashboard"))
+
+    flash("Note deleted from website (logged in Supabase).", "success")
+    return redirect(url_for("dashboard"))
 
 
 # ==================================================
@@ -921,8 +1481,8 @@ def view_note(note_id):
     try:
         pdf_url = resolve_note_pdf_url(note)
     except Exception:
-        app.logger.exception("Could not create a PDF URL for note %s", note.id)
-        flash("The PDF could not be opened from storage. Please try again later.", "error")
+        app.logger.exception("Could not create a document URL for note %s", note.id)
+        flash("The document could not be opened from storage. Please try again later.", "error")
         pdf_url = ""
 
     return render_template(
@@ -938,7 +1498,7 @@ def view_note(note_id):
 @app.route("/notes/preview/<int:note_id>")
 @login_required
 def preview_note_pdf(note_id):
-    """Redirect to a signed Supabase URL or serve a legacy local PDF."""
+    """Redirect to a signed Supabase URL or serve a legacy local document."""
     note = db.session.get(Note, note_id)
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
@@ -958,7 +1518,7 @@ def preview_note_pdf(note_id):
     return send_from_directory(
         app.config["UPLOAD_FOLDER"],
         note.file_path,
-        mimetype="application/pdf",
+        mimetype=note.content_type,
         as_attachment=False,
     )
 
@@ -966,7 +1526,7 @@ def preview_note_pdf(note_id):
 @app.route("/notes/download/<int:note_id>")
 @login_required
 def download_note(note_id):
-    """Count and download the PDF from Supabase or legacy local storage."""
+    """Count and download a document from Supabase or legacy local storage."""
     note = db.session.get(Note, note_id)
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
@@ -1000,7 +1560,7 @@ def download_note(note_id):
     if note.file_path.startswith("notes/"):
         return send_file(
             BytesIO(pdf_content),
-            mimetype="application/pdf",
+            mimetype=note.content_type,
             as_attachment=True,
             download_name=note.original_filename,
         )
@@ -1010,6 +1570,7 @@ def download_note(note_id):
         note.file_path,
         as_attachment=True,
         download_name=note.original_filename,
+        mimetype=note.content_type,
     )
 
 
@@ -1076,36 +1637,106 @@ def save_scratchpad(note_id):
     return jsonify({"success": True, "saved_at": personal_note.updated_at.isoformat()})
 
 
-@app.route("/notes/<int:note_id>/ai-summary", methods=["POST"])
-@login_required
-def ai_summary(note_id):
+def load_ai_note(note_id):
     note = db.session.get(Note, note_id)
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
-        return jsonify({"error": "Note not found."}), 404
+        return None, None, (jsonify({"error": "Note not found."}), 404)
 
     try:
-        pdf_bytes = read_note_pdf_bytes(note)
-        with fitz.open(stream=pdf_bytes, filetype="pdf") as document:
-            pdf_text = "\n".join(page.get_text("text") for page in document)
-        if not pdf_text.strip():
-            return jsonify({"error": "This PDF has no extractable text to summarize."}), 422
-    except requests.RequestException as exc:
-        status_code = getattr(getattr(exc, "response", None), "status_code", None)
-        reason = f"HTTP {status_code}" if status_code else type(exc).__name__
-        app.logger.error("Could not fetch note %s for AI extraction (%s).", note.id, reason)
-        return jsonify({"error": "Could not fetch the PDF from storage."}), 502
-    except (OSError, ValueError, RuntimeError) as exc:
-        app.logger.error("Could not read note %s for AI extraction (%s).", note.id, type(exc).__name__)
-        return jsonify({"error": "Could not read the PDF for text extraction."}), 502
+        record = get_note_record(note.id)
     except Exception:
-        app.logger.exception("PDF text extraction failed for note %s", note.id)
-        return jsonify({"error": "Could not extract readable text from this PDF."}), 422
+        app.logger.exception("Could not load note %s from Supabase", note.id)
+        return None, None, (
+            jsonify({"error": "Could not load this document from Supabase."}),
+            503,
+        )
+    if not record:
+        return None, None, (
+            jsonify({"error": "This document is not available in Supabase."}),
+            404,
+        )
+    if not str(record.get("extracted_text") or "").strip():
+        return None, None, (
+            jsonify({"error": "This document has no extractable text."}),
+            422,
+        )
+    return note, record, None
 
+
+@app.route("/api/notes/<int:note_id>/summary", methods=["POST"])
+@login_required
+def api_note_summary(note_id):
+    note, record, error_response = load_ai_note(note_id)
+    if error_response:
+        return error_response
+    if record.get("summary_text"):
+        return jsonify({"summary": record["summary_text"], "cached": True})
     try:
-        return jsonify(generate_study_guide(pdf_text))
-    except StudyGuideUnavailable as exc:
+        summary = generate_summary(record["extracted_text"])
+        update_cached_content(record["file_hash"], "summary_text", summary)
+    except AIServiceUnavailable as exc:
         return jsonify({"error": str(exc)}), 503
+    except Exception:
+        app.logger.exception("Could not generate or cache a summary for note %s", note.id)
+        return jsonify({"error": "Could not generate or save the summary."}), 502
+    return jsonify({"summary": summary, "cached": False})
+
+
+@app.route("/api/notes/<int:note_id>/flashcards", methods=["POST"])
+@login_required
+def api_note_flashcards(note_id):
+    note, record, error_response = load_ai_note(note_id)
+    if error_response:
+        return error_response
+    if record.get("flashcards_json"):
+        flashcards = record["flashcards_json"]
+        if isinstance(flashcards, str):
+            try:
+                flashcards = json.loads(flashcards)
+            except json.JSONDecodeError:
+                app.logger.exception("Stored flashcards for note %s are invalid JSON", note.id)
+                return jsonify({"error": "Saved flashcards are invalid. Please retry."}), 500
+        return jsonify({"flashcards": flashcards, "cached": True})
+    try:
+        flashcards = generate_flashcards(record["extracted_text"])
+        update_cached_content(record["file_hash"], "flashcards_json", flashcards)
+    except AIServiceUnavailable as exc:
+        return jsonify({"error": str(exc)}), 503
+    except Exception:
+        app.logger.exception("Could not generate or cache flashcards for note %s", note.id)
+        return jsonify({"error": "Could not generate or save flashcards."}), 502
+    return jsonify({"flashcards": flashcards, "cached": False})
+
+
+@app.route("/api/notes/<int:note_id>/ask", methods=["POST"])
+@login_required
+def api_note_ask(note_id):
+    note, record, error_response = load_ai_note(note_id)
+    if error_response:
+        return error_response
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "A JSON request body is required."}), 400
+    question = payload.get("question")
+    history = payload.get("history", [])
+    if not isinstance(question, str) or not question.strip():
+        return jsonify({"error": "Enter a question about this document."}), 400
+    if not isinstance(history, list) or any(
+        not isinstance(message, dict)
+        or message.get("role") not in {"user", "assistant"}
+        or not isinstance(message.get("content"), str)
+        for message in history
+    ):
+        return jsonify({"error": "Chat history must contain user and assistant messages."}), 400
+    try:
+        answer = answer_question(record["extracted_text"], question, history)
+    except AIServiceUnavailable as exc:
+        return jsonify({"error": str(exc)}), 503
+    except Exception:
+        app.logger.exception("Could not answer a question about note %s", note.id)
+        return jsonify({"error": "Could not answer that question right now."}), 502
+    return jsonify({"answer": answer})
 
 
 @app.route("/notes/rate/<int:note_id>", methods=["POST"])
@@ -1173,11 +1804,22 @@ def syllabus():
         request.args.get("semester", user.semester if user else 1)
     ) or 1
     selected_semester = f"Sem {selected_semester_number}"
+    subject_catalog = curriculum_subject_catalog()
+    subject_choices = subject_choices_for(
+        subject_catalog, selected_branch, selected_semester
+    )
+    selected_subject_code = request.args.get("subject_code", "").strip().upper()
+    if selected_subject_code not in {subject["code"] for subject in subject_choices}:
+        selected_subject_code = subject_choices[0]["code"] if subject_choices else ""
 
     subjects = Subject.query.filter_by(
         branch_code=curriculum_branch_code(selected_branch),
         semester=selected_semester_number,
     ).order_by(Subject.code).all()
+    subjects = [
+        subject for subject in subjects
+        if base_subject_code(subject.code, subject.branch_code) == selected_subject_code
+    ]
 
     progress_by_subject = {}
     subject_code_display = {
@@ -1209,8 +1851,11 @@ def syllabus():
         branches=branches,
         selected_branch=selected_branch,
         selected_semester=selected_semester,
+        selected_subject_code=selected_subject_code,
         semester_options=SEMESTER_OPTIONS,
         branch_options=BRANCH_OPTIONS,
+        subject_catalog=subject_catalog,
+        subject_choices=subject_choices,
         subjects=subjects,
         subject_code_display=subject_code_display,
         completed_modules=completed_modules,
@@ -1278,25 +1923,48 @@ def note_requests():
         session.clear()
         return redirect(url_for("login"))
 
+    subject_catalog = curriculum_subject_catalog()
+    user_branch = "CV" if user.branch_code == "CE" else user.branch_code
+    selected_branch = (
+        normalize_branch(request.args.get("branch"))
+        or normalize_branch(user_branch)
+        or BRANCH_OPTIONS[0]
+    )
+    selected_semester = (
+        semester_label(request.args.get("semester"))
+        or semester_label(user.semester)
+        or SEMESTER_OPTIONS[0]
+    )
+    selected_subject_code = request.args.get("subject_code", "").strip().upper()
+    subject_choices = subject_choices_for(
+        subject_catalog, selected_branch, selected_semester
+    )
+    if selected_subject_code not in {subject["code"] for subject in subject_choices}:
+        selected_subject_code = ""
+
     if request.method == "POST":
         subject_code = request.form.get("subject_code", "").strip().upper()
         module_number = request.form.get("module_number", "").strip()
         branch = normalize_branch(request.form.get("branch"))
         semester = semester_label(request.form.get("semester"))
-        title = request.form.get("title", "").strip()
+        resource_type = request.form.get("resource_type", "").strip()
         description = request.form.get("description", "").strip()
+        valid_subject_codes = {
+            subject["code"]
+            for subject in subject_choices_for(subject_catalog, branch, semester)
+        }
         if (
             not subject_code
-            or len(subject_code) > 30
+            or subject_code not in valid_subject_codes
             or module_number not in [f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"]
             or not branch
             or not semester
-            or not title
-            or len(title) > 200
+            or resource_type not in REQUEST_RESOURCE_TYPES
         ):
-            flash("Complete the request form with valid subject and module details.", "error")
+            flash("Choose a valid branch, semester, subject, module, and resource type.", "error")
             return redirect(url_for("note_requests"))
 
+        title = f"{resource_type} - {subject_code} - {module_number}"
         note_request = NoteRequest(
             user_id=user.id,
             subject_code=subject_code,
@@ -1336,10 +2004,16 @@ def note_requests():
         branch_options=BRANCH_OPTIONS,
         semester_options=SEMESTER_OPTIONS,
         module_options=[f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"],
+        request_resource_types=REQUEST_RESOURCE_TYPES,
+        subject_catalog=subject_catalog,
+        subject_choices=subject_choices,
+        selected_branch=selected_branch,
+        selected_semester=selected_semester,
+        selected_subject_code=selected_subject_code,
     )
 
 
-@app.route("/profile")
+@app.route("/profile", methods=["GET", "POST"])
 @login_required
 def profile():
     """User profile and contribution history."""
@@ -1348,8 +2022,244 @@ def profile():
         session.clear()
         return redirect(url_for("login"))
 
+    if request.method == "POST":
+        if user.academic_year:
+            flash("Your academic year has already been saved.", "error")
+            return redirect(url_for("profile"))
+        academic_year = request.form.get("academic_year", "").strip()
+        if academic_year not in ACADEMIC_YEAR_OPTIONS:
+            flash("Choose a valid academic year.", "error")
+            return redirect(url_for("profile"))
+        user.academic_year = academic_year
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Could not save the user's academic year")
+            flash("Could not save your academic year. Please try again.", "error")
+            return redirect(url_for("profile"))
+        flash("Your academic year has been saved.", "success")
+        return redirect(url_for("profile"))
+
     my_notes = Note.query.filter_by(user_id=user.id).order_by(Note.created_at.desc()).all()
-    return render_template("profile.html", user=user, notes=my_notes)
+    return render_template(
+        "profile.html",
+        user=user,
+        notes=my_notes,
+        academic_year_options=ACADEMIC_YEAR_OPTIONS,
+    )
+
+
+@app.route("/community")
+@login_required
+def community():
+    """Render the authenticated, branch-filtered student community feed."""
+    user = get_current_user()
+    if not user:
+        session.clear()
+        return redirect(url_for("login"))
+
+    selected_branch = request.args.get("branch", "").strip().upper()
+    if selected_branch == "ALL":
+        selected_branch = ""
+    elif selected_branch == "CE":
+        selected_branch = "CV"
+    if selected_branch and selected_branch not in COMMUNITY_BRANCH_CODES:
+        selected_branch = ""
+
+    query = CommunityPost.query
+    if selected_branch:
+        query = query.filter_by(branch_code=selected_branch)
+    posts = query.order_by(CommunityPost.created_at.desc()).limit(50).all()
+    liked_post_ids = {
+        like.post_id
+        for like in CommunityLike.query.filter_by(user_id=user.id)
+        .filter(CommunityLike.post_id.in_([post.id for post in posts]))
+        .all()
+    } if posts else set()
+
+    try:
+        for post in posts:
+            post.image_url = (
+                create_community_image_url(post.image_path) if post.image_path else None
+            )
+    except Exception:
+        app.logger.exception("Could not load a Community image from Supabase Storage")
+        return "Community images are temporarily unavailable. Please try again.", 503
+
+    return render_template(
+        "community.html",
+        posts=posts,
+        liked_post_ids=liked_post_ids,
+        branches=COMMUNITY_BRANCHES,
+        selected_branch=selected_branch,
+        academic_year_options=ACADEMIC_YEAR_OPTIONS,
+        max_content_length=MAX_CONTENT_LENGTH,
+    )
+
+
+@app.route("/community/posts", methods=["POST"])
+@login_required
+def community_create_post():
+    user = get_current_user()
+    if not user:
+        session.clear()
+        return "Please log in to post.", 401
+
+    content = request.form.get("content", "")
+    moderation_error = validate_community_content(
+        content, user_id=user.id, check_post_rate=True
+    )
+    if moderation_error:
+        return moderation_error, 400
+
+    year_for_post = user.academic_year
+    if not year_for_post:
+        submitted_year = request.form.get("academic_year", "").strip()
+        if submitted_year not in ACADEMIC_YEAR_OPTIONS:
+            return "Choose your academic year before posting.", 400
+        year_for_post = submitted_year
+
+    branch_code = request.form.get("branch_code", "").strip().upper()
+    if branch_code == "CE":
+        branch_code = "CV"
+    if branch_code not in COMMUNITY_BRANCH_CODES:
+        branch_code = user.branch_code or ""
+    if branch_code == "CE":
+        branch_code = "CV"
+    if branch_code not in COMMUNITY_BRANCH_CODES:
+        return "Choose a valid branch channel.", 400
+
+    image = request.files.get("image")
+    image_bytes = None
+    image_extension = None
+    image_content_type = None
+    if image and image.filename:
+        image_extension = os.path.splitext(secure_filename(image.filename))[1].lower()
+        image_types = {
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+        }
+        image_content_type = image_types.get(image_extension)
+        image_bytes = image.read()
+        if not image_content_type or len(image_bytes) > 5 * 1024 * 1024:
+            return "Choose a PNG, JPG, or WEBP image up to 5 MB.", 400
+
+    image_path = None
+    if image_bytes is not None:
+        try:
+            image_path = upload_community_image(
+                image_bytes, image_extension, image_content_type
+            )
+        except ValueError as error:
+            return str(error), 400
+        except Exception:
+            app.logger.exception("Could not upload a Community image")
+            return "The image could not be uploaded. Please try again.", 503
+
+    post = CommunityPost(
+        user_id=user.id,
+        branch_code=branch_code,
+        content=content.strip(),
+        image_path=image_path,
+    )
+    if not user.academic_year:
+        user.academic_year = year_for_post
+    db.session.add(post)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        if image_path:
+            try:
+                delete_community_image(image_path)
+            except Exception:
+                app.logger.exception("Could not clean up an unreferenced Community image")
+        app.logger.exception("Could not save a Community post")
+        return "Your post could not be saved. Please try again.", 500
+    return redirect(url_for("community", branch=branch_code))
+
+
+@app.route("/community/posts/<int:post_id>/replies", methods=["POST"])
+@login_required
+def community_create_reply(post_id):
+    user = get_current_user()
+    if not user:
+        session.clear()
+        return "Please log in to reply.", 401
+    if not user.academic_year:
+        return "Save your academic year in your profile before replying.", 400
+
+    content = request.form.get("content", "")
+    moderation_error = validate_community_content(content)
+    if moderation_error:
+        return moderation_error, 400
+
+    post = db.session.get(CommunityPost, post_id)
+    if not post:
+        return "That post could not be found.", 404
+    reply = CommunityReply(
+        post_id=post.id,
+        user_id=user.id,
+        content=content.strip(),
+    )
+    db.session.add(reply)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not save a Community reply")
+        return "Your reply could not be saved. Please try again.", 500
+    return redirect(url_for("community", branch=post.branch_code, _anchor=f"post-{post.id}"))
+
+
+@app.route("/community/posts/<int:post_id>/like", methods=["POST"])
+@login_required
+def community_toggle_like(post_id):
+    user = get_current_user()
+    post = db.session.get(CommunityPost, post_id)
+    if not post:
+        return "That post could not be found.", 404
+    like = CommunityLike.query.filter_by(post_id=post.id, user_id=user.id).first()
+    try:
+        if like:
+            db.session.delete(like)
+        else:
+            db.session.add(CommunityLike(post_id=post.id, user_id=user.id))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not update a Community post reaction")
+        return "Your reaction could not be saved. Please try again.", 500
+    return redirect(url_for("community", branch=post.branch_code, _anchor=f"post-{post.id}"))
+
+
+@app.route("/community/posts/<int:post_id>/delete", methods=["POST"])
+@login_required
+def community_delete_post(post_id):
+    user = get_current_user()
+    post = db.session.get(CommunityPost, post_id)
+    if not post:
+        return "That post could not be found.", 404
+    if post.user_id != user.id:
+        return "You can only delete your own posts.", 403
+    image_path = post.image_path
+    branch_code = post.branch_code
+    try:
+        db.session.delete(post)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not delete a Community post")
+        return "The post could not be deleted. Please try again.", 500
+    if image_path:
+        try:
+            delete_community_image(image_path)
+        except Exception:
+            app.logger.exception("Could not remove a deleted Community image")
+    return redirect(url_for("community", branch=branch_code))
 
 
 # ==================================================
@@ -1443,4 +2353,8 @@ def api_notes():
 # ==================================================
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(
+        host=os.getenv("HOST", "127.0.0.1"),
+        port=int(os.getenv("PORT", "5000")),
+        debug=os.getenv("FLASK_DEBUG", "false").lower() == "true",
+    )

@@ -1,0 +1,449 @@
+import json
+import uuid
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from app import app, db
+from flask import session
+from models import SupabaseAuthSession, User
+
+
+class SupabaseAuthTestCase(unittest.TestCase):
+    def setUp(self):
+        app.config["TESTING"] = True
+        app.config["AUTH_TEST_LOCAL_LOGIN"] = False
+        self.client = app.test_client()
+        self.email = f"auth-{uuid.uuid4().hex}@rrce.edu"
+        self.supabase_user_id = str(uuid.uuid4())
+
+    def tearDown(self):
+        with app.app_context():
+            User.query.filter_by(email=self.email).delete()
+            SupabaseAuthSession.query.filter_by(
+                supabase_user_id=self.supabase_user_id
+            ).delete()
+            db.session.commit()
+        app.config.pop("AUTH_TEST_LOCAL_LOGIN", None)
+
+    def make_auth_response(self, email=None, confirmed=True):
+        user = SimpleNamespace(
+            id=self.supabase_user_id,
+            email=email or self.email,
+            email_confirmed_at="2026-01-01T00:00:00Z" if confirmed else None,
+            confirmed_at=None,
+            user_metadata={"full_name": "New Student"},
+        )
+        return SimpleNamespace(
+            user=user,
+            session=SimpleNamespace(
+                access_token="test-token",
+                refresh_token="test-refresh-token",
+                expires_at=4102444800,
+            ),
+        )
+
+    def test_signin_and_signup_views_have_distinct_fields_and_google_actions(self):
+        signin = self.client.get("/login")
+        signup = self.client.get("/signup")
+
+        self.assertEqual(signin.status_code, 200)
+        self.assertEqual(signin.data.count(b'name="password"'), 1)
+        self.assertNotIn(b'name="confirm_password"', signin.data)
+        self.assertIn(b"Continue with Google", signin.data)
+        self.assertIn(b'rel="manifest"', signin.data)
+        self.assertIn(b'name="apple-mobile-web-app-capable" content="yes"', signin.data)
+        self.assertIn(b'name="theme-color" content="#6344f5"', signin.data)
+        self.assertEqual(signup.status_code, 200)
+        self.assertEqual(signup.data.count(b'name="password"'), 1)
+        self.assertIn(b'name="confirm_password"', signup.data)
+        self.assertIn(b"At least 1 uppercase letter", signup.data)
+        self.assertIn(b"Continue with Google", signup.data)
+        self.assertEqual(signup.data.count(b"password-visibility-toggle"), 2)
+
+    def test_pwa_manifest_has_notevault_install_metadata(self):
+        response = self.client.get("/static/manifest.json")
+
+        self.assertEqual(response.status_code, 200)
+        manifest = json.loads(response.data)
+        self.assertEqual(manifest["name"], "NoteVault")
+        self.assertEqual(manifest["short_name"], "NoteVault")
+        self.assertEqual(manifest["start_url"], "/")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["background_color"], "#ffffff")
+        self.assertEqual(manifest["theme_color"], "#6344f5")
+        self.assertEqual(manifest["icons"][0]["src"], "/static/favicon.svg")
+
+    def test_signup_checks_password_server_side_and_sends_confirmation_redirect(self):
+        with patch("app.sign_up_with_password") as signup:
+            invalid = self.client.post(
+                "/signup",
+                data={
+                    "email": self.email,
+                    "password": "lowercase1!",
+                    "confirm_password": "lowercase1!",
+                },
+            )
+            self.assertEqual(invalid.status_code, 200)
+            self.assertIn(b"uppercase letter", invalid.data)
+            signup.assert_not_called()
+
+            mismatch = self.client.post(
+                "/signup",
+                data={
+                    "email": self.email,
+                    "password": "ValidPass1!",
+                    "confirm_password": "ValidPass2!",
+                },
+            )
+            self.assertIn(b"password fields do not match", mismatch.data)
+            signup.assert_not_called()
+
+            valid = self.client.post(
+                "/signup",
+                data={
+                    "email": self.email,
+                    "password": "ValidPass1!",
+                    "confirm_password": "ValidPass1!",
+                },
+                follow_redirects=True,
+            )
+        self.assertEqual(valid.status_code, 200)
+        self.assertIn(b"confirm your email address", valid.data)
+        signup.assert_called_once()
+        self.assertEqual(signup.call_args.args[:2], (self.email, "ValidPass1!"))
+        self.assertTrue(signup.call_args.args[2].endswith("/auth/callback"))
+
+    def test_google_login_uses_supabase_provider_redirect(self):
+        def start_oauth(*args, **kwargs):
+            session["pkce_code_verifier"] = "generated-verifier"
+            return SimpleNamespace(url="https://accounts.google.test/authorize")
+
+        with patch(
+            "app.start_google_oauth",
+            side_effect=start_oauth,
+        ) as start_oauth:
+            response = self.client.get("/auth/google")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.headers["Location"],
+            "https://accounts.google.test/authorize",
+        )
+        self.assertTrue(start_oauth.call_args.args[0].endswith("/auth/callback"))
+        self.assertEqual(
+            start_oauth.call_args.kwargs["query_params"],
+            {"prompt": "select_account"},
+        )
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(
+                browser_session["pkce_code_verifier"],
+                "generated-verifier",
+            )
+
+    def test_missing_user_id_profile_requires_onboarding(self):
+        from services.auth_service import _find_profile
+
+        query = Mock()
+        query.select.return_value = query
+        query.eq.return_value = query
+        query.limit.return_value = query
+        query.execute.return_value = SimpleNamespace(data=[])
+        client = Mock()
+        client.table.return_value = query
+
+        profile = _find_profile(client, self.supabase_user_id)
+
+        self.assertIsNone(profile)
+        client.table.assert_called_once_with("user_profiles")
+        query.eq.assert_called_once_with("user_id", self.supabase_user_id)
+        query.execute.assert_called_once_with()
+
+    def test_auth_service_forces_google_account_chooser(self):
+        oauth_method = Mock(
+            return_value=SimpleNamespace(url="https://accounts.google.test")
+        )
+        auth_client = SimpleNamespace(
+            auth=SimpleNamespace(sign_in_with_oauth=oauth_method)
+        )
+        with patch("services.auth_service._auth_client", return_value=auth_client):
+            from services.auth_service import start_google_oauth
+
+            start_google_oauth("https://notevault.test/auth/callback")
+
+        oauth_method.assert_called_once_with({
+            "provider": "google",
+            "options": {
+                "redirect_to": "https://notevault.test/auth/callback",
+                "query_params": {"prompt": "select_account"},
+            },
+        })
+
+    def test_auth_service_exchanges_code_with_flask_pkce_verifier(self):
+        exchange = Mock(return_value=SimpleNamespace(user=None, session=None))
+        auth_client = SimpleNamespace(
+            auth=SimpleNamespace(exchange_code_for_session=exchange)
+        )
+        with app.test_request_context("/auth/callback"):
+            with patch("services.auth_service._auth_client", return_value=auth_client):
+                session["pkce_code_verifier"] = "generated-verifier"
+                from services.auth_service import exchange_oauth_code
+
+                exchange_oauth_code("oauth-code")
+
+        exchange.assert_called_once_with({
+            "auth_code": "oauth-code",
+            "code_verifier": "generated-verifier",
+        })
+
+    def test_confirmed_email_sign_in_skips_onboarding_for_complete_profile(self):
+        auth_response = self.make_auth_response()
+        profile = {
+            "full_name": "Returning Student",
+            "branch": "CSE",
+            "semester": 3,
+            "academic_year": "4th Year",
+            "section": "Section C",
+            "onboarding_completed": True,
+        }
+        with patch("app.sign_in_with_password", return_value=auth_response), \
+                patch("app.get_user_profile", return_value=profile):
+            response = self.client.post(
+                "/login",
+                data={"email": self.email, "password": "ValidPass1!"},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(browser_session["supabase_user_id"], self.supabase_user_id)
+            self.assertEqual(browser_session["branch_code"], "CSE")
+            self.assertEqual(browser_session["semester"], 3)
+            self.assertEqual(browser_session["academic_year"], "2nd Year")
+            self.assertEqual(browser_session["section"], "Section C")
+
+    def test_academic_year_is_derived_from_semester(self):
+        from services.auth_service import academic_year_for_semester
+
+        self.assertEqual(
+            [
+                academic_year_for_semester(f"Sem {semester}")
+                for semester in range(1, 9)
+            ],
+            [
+                "1st Year",
+                "1st Year",
+                "2nd Year",
+                "2nd Year",
+                "3rd Year",
+                "3rd Year",
+                "4th Year",
+                "4th Year",
+            ],
+        )
+
+    def test_auth_service_derives_year_before_saving_profile(self):
+        from services.auth_service import save_user_profile
+
+        execute = Mock(return_value=SimpleNamespace(data=[]))
+        upsert = Mock(return_value=SimpleNamespace(execute=execute))
+        table = SimpleNamespace(upsert=upsert)
+        client = Mock()
+        client.table.return_value = table
+        profile = {
+            "user_id": self.supabase_user_id,
+            "email": self.email,
+            "full_name": "New Student",
+            "branch": "CSE",
+            "semester": 7,
+            "academic_year": "1st Year",
+            "section": "Section D",
+            "onboarding_completed": True,
+        }
+
+        with patch(
+            "services.auth_service._authenticated_profile_client",
+            return_value=client,
+        ):
+            save_user_profile(profile, "test-token")
+
+        saved_profile = upsert.call_args.args[0]
+        self.assertEqual(saved_profile["academic_year"], "4th Year")
+        self.assertEqual(saved_profile["section"], "Section D")
+        self.assertEqual(upsert.call_args.kwargs["on_conflict"], "user_id")
+
+    def test_profile_lookup_failure_falls_back_to_onboarding(self):
+        auth_response = self.make_auth_response()
+        with patch("app.sign_in_with_password", return_value=auth_response), \
+                patch("app.get_user_profile", side_effect=RuntimeError("profile lookup failed")):
+            with self.assertLogs("app", level="ERROR"):
+                response = self.client.post(
+                    "/login",
+                    data={"email": self.email, "password": "ValidPass1!"},
+                )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/onboarding")
+
+    def test_completed_legacy_profile_without_section_requires_onboarding(self):
+        auth_response = self.make_auth_response()
+        profile = {
+            "full_name": "Returning Student",
+            "branch": "CSE",
+            "semester": 3,
+            "academic_year": "2nd Year",
+            "onboarding_completed": True,
+        }
+        with patch("app.sign_in_with_password", return_value=auth_response), \
+                patch("app.get_user_profile", return_value=profile), \
+                patch("app.get_auth_access_token", return_value="test-token"):
+            response = self.client.post(
+                "/login",
+                data={"email": self.email, "password": "ValidPass1!"},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/onboarding")
+
+    def test_unconfirmed_email_is_rejected_with_verification_message(self):
+        with patch(
+            "app.sign_in_with_password",
+            side_effect=RuntimeError("Email not confirmed"),
+        ):
+            response = self.client.post(
+                "/login",
+                data={"email": self.email, "password": "ValidPass1!"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Email not confirmed", response.data)
+
+    def test_google_callback_accepts_google_identity_and_requires_onboarding(self):
+        auth_response = self.make_auth_response(confirmed=False)
+        with self.client.session_transaction() as browser_session:
+            browser_session["pkce_code_verifier"] = "the-generated-verifier"
+        with patch("app.exchange_oauth_code", return_value=auth_response) as exchange_oauth, \
+                patch("app.get_user_profile", return_value=None), \
+                patch("app.get_auth_access_token", return_value="test-token"):
+            response = self.client.get("/auth/callback?code=oauth-code")
+            page = self.client.get("/onboarding")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/onboarding")
+        exchange_oauth.assert_called_once_with(
+            "oauth-code",
+            code_verifier="the-generated-verifier",
+        )
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Complete your profile", page.data)
+        self.assertNotIn(b'name="academic_year"', page.data)
+        self.assertIn(b'name="section"', page.data)
+        self.assertIn(b"Section D", page.data)
+
+    def test_fragment_token_callback_fallback_completes_login(self):
+        auth_response = self.make_auth_response(confirmed=False)
+        with self.client.session_transaction() as browser_session:
+            browser_session["google_oauth_pending"] = True
+        with patch("app.get_user_from_access_token", return_value=auth_response), \
+                patch("app.get_user_profile", return_value=None):
+            response = self.client.post(
+                "/auth/callback",
+                json={
+                    "access_token": "fragment-access",
+                    "refresh_token": "fragment-refresh",
+                    "expires_in": "3600",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/onboarding")
+
+    def test_callback_flashes_the_specific_oauth_error(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["pkce_code_verifier"] = "verifier"
+        with patch(
+            "app.exchange_oauth_code",
+            side_effect=RuntimeError("OAuth provider rejected the code"),
+        ):
+            response = self.client.get(
+                "/auth/callback?code=broken",
+                follow_redirects=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"OAuth provider rejected the code", response.data)
+        self.assertIn(b'class="alert error"', response.data)
+
+    def test_email_login_flashes_the_specific_auth_error(self):
+        with patch(
+            "app.sign_in_with_password",
+            side_effect=RuntimeError("Supabase returned invalid_grant"),
+        ):
+            response = self.client.post(
+                "/login",
+                data={"email": self.email, "password": "ValidPass1!"},
+            )
+
+        self.assertIn(b"Supabase returned invalid_grant", response.data)
+
+    def test_onboarding_saves_profile_and_creates_local_user(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["supabase_user_id"] = self.supabase_user_id
+            browser_session["user_email"] = self.email
+            browser_session["pending_full_name"] = "New Student"
+            browser_session["supabase_auth_session_id"] = "test-session"
+
+        with patch("app.get_user_profile", return_value=None), \
+                patch("app.get_auth_access_token", return_value="test-token"), \
+                patch("app.save_user_profile") as save_profile:
+            response = self.client.post(
+                "/onboarding",
+                data={
+                    "full_name": "New Student",
+                    "branch": "CSE",
+                    "semester": "2",
+                    "section": "Section B",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+        saved = save_profile.call_args.args[0]
+        self.assertEqual(saved["user_id"], self.supabase_user_id)
+        self.assertEqual(saved["semester"], 2)
+        self.assertEqual(saved["academic_year"], "1st Year")
+        self.assertEqual(saved["section"], "Section B")
+        self.assertTrue(saved["onboarding_completed"])
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(browser_session["academic_year"], "1st Year")
+            self.assertEqual(browser_session["section"], "Section B")
+        with app.app_context():
+            user = User.query.filter_by(email=self.email).one()
+            self.assertEqual(user.auth_user_id, self.supabase_user_id)
+            self.assertEqual(user.academic_year, "1st Year")
+
+    def test_onboarding_rejects_invalid_section(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["supabase_user_id"] = self.supabase_user_id
+            browser_session["user_email"] = self.email
+            browser_session["supabase_auth_session_id"] = "test-session"
+
+        with patch("app.get_user_profile", return_value=None), \
+                patch("app.get_auth_access_token", return_value="test-token"), \
+                patch("app.save_user_profile") as save_profile:
+            response = self.client.post(
+                "/onboarding",
+                data={
+                    "full_name": "New Student",
+                    "branch": "CSE",
+                    "semester": "2",
+                    "section": "Section E",
+                },
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b'name="section"', response.data)
+        save_profile.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

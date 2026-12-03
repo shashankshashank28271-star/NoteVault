@@ -64,18 +64,12 @@
                 <h2>Top RRCE Contributors</h2>
                 <a href="{{ url_for('note_requests') }}" class="text-action">Note requests →</a>
             </div>
-            {% if leaderboard %}
-                <ol class="leaderboard-list">
-                    {% for contributor in leaderboard %}
-                        <li>
-                            <span class="leaderboard-rank">{{ loop.index }}</span>
-                            <span class="leaderboard-name">{{ contributor.full_name }}</span>
-                            <strong>{{ contributor.points }} pts</strong>
-                        </li>
-                    {% endfor %}
-                </ol>
+            {% if contributor_error %}
+                <p class="top-contributors-empty" role="status">{{ contributor_error }}</p>
+            {% elif top_contributors %}
+                {% include "_top_contributors.html" %}
             {% else %}
-                <p>No contributors yet. Share a resource to earn points.</p>
+                <p class="top-contributors-empty">No contributors yet—upload the first note!</p>
             {% endif %}
         </section>
     </div>
@@ -116,6 +110,39 @@
 
     </div>
 
+    <section class="dashboard-panel my-uploaded-notes-panel">
+        <div class="dashboard-panel-heading">
+            <h2>My Uploaded Notes</h2>
+            <span>{{ my_notes|length }} notes</span>
+        </div>
+        {% if my_notes %}
+            <div class="notes-feed-grid">
+                {% for note in my_notes %}
+                    <div class="note-feed-card">
+                        <div class="note-card-badge {{ note.uploader_role }}">
+                            {{ '⭐ Faculty Note' if note.uploader_role == 'teacher' else '🎓 Student Note' }}
+                        </div>
+                        <h4>{{ note.title }}</h4>
+                        <p class="note-feed-meta">
+                            {{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}
+                        </p>
+                        <div class="dashboard-note-actions">
+                            <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">View Note</a>
+                            <form method="POST" action="{{ url_for('delete_note', note_id=note.id) }}"
+                                  style="display:inline;"
+                                  onsubmit="return confirm('Delete this note from NoteVault?');">
+                                <button type="submit" class="delete-note-button">Delete</button>
+                            </form>
+                        </div>
+                        {% include "_note_ai_actions.html" %}
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="my-uploaded-notes-empty">You have not uploaded any notes yet.</p>
+        {% endif %}
+    </section>
+
     <!-- Recent Community Notes -->
     <div style="margin-top: 50px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
@@ -136,9 +163,10 @@
                         </p>
                         <div class="note-feed-footer">
                             <span class="note-rating">⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
-                            <span class="note-pages">{{ note.page_count }} pages</span>
+                            {% if note.page_count %}<span class="note-pages">{{ note.page_count }} pages</span>{% endif %}
                             <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">View Note</a>
                         </div>
+                        {% include "_note_ai_actions.html" %}
                     </div>
                 {% endfor %}
             </div>

@@ -18,6 +18,15 @@ BRANCHES_DATA = [
     {"code": "CE", "name": "Civil Engineering"},
 ]
 
+REQUEST_RESOURCE_TYPES = (
+    "Complete Module Notes",
+    "Handwritten Notes",
+    "Previous Year Question Papers (PYQs)",
+    "IA Important Questions",
+    "Lab Manual / Programs",
+    "Textbooks / Reference PDF",
+)
+
 CIE_THEORY_STANDARD = (
     "Continuous Internal Evaluation (CIE) — 50 Marks:\n"
     "• Theory Internal Assessment (IA): 3 IA tests conducted for 50 marks each. "
@@ -1085,6 +1094,35 @@ CE_SEM1 = [
 ]
 
 
+BRANCH_CURRICULUM = {
+    "CSE": CSE_ISE_SEM1,
+    "ISE": CSE_ISE_SEM1,
+    "EEE": EEE_SEM1,
+    "AIML": AIML_SEM1,
+    "ECE": ECE_SEM1,
+    "ME": ME_SEM1,
+    "CE": CE_SEM1,
+}
+
+
+def subject_catalog_data():
+    """Return curriculum subject options grouped by branch and semester."""
+    catalog = {
+        branch: {
+            "Sem 1": [
+                {"code": course["code"], "name": course["name"]}
+                for course in courses
+            ]
+        }
+        for branch, courses in BRANCH_CURRICULUM.items()
+    }
+    catalog["CV"] = {
+        semester: [subject.copy() for subject in subjects]
+        for semester, subjects in catalog["CE"].items()
+    }
+    return catalog
+
+
 def seed_curriculum_data():
     """Seed official RRCE 2025 Scheme (Academic Year 2026-27) Semester 1 data."""
     # 1. Seed Branches
@@ -1094,18 +1132,7 @@ def seed_curriculum_data():
             db.session.add(Branch(code=b["code"], name=b["name"], is_active=True))
     db.session.commit()
 
-    # Branch to course list mapping for Semester 1
-    branch_map = {
-        "CSE": CSE_ISE_SEM1,
-        "ISE": CSE_ISE_SEM1,
-        "EEE": EEE_SEM1,
-        "AIML": AIML_SEM1,
-        "ECE": ECE_SEM1,
-        "ME": ME_SEM1,
-        "CE": CE_SEM1,
-    }
-
-    for b_code, course_list in branch_map.items():
+    for b_code, course_list in BRANCH_CURRICULUM.items():
         for c in course_list:
             unique_sub_code = f"{c['code']}-{b_code}"
             subject = Subject.query.filter_by(code=unique_sub_code).first()

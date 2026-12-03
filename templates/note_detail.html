@@ -14,17 +14,26 @@
             <h1>{{ note.title }}</h1>
             <p>{{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}</p>
         </div>
-        <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn">Download PDF</a>
+        <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn">Download file</a>
     </header>
 
     <div class="reader-grid">
         <section class="reader-pdf-panel">
             <div class="reader-panel-heading">
                 <h2>Study material</h2>
-                <span>{{ note.page_count }} pages · {{ (note.file_size / (1024 * 1024))|round(2) }} MB</span>
+                <span>
+                    {% if note.page_count %}{{ note.page_count }} pages · {% endif %}
+                    {{ (note.file_size / (1024 * 1024))|round(2) }} MB
+                </span>
             </div>
-            {% if pdf_url %}
+            {% if pdf_url and note.content_type == "application/pdf" %}
                 <iframe class="reader-pdf-frame" src="{{ pdf_url }}" title="{{ note.title }} PDF"></iframe>
+            {% elif note.content_type != "application/pdf" %}
+                <div class="empty-state-box">
+                    <h3>DOCX document</h3>
+                    <p>Download the Word document to read it. Its extracted text is available to the study tools.</p>
+                    <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn">Download DOCX</a>
+                </div>
             {% else %}
                 <div class="empty-state-box">
                     <h3>PDF unavailable</h3>
@@ -81,24 +90,15 @@
             <section class="reader-tool-card ai-tool-card">
                 <div class="reader-panel-heading">
                     <div>
-                        <h2>VaultAssist</h2>
-                        <p>AI revision guide and exam questions</p>
+                        <h2>Study tools</h2>
+                        <p>Document-specific help, when you request it</p>
                     </div>
                 </div>
                 <p class="ai-disclosure">
-                    When requested, extracted PDF text is sent to the configured AI provider to generate your guide.
+                    The document’s extracted text is sent to the configured AI provider only when you request a
+                    study tool. Ask AI also sends your question and chat history.
                 </p>
-                <button id="generateAiSummary" class="secondary-btn" type="button">
-                    AI Summary &amp; Exam Questions
-                </button>
-                <div id="aiSummaryStatus" class="reader-status" aria-live="polite"></div>
-                <div id="aiSummaryResult" class="ai-summary-result" hidden>
-                    <div id="aiProviderBadge" class="ai-provider-badge"></div>
-                    <h3>Five revision points</h3>
-                    <ul id="aiSummaryList"></ul>
-                    <h3>Likely 10-mark questions</h3>
-                    <ol id="aiQuestionsList"></ol>
-                </div>
+                {% include "_note_ai_actions.html" %}
             </section>
         </aside>
     </div>
@@ -182,41 +182,5 @@ if (rateStatus) {
     });
 }
 
-const aiButton = document.getElementById("generateAiSummary");
-aiButton.addEventListener("click", async () => {
-    const status = document.getElementById("aiSummaryStatus");
-    const result = document.getElementById("aiSummaryResult");
-    aiButton.disabled = true;
-    status.textContent = "Generating your revision guide...";
-    result.hidden = true;
-    try {
-        const response = await fetch(`/notes/${noteId}/ai-summary`, { method: "POST" });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Could not generate the guide.");
-
-        const summaryList = document.getElementById("aiSummaryList");
-        const questionsList = document.getElementById("aiQuestionsList");
-        summaryList.replaceChildren();
-        questionsList.replaceChildren();
-        data.summary.forEach((point) => {
-            const item = document.createElement("li");
-            item.textContent = point;
-            summaryList.appendChild(item);
-        });
-        data.questions.forEach((question) => {
-            const item = document.createElement("li");
-            item.textContent = question;
-            questionsList.appendChild(item);
-        });
-        document.getElementById("aiProviderBadge").textContent =
-            `⚡ Generated via ${data.provider_used}`;
-        result.hidden = false;
-        status.textContent = "";
-    } catch (error) {
-        status.textContent = error.message;
-    } finally {
-        aiButton.disabled = false;
-    }
-});
 </script>
 {% endblock %}

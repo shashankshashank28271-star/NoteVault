@@ -1,0 +1,515 @@
+.community-page {
+    width: min(680px, calc(100% - 32px));
+    margin: 32px auto 64px;
+    min-width: 0;
+}
+
+.community-heading {
+    margin: 0 0 22px;
+}
+
+.community-heading h1 {
+    margin: 8px 0;
+    font-size: clamp(26px, 5vw, 36px);
+    letter-spacing: -1px;
+}
+
+.community-heading p {
+    color: #77748a;
+    line-height: 1.6;
+}
+
+.community-branch-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 12px 0;
+    margin: 0 0 14px;
+    background: rgba(255, 255, 255, 0.96);
+    border-bottom: 1px solid #eeeaf5;
+    scrollbar-width: thin;
+}
+
+.community-branch-tabs a {
+    min-height: 42px;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16px;
+    border: 1px solid #e8e4ef;
+    border-radius: 999px;
+    color: #625e70;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.community-branch-tabs a.is-active {
+    border-color: #6c47ff;
+    background: #6c47ff;
+    color: white;
+}
+
+.community-composer,
+.community-post,
+.community-empty-state {
+    min-width: 0;
+    background: white;
+    border: 1px solid #eeeaf5;
+    border-radius: 18px;
+    box-shadow: 0 4px 20px rgba(40, 28, 72, 0.04);
+}
+
+.community-composer {
+    padding: 20px;
+    margin-bottom: 16px;
+}
+
+.community-composer-heading,
+.community-post-header,
+.community-post-identity,
+.community-composer-actions,
+.community-post-actions {
+    display: flex;
+    align-items: center;
+}
+
+.community-composer-heading {
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.community-composer-heading strong,
+.community-composer-heading span {
+    display: block;
+}
+
+.community-composer-heading span {
+    margin-top: 3px;
+    color: #77748a;
+    font-size: 12px;
+}
+
+.community-avatar {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: #eee8ff;
+    color: #5935df;
+    font-weight: 800;
+}
+
+.community-composer textarea {
+    width: 100%;
+    min-height: 96px;
+    resize: vertical;
+    border: 0;
+    outline: none;
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.55;
+    color: #19152d;
+}
+
+.community-composer textarea::placeholder {
+    color: #9793a3;
+}
+
+.community-composer-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 22px;
+    margin: 2px 0 10px;
+    font-size: 12px;
+}
+
+.community-feedback {
+    color: #b42318;
+    overflow-wrap: anywhere;
+}
+
+.community-char-count {
+    margin-left: auto;
+    color: #77748a;
+    white-space: nowrap;
+}
+
+.community-year-select {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 12px 0;
+    color: #514d60;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.community-year-select select,
+.community-year-form select {
+    min-height: 42px;
+    padding: 0 12px;
+    border: 1px solid #ded9ec;
+    border-radius: 10px;
+    background: white;
+    color: #19152d;
+    font: inherit;
+}
+
+.community-composer-actions {
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #f0edf5;
+}
+
+.community-image-picker,
+.community-post-button,
+.community-reply-form button {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.community-image-picker {
+    color: #5c3be2;
+    background: #f3efff;
+}
+
+.community-image-picker span {
+    font-size: 20px;
+}
+
+.community-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+}
+
+.community-file-input:focus-visible + .community-post-button {
+    outline: 2px solid #6c47ff;
+}
+
+.community-post-button,
+.community-reply-form button {
+    background: #6c47ff;
+    color: white;
+}
+
+.community-post-button:disabled,
+.community-reply-form button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.community-image-preview {
+    position: relative;
+    margin-top: 12px;
+    max-width: 100%;
+}
+
+.community-image-preview[hidden] {
+    display: none;
+}
+
+.community-image-preview img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    max-height: 280px;
+    object-fit: contain;
+    border-radius: 12px;
+}
+
+.community-image-preview button {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(25, 21, 45, 0.8);
+    color: white;
+    font-size: 22px;
+    cursor: pointer;
+}
+
+.community-post {
+    padding: 18px 20px;
+    margin-bottom: 12px;
+    scroll-margin-top: 80px;
+}
+
+.community-post-header {
+    gap: 11px;
+    align-items: flex-start;
+}
+
+.community-post-header > form {
+    margin-left: auto;
+}
+
+.community-post-identity {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.community-post-identity strong {
+    color: #19152d;
+    font-size: 14px;
+}
+
+.community-year-pill,
+.community-branch-pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 23px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.community-year-pill {
+    color: #5935df;
+    background: #f0ebff;
+}
+
+.community-branch-pill {
+    color: #4a4658;
+    background: #f3f2f6;
+}
+
+.community-post-identity time {
+    color: #898595;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.community-delete-button {
+    width: 42px;
+    height: 42px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #77748a;
+    font-weight: 800;
+    letter-spacing: 1px;
+    cursor: pointer;
+}
+
+.community-delete-button:hover {
+    background: #f6f4fa;
+}
+
+.community-post-content {
+    margin: 14px 0;
+    color: #302d3b;
+    font-size: 15px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.community-post-image {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    max-height: 560px;
+    margin: 10px auto 14px;
+    object-fit: contain;
+    border: 1px solid #eeeaf5;
+    border-radius: 14px;
+}
+
+.community-post-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid #f0edf5;
+}
+
+.community-action-button {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #706c7c;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.community-action-button:hover {
+    background: #f5f2ff;
+    color: #5935df;
+}
+
+.community-action-button.is-liked {
+    color: #c62855;
+}
+
+.community-action-button span {
+    font-size: 18px;
+}
+
+.community-replies {
+    padding: 14px 0 0;
+    border-top: 1px solid #f0edf5;
+}
+
+.community-replies[hidden] {
+    display: none;
+}
+
+.community-reply {
+    display: flex;
+    gap: 10px;
+    padding: 10px 0;
+}
+
+.community-avatar-small {
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
+    font-size: 12px;
+}
+
+.community-reply-body {
+    min-width: 0;
+    flex: 1;
+}
+
+.community-reply-body p {
+    margin-top: 6px;
+    color: #393644;
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.community-reply-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.community-reply-form input {
+    min-width: 120px;
+    min-height: 44px;
+    flex: 1;
+    padding: 0 13px;
+    border: 1px solid #e5e0f0;
+    border-radius: 999px;
+    font: inherit;
+}
+
+.community-reply-form button {
+    min-width: 78px;
+}
+
+.community-empty-state {
+    padding: 42px 20px;
+    text-align: center;
+}
+
+.community-empty-state > span {
+    color: #6c47ff;
+    font-size: 28px;
+}
+
+.community-empty-state h2 {
+    margin: 10px 0 6px;
+    font-size: 20px;
+}
+
+.community-empty-state p {
+    color: #77748a;
+    font-size: 14px;
+}
+
+.community-year-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 0;
+    margin: -10px 0 24px;
+    border-top: 1px solid #f0ecf8;
+}
+
+.community-year-form label {
+    flex-basis: 100%;
+    color: #514d60;
+    font-weight: 600;
+}
+
+.community-year-form .primary-btn {
+    min-height: 42px;
+    border: 0;
+    cursor: pointer;
+}
+
+@media (max-width: 600px) {
+    .community-page {
+        width: calc(100% - 20px);
+        margin-top: 22px;
+    }
+
+    .community-composer,
+    .community-post {
+        padding: 15px;
+        border-radius: 14px;
+    }
+
+    .community-post-identity {
+        gap: 5px;
+    }
+
+    .community-post-identity strong {
+        font-size: 13px;
+    }
+
+    .community-post-identity time {
+        font-size: 11px;
+    }
+
+    .community-post-image {
+        max-height: 420px;
+        border-radius: 10px;
+    }
+
+    .community-reply-form .community-feedback {
+        flex-basis: 100%;
+    }
+}

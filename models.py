@@ -16,10 +16,11 @@ class User(db.Model):
     full_name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(256), nullable=False)
+    auth_user_id = db.Column(db.String(36), unique=True, nullable=True, index=True)
     role = db.Column(db.String(20), default="student", nullable=False)  # student, teacher, admin
     branch_code = db.Column(db.String(10), db.ForeignKey("branches.code"), nullable=True)
     semester = db.Column(db.Integer, default=1, nullable=False)
-    points = db.Column(db.Integer, default=0, nullable=False)
+    academic_year = db.Column(db.String(20), nullable=True)
     dob = db.Column(db.Date, nullable=True)  # Kept private; not exposed to viewers
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
@@ -39,6 +40,7 @@ class User(db.Model):
             "role": self.role,
             "branch_code": self.branch_code,
             "semester": self.semester,
+            "academic_year": self.academic_year,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
         if include_private:
@@ -148,6 +150,7 @@ class Note(db.Model):
     file_path = db.Column(db.String(255), nullable=False)
     file_url = db.Column(db.String(2048), nullable=True)
     original_filename = db.Column(db.String(255), nullable=False)
+    content_type = db.Column(db.String(100), default="application/pdf", nullable=False)
     file_size = db.Column(db.Integer, nullable=False)
     file_hash = db.Column(db.String(64), nullable=False, index=True)
     page_count = db.Column(db.Integer, default=0, nullable=False)
@@ -301,3 +304,69 @@ class SyllabusDetail(db.Model):
             "textbooks": self.textbooks,
             "reference_books": self.reference_books,
         }
+
+
+class CommunityPost(db.Model):
+    __tablename__ = "community_posts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    branch_code = db.Column(db.String(10), nullable=False, index=True)
+    content = db.Column(db.String(500), nullable=False)
+    image_path = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    author = db.relationship("User")
+    replies = db.relationship(
+        "CommunityReply",
+        backref="post",
+        lazy="select",
+        cascade="all, delete-orphan",
+        order_by="CommunityReply.created_at",
+    )
+    likes = db.relationship(
+        "CommunityLike",
+        backref="post",
+        lazy="select",
+        cascade="all, delete-orphan",
+    )
+
+
+class CommunityReply(db.Model):
+    __tablename__ = "community_replies"
+
+    id = db.Column(db.Integer, primary_key=True)
+    post_id = db.Column(
+        db.Integer, db.ForeignKey("community_posts.id"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    content = db.Column(db.String(500), nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    author = db.relationship("User")
+
+
+class CommunityLike(db.Model):
+    __tablename__ = "community_likes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    post_id = db.Column(
+        db.Integer, db.ForeignKey("community_posts.id"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("post_id", "user_id", name="uq_community_post_user_like"),
+    )
+
+
+class SupabaseAuthSession(db.Model):
+    __tablename__ = "supabase_auth_sessions"
+
+    session_id = db.Column(db.String(64), primary_key=True)
+    supabase_user_id = db.Column(db.String(36), nullable=False, index=True)
+    access_token_encrypted = db.Column(db.Text, nullable=False)
+    refresh_token_encrypted = db.Column(db.Text, nullable=False)
+    expires_at = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Completing Sign In | NoteVault{% endblock %}
+
+{% block content %}
+<section class="auth-section">
+    <div class="auth-card">
+        <h1>Completing sign-in</h1>
+        <p id="oauthCallbackStatus" role="status" aria-live="polite">
+            Securely completing your Google sign-in…
+        </p>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    const status = document.getElementById("oauthCallbackStatus");
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const accessToken = fragment.get("access_token");
+    const refreshToken = fragment.get("refresh_token");
+    const expiresIn = fragment.get("expires_in");
+    const expiresAt = fragment.get("expires_at");
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+
+    if (!accessToken || !refreshToken) {
+        status.textContent = "Google did not return a complete sign-in session. Please try again.";
+        return;
+    }
+
+    fetch(window.location.pathname, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+            expires_in: expiresIn,
+            expires_at: expiresAt
+        })
+    }).then((response) => {
+        if (response.redirected) {
+            window.location.replace(response.url);
+            return;
+        }
+        if (!response.ok) {
+            return response.text().then((message) => { throw new Error(message); });
+        }
+        window.location.replace(response.url);
+    }).catch((error) => {
+        status.textContent = error.message
+            || "Google sign-in failed. Please return to sign in and review the error details.";
+    });
+})();
+</script>
+{% endblock %}

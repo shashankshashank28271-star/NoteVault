@@ -318,10 +318,45 @@ footer {
 @media (max-width: 600px) {
     .navbar {
         padding: 0 5%;
+        min-height: 72px;
+        height: auto;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+        padding-top: 10px;
+        padding-bottom: 8px;
     }
 
     .nav-links {
+        order: 3;
+        display: flex;
+        flex: 0 0 100%;
+        gap: 18px;
+        overflow-x: auto;
+        padding: 5px 0 3px;
+        scrollbar-width: none;
+    }
+
+    .nav-links::-webkit-scrollbar {
         display: none;
+    }
+
+    .nav-links a {
+        flex: 0 0 auto;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    .nav-actions {
+        gap: 12px;
+    }
+
+    .logo {
+        font-size: 23px;
+    }
+
+    .nav-button {
+        padding: 9px 12px;
+        font-size: 12px;
     }
 
     .hero {
@@ -596,7 +631,7 @@ footer {
 /* ==================================================
    PAGE HEADERS & SELECTION NAVIGATION
    ================================================== */
-.find-notes-section, .upload-section, .syllabus-section, .note-detail-section, .profile-section {
+.find-notes-section, .upload-section, .syllabus-section, .note-detail-section, .profile-section, .requests-section {
     padding: 55px 8%;
     background: #f8f7fc;
     min-height: 85vh;
@@ -1458,6 +1493,15 @@ footer {
     margin-bottom: 0;
 }
 
+.notes-filter-form .filter-grid,
+.syllabus-filter-form .filter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.notes-filter-form .filter-keyword {
+    grid-column: auto;
+}
+
 .filter-keyword {
     grid-column: span 2;
 }
@@ -1819,30 +1863,12 @@ footer {
     margin-bottom: 18px;
 }
 
-.tracker-login-hint {
-    margin: 15px 0;
-    color: var(--muted);
-    font-size: 13px;
-}
-
-.tracker-login-hint a {
-    color: var(--purple);
-    font-weight: 700;
-}
-
 .tracker-subject-summary {
     cursor: pointer;
 }
 
 .tracker-subject-summary::-webkit-details-marker {
     display: none;
-}
-
-.subject-progress-label {
-    color: var(--purple);
-    font-size: 12px;
-    font-weight: 700;
-    white-space: nowrap;
 }
 
 .tracker-module-list {
@@ -1863,29 +1889,73 @@ footer {
     background: #fff;
 }
 
+.tracker-module-card {
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.tracker-module-card:hover {
+    border-color: #cfc2f4;
+}
+
+.tracker-module-card.is-selected {
+    background: #f5f1ff;
+    border-color: var(--purple);
+    box-shadow: 0 0 0 2px rgba(111, 66, 193, 0.1);
+}
+
+.tracker-module-select {
+    display: flex;
+    flex: 1;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+    padding: 4px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.tracker-module-select:focus-visible {
+    outline: 2px solid var(--purple);
+    outline-offset: 3px;
+}
+
 .tracker-module-copy {
     flex: 1;
 }
 
-.module-complete-label {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
+.tracker-module-title {
+    display: block;
     font-weight: 700;
     font-size: 14px;
-    cursor: pointer;
 }
 
-.module-complete-label input {
-    accent-color: var(--purple);
-    margin-top: 3px;
-}
-
-.tracker-module-copy p {
+.tracker-module-description {
+    display: block;
+    margin-top: 8px;
     color: var(--muted);
     font-size: 12px;
     line-height: 1.6;
-    margin: 8px 0 0 25px;
+}
+
+.module-selected-badge {
+    display: none;
+    flex: 0 0 auto;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #e8defc;
+    color: var(--purple);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.tracker-module-select[aria-pressed="true"] .module-selected-badge {
+    display: inline-flex;
 }
 
 .tracker-module-card .secondary-btn {
@@ -1909,12 +1979,58 @@ footer {
 
 .request-form h2 {
     font: 700 20px 'Inter', sans-serif;
-    margin-bottom: 16px;
+    margin-bottom: 20px;
 }
 
-.request-form > .primary-btn {
+.request-form,
+.requests-list-section {
+    padding: 30px;
+}
+
+.requests-list-section {
+    background: white;
+    border: 1px solid #eeeaf5;
+    border-radius: 20px;
+    box-shadow: 0 4px 20px rgba(118, 84, 232, 0.04);
+}
+
+.request-grid {
+    display: grid;
+    gap: 14px 16px;
+    align-items: start;
+    margin-bottom: 14px;
+}
+
+.request-grid-primary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.request-grid-academic {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.request-form .form-group {
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.request-grid .form-control {
+    height: 44px;
+    padding: 0 12px;
+}
+
+.request-grid .request-description {
+    min-width: 0;
+}
+
+.request-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
+.request-form-actions .primary-btn {
     border: 0;
-    margin-top: 18px;
     cursor: pointer;
 }
 
@@ -1961,6 +2077,23 @@ footer {
     margin-bottom: 10px;
 }
 
+@media (max-width: 767px) {
+    .notes-filter-form .filter-grid,
+    .syllabus-filter-form .filter-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .request-grid-primary,
+    .request-grid-academic {
+        grid-template-columns: 1fr;
+    }
+
+    .request-form-actions .primary-btn {
+        width: 100%;
+        text-align: center;
+    }
+}
+
 @media (max-width: 900px) {
     .reader-grid {
         grid-template-columns: 1fr;
@@ -1992,5 +2125,363 @@ footer {
     }
     .reader-pdf-frame {
         min-height: 55vh;
+    }
+}
+
+.my-uploaded-notes-panel {
+    margin-top: 32px;
+}
+
+.my-uploaded-notes-panel .notes-feed-grid {
+    margin-top: 18px;
+}
+
+.dashboard-note-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dashboard-note-actions .note-action-btn {
+    flex: 1;
+}
+
+.dashboard-note-actions form {
+    margin: 0;
+}
+
+.delete-note-button {
+    padding: 9px 14px;
+    border: 1px solid #fecdd3;
+    border-radius: 10px;
+    background: #fff1f2;
+    color: #b42336;
+    font: 700 13px 'Inter', sans-serif;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.delete-note-button:hover {
+    background: #b42336;
+    color: #fff;
+}
+
+.my-uploaded-notes-empty {
+    color: var(--muted);
+    margin: 14px 0 0;
+}
+
+.top-contributors-section {
+    padding: 75px 10%;
+    background: #fff;
+}
+
+.top-contributors-list {
+    display: grid;
+    gap: 12px;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 0;
+    list-style: none;
+}
+
+.top-contributor {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 20px;
+    border: 1px solid #eeeaf5;
+    border-radius: 16px;
+    background: #fff;
+}
+
+.top-contributor-avatar {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    place-items: center;
+    border-radius: 50%;
+    background: #eee9ff;
+    color: var(--purple);
+    font-weight: 800;
+}
+
+.top-contributor-identity {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+}
+
+.top-contributor-identity > span,
+.top-contributor-empty {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.top-contributor-count {
+    color: var(--purple);
+    font-size: 14px;
+    text-align: right;
+}
+
+.top-contributors-empty {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 20px;
+    border-radius: 14px;
+    background: var(--light);
+    color: var(--muted);
+    text-align: center;
+}
+
+.note-ai-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.note-ai-trigger {
+    padding: 8px 12px;
+    border: 1px solid #ded9ec;
+    border-radius: 10px;
+    background: #fff;
+    color: #5140a7;
+    font: 600 12px 'Inter', sans-serif;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.note-ai-trigger:hover,
+.note-ai-trigger:focus-visible {
+    border-color: var(--purple);
+    background: #f5f2ff;
+}
+
+.note-ai-trigger:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.note-ai-sign-in {
+    display: inline-block;
+    margin-top: 12px;
+    color: var(--purple);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.note-ai-dialog {
+    width: min(680px, calc(100vw - 28px));
+    max-width: none;
+    max-height: min(80vh, 760px);
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #eeeaf5;
+    border-radius: 22px;
+    color: var(--dark);
+    box-shadow: 0 24px 80px #19152d40;
+}
+
+.note-ai-dialog::backdrop {
+    background: #19152d80;
+    backdrop-filter: blur(3px);
+}
+
+.note-ai-dialog-content {
+    max-height: min(80vh, 760px);
+    overflow-y: auto;
+    padding: 26px;
+}
+
+.note-ai-dialog.is-chat-drawer {
+    width: min(520px, calc(100vw - 20px));
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0 0 0 auto;
+    border-radius: 22px 0 0 22px;
+}
+
+.note-ai-dialog.is-chat-drawer .note-ai-dialog-content {
+    height: 100%;
+    max-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+}
+
+.note-ai-dialog.is-chat-drawer #noteAiAskPanel:not([hidden]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.note-ai-dialog.is-chat-drawer .note-ai-chat-history {
+    max-height: none;
+    flex: 1;
+}
+
+.note-ai-dialog-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.note-ai-dialog-heading h2 {
+    margin: 8px 0 4px;
+}
+
+.note-ai-dialog-heading p {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.note-ai-close {
+    width: 38px;
+    height: 38px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--light);
+    color: var(--dark);
+    font-size: 25px;
+    cursor: pointer;
+}
+
+.note-ai-panel h3 {
+    margin-bottom: 14px;
+}
+
+.note-ai-summary-text {
+    color: #49465a;
+    line-height: 1.8;
+    white-space: pre-wrap;
+}
+
+.note-ai-flashcards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+}
+
+.note-ai-flashcard {
+    display: grid;
+    min-height: 150px;
+    align-content: space-between;
+    gap: 18px;
+    padding: 18px;
+    border: 1px solid #ded9ec;
+    border-radius: 16px;
+    background: #f8f7fc;
+    color: var(--dark);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.note-ai-flashcard.is-flipped {
+    border-color: #cabdff;
+    background: #f0ebff;
+}
+
+.note-ai-card-index {
+    color: var(--purple);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.note-ai-card-content {
+    line-height: 1.6;
+}
+
+.note-ai-chat-history {
+    display: grid;
+    max-height: 40vh;
+    gap: 10px;
+    overflow-y: auto;
+    margin: 12px 0;
+}
+
+.note-ai-chat-message {
+    max-width: 88%;
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--light);
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.note-ai-chat-message.user {
+    justify-self: end;
+    background: #eee9ff;
+}
+
+.note-ai-chat-message.is-error {
+    color: #a32032;
+    background: #fff1f2;
+}
+
+.note-ai-chat-form {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+}
+
+.note-ai-chat-form textarea {
+    min-width: 0;
+    flex: 1;
+    resize: vertical;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+@media (max-width: 600px) {
+    .top-contributors-section {
+        padding: 55px 6%;
+    }
+
+    .top-contributor {
+        align-items: flex-start;
+        flex-wrap: wrap;
+        padding: 14px;
+    }
+
+    .top-contributor-count {
+        width: 100%;
+        padding-left: 58px;
+        text-align: left;
+    }
+
+    .note-ai-dialog-content {
+        padding: 20px;
+    }
+
+    .note-ai-dialog.is-chat-drawer {
+        width: 100vw;
+        border-radius: 0;
+    }
+
+    .note-ai-chat-form {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .note-ai-chat-form .primary-btn {
+        width: 100%;
     }
 }

@@ -24,15 +24,30 @@
                 <div class="profile-tags-row">
                     <span class="profile-tag-pill">{{ user.branch_code }}</span>
                     <span class="profile-tag-pill">Semester {{ user.semester }}</span>
+                    {% if user.academic_year %}
+                        <span class="profile-tag-pill">{{ user.academic_year }}</span>
+                    {% endif %}
                     <span class="profile-tag-pill role-pill">{{ user.role|capitalize }}</span>
                     <span class="profile-tag-pill inst-pill">RRCE Bengaluru</span>
-                    <span class="profile-tag-pill">{{ user.points }} contributor points</span>
                 </div>
             </div>
             <div class="profile-action-block">
                 <a href="{{ url_for('upload_note') }}" class="primary-btn">+ Share New Note</a>
             </div>
         </div>
+
+        {% if not user.academic_year %}
+            <form class="community-year-form" method="post" action="{{ url_for('profile') }}">
+                <label for="profileAcademicYear">Choose your academic year to join Community</label>
+                <select id="profileAcademicYear" name="academic_year" required>
+                    <option value="">Select your year</option>
+                    {% for year in academic_year_options %}
+                        <option value="{{ year }}">{{ year }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="primary-btn">Save year</button>
+            </form>
+        {% endif %}
 
         <div class="profile-stats-grid">
             <div class="pstat-item">
@@ -88,9 +103,10 @@
                         </p>
                         <div class="note-feed-footer">
                             <span class="note-rating">⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
-                            <span class="note-pages">📄 {{ note.page_count }} pages</span>
+                            {% if note.page_count %}<span class="note-pages">📄 {{ note.page_count }} pages</span>{% endif %}
                             <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">View Note ↗</a>
                         </div>
+                        {% include "_note_ai_actions.html" %}
                     </div>
                 {% endfor %}
             </div>

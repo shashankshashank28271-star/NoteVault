@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}Complete Your Profile | NoteVault{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+{% endblock %}
+
+{% block content %}
+<section class="auth-section onboarding-section">
+    <div class="auth-card onboarding-card">
+        <span class="dashboard-tag">ONE-TIME SETUP</span>
+        <h1>Complete your profile</h1>
+        <p>Tell us a little about your studies. You’ll only need to do this once.</p>
+
+        <form method="post" action="{{ url_for('onboarding') }}">
+            <div class="form-group">
+                <label for="onboardingName">Full Name</label>
+                <input id="onboardingName" name="full_name" type="text" maxlength="100"
+                       autocomplete="name" value="{{ request.form.get('full_name', full_name) }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="onboardingBranch">Branch</label>
+                <select id="onboardingBranch" name="branch" required>
+                    <option value="">Select your branch</option>
+                    {% for branch in branches %}
+                        <option value="{{ branch.code }}"
+                                {% if request.form.get('branch') == branch.code %}selected{% endif %}>
+                            {{ branch.code }} — {{ branch.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="onboardingSemester">Semester</label>
+                <select id="onboardingSemester" name="semester" required>
+                    <option value="">Select your semester</option>
+                    {% for semester in semester_options %}
+                        <option value="{{ semester }}"
+                                {% if request.form.get('semester') == semester|string %}selected{% endif %}>
+                            Sem {{ semester }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="onboardingSection">Section</label>
+                <select id="onboardingSection" name="section" required>
+                    <option value="">Select your section</option>
+                    {% for section in section_options %}
+                        <option value="{{ section }}"
+                                {% if request.form.get('section') == section %}selected{% endif %}>
+                            {{ section }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <button type="submit" class="auth-submit">Save Profile &amp; Continue</button>
+        </form>
+    </div>
+</section>
+{% endblock %}

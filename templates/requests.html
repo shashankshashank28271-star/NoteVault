@@ -10,24 +10,16 @@
         <p>Ask for a missing resource or help another RRCE student complete their notes.</p>
     </div>
 
-    <form method="POST" action="{{ url_for('note_requests') }}" class="selection-card request-form">
+    <form method="POST" action="{{ url_for('note_requests') }}" class="selection-card request-form"
+          data-curriculum-subject-selects>
         <h2>Request a resource</h2>
-        <div class="filter-grid">
-            <div class="form-group">
-                <label for="requestTitle">What do you need? *</label>
-                <input id="requestTitle" name="title" class="form-control" maxlength="200"
-                       required placeholder="e.g. Data Structures Module 2 notes">
-            </div>
-            <div class="form-group">
-                <label for="requestSubject">Subject code *</label>
-                <input id="requestSubject" name="subject_code" class="form-control" maxlength="30"
-                       required placeholder="e.g. BCS301">
-            </div>
+        <div class="request-grid request-grid-primary">
             <div class="form-group">
                 <label for="requestBranch">Branch *</label>
-                <select id="requestBranch" name="branch" class="form-control" required>
+                <select id="requestBranch" name="branch" class="form-control" required
+                        data-curriculum-branch>
                     {% for branch in branch_options %}
-                        <option value="{{ branch }}" {% if current_user.branch_code == branch or (current_user.branch_code == "CE" and branch == "CV") %}selected{% endif %}>
+                        <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
                             {{ branch }}
                         </option>
                     {% endfor %}
@@ -35,14 +27,30 @@
             </div>
             <div class="form-group">
                 <label for="requestSemester">Semester *</label>
-                <select id="requestSemester" name="semester" class="form-control" required>
+                <select id="requestSemester" name="semester" class="form-control" required
+                        data-curriculum-semester>
                     {% for semester in semester_options %}
-                        <option value="{{ semester }}" {% if current_user.semester == loop.index %}selected{% endif %}>
+                        <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
                             {{ semester }}
                         </option>
                     {% endfor %}
                 </select>
             </div>
+            <div class="form-group">
+                <label for="requestSubject">Subject *</label>
+                <select id="requestSubject" name="subject_code" class="form-control" required
+                        data-curriculum-subject data-placeholder="Choose a subject">
+                    <option value="">Choose a subject</option>
+                    {% for subject in subject_choices %}
+                        <option value="{{ subject.code }}"
+                                {% if selected_subject_code == subject.code %}selected{% endif %}>
+                            {{ subject.code }} - {{ subject.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        <div class="request-grid request-grid-academic">
             <div class="form-group">
                 <label for="requestModule">Module *</label>
                 <select id="requestModule" name="module_number" class="form-control" required>
@@ -51,13 +59,24 @@
                     {% endfor %}
                 </select>
             </div>
+            <div class="form-group">
+                <label for="requestResourceType">Resource Type *</label>
+                <select id="requestResourceType" name="resource_type" class="form-control" required>
+                    <option value="" selected disabled>Choose a resource type</option>
+                    {% for resource_type in request_resource_types %}
+                        <option value="{{ resource_type }}">{{ resource_type }}</option>
+                    {% endfor %}
+                </select>
+            </div>
             <div class="form-group request-description">
                 <label for="requestDescription">Details (optional)</label>
-                <textarea id="requestDescription" name="description" class="form-control"
-                          rows="2" maxlength="2000" placeholder="Add a short description"></textarea>
+                <input type="text" id="requestDescription" name="description" class="form-control"
+                       maxlength="2000" placeholder="Add a short description">
             </div>
         </div>
-        <button type="submit" class="primary-btn">Post request</button>
+        <div class="request-form-actions">
+            <button type="submit" class="primary-btn">Post request</button>
+        </div>
     </form>
 
     <div class="requests-list-section">
@@ -79,7 +98,7 @@
                             </div>
                         </div>
                         <a class="primary-btn"
-                           href="{{ url_for('upload_note', request_id=item.id) }}">Fulfill · earn 100 pts</a>
+                           href="{{ url_for('upload_note', request_id=item.id) }}">Fulfill request</a>
                     </article>
                 {% endfor %}
             </div>
@@ -112,4 +131,9 @@
         </div>
     {% endif %}
 </section>
+{% endblock %}
+
+{% block extra_js %}
+<script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
+<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
 {% endblock %}
