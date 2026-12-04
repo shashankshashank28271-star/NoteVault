@@ -750,6 +750,89 @@ def restore_onboarding_session(token, fallback_user_id, fallback_email):
     }
 
 
+def set_signed_identity_cookies(response, user_id, email, full_name):
+    identity = {
+        "nv_uid": str(user_id),
+        "nv_email": str(email).strip().lower(),
+        "nv_name": str(full_name or "").strip()[:100],
+    }
+    for cookie_name, value in identity.items():
+        serializer = URLSafeTimedSerializer(
+            app.config["SECRET_KEY"],
+            salt=f"notevault-{cookie_name}",
+        )
+        response.set_cookie(
+            cookie_name,
+            serializer.dumps(value),
+            max_age=int(app.permanent_session_lifetime.total_seconds()),
+            httponly=True,
+            secure=app.config["SESSION_COOKIE_SECURE"],
+            samesite="Lax",
+            path="/",
+        )
+    return response
+
+
+def signed_identity_from_cookies():
+    identity = {}
+    for cookie_name, field_name in (
+        ("nv_uid", "user_id"),
+        ("nv_email", "email"),
+        ("nv_name", "full_name"),
+    ):
+        cookie_value = request.cookies.get(cookie_name)
+        if not cookie_value:
+            return None
+        serializer = URLSafeTimedSerializer(
+            app.config["SECRET_KEY"],
+            salt=f"notevault-{cookie_name}",
+        )
+        try:
+            identity[field_name] = serializer.loads(
+                cookie_value,
+                max_age=int(app.permanent_session_lifetime.total_seconds()),
+            )
+        except BadSignature:
+            return None
+
+    user_id = identity["user_id"]
+    email = identity["email"]
+    full_name = identity["full_name"]
+    if (
+        not isinstance(user_id, str)
+        or not user_id
+        or len(user_id) > 128
+        or not isinstance(email, str)
+        or not email
+        or len(email) > 120
+        or not isinstance(full_name, str)
+        or len(full_name) > 100
+    ):
+        return None
+    return identity
+
+
+def restore_pending_identity(user_id, email, full_name=""):
+    session.clear()
+    session["user_id"] = str(user_id)
+    session["email"] = str(email).strip().lower()
+    session["full_name"] = str(full_name or "")[:100]
+    session["avatar_url"] = ""
+    session.permanent = True
+
+
+def clear_signed_identity_cookies(response):
+    for cookie_name in ("nv_uid", "nv_email", "nv_name"):
+        response.delete_cookie(
+            cookie_name,
+            path="/",
+            secure=app.config["SESSION_COOKIE_SECURE"],
+            httponly=True,
+            samesite="Lax",
+        )
+    return response
+
+
 def complete_supabase_auth(auth_user, auth_session):
     user_id = auth_response_value(auth_user, "id")
     email = str(auth_response_value(auth_user, "email") or "").strip().lower()
@@ -780,7 +863,12 @@ def complete_supabase_auth(auth_user, auth_session):
             email,
             avatar_url=avatar_url,
         )
-        return redirect(url_for("dashboard"))
+        return set_signed_identity_cookies(
+            redirect(url_for("dashboard")),
+            user_id,
+            email,
+            user.full_name,
+        )
 
     full_name = (
         user_metadata.get("full_name")
@@ -795,7 +883,12 @@ def complete_supabase_auth(auth_user, auth_session):
         full_name,
         avatar_url,
     )
-    return redirect(url_for("onboarding"))
+    return set_signed_identity_cookies(
+        redirect(url_for("onboarding")),
+        user_id,
+        email,
+        full_name,
+    )
 
 
 def validate_signup_password(password):
@@ -852,7 +945,9 @@ def login():
                     session["full_name"] = local_user.full_name
                     session["avatar_url"] = ""
                     session.permanent = True
-                    return redirect(url_for("dashboard"))
+                    return clear_signed_identity_cookies(
+                        redirect(url_for("dashboard"))
+                    )
                 flash("Invalid email or password. Please try again.", "error")
                 return render_template("login.html", auth_view="signin")
 
@@ -1021,7 +1116,7 @@ def auth_callback():
     code = request.args.get("code", "").strip()
     token_hash = request.args.get("token_hash", "").strip()
     if not code and not token_hash:
-        return render_template("oauth_callback.html")
+        return render_template("auth_callback.html")
     try:
         if code:
             auth_response = exchange_oauth_code(
@@ -1064,20 +1159,28 @@ def onboarding():
             form_user_id,
             form_email,
         )
-        if continuation and not has_pending_onboarding_session():
-            session.clear()
-            session["user_id"] = continuation["user_id"]
-            session["email"] = continuation["email"]
-            session["full_name"] = ""
-            session["avatar_url"] = ""
-            session.permanent = True
+
+    if not has_pending_onboarding_session():
+        if get_current_user():
+            return redirect(url_for("dashboard"))
+        fallback_identity = signed_identity_from_cookies()
+        if fallback_identity:
+            restore_pending_identity(
+                fallback_identity["user_id"],
+                fallback_identity["email"],
+                fallback_identity["full_name"],
+            )
+            restored_session = True
+        elif continuation:
+            restore_pending_identity(
+                continuation["user_id"],
+                continuation["email"],
+            )
             restored_session = True
 
     supabase_user_id = session.get("user_id")
     email = str(session.get("email") or "").strip().lower()
     if not has_pending_onboarding_session():
-        if get_current_user():
-            return redirect(url_for("dashboard"))
         flash("Please sign in to complete your profile.", "error")
         return redirect(url_for("login"))
 
@@ -1263,7 +1366,7 @@ def logout():
             app.logger.exception("Could not remove the pending Supabase auth session")
     session.clear()
     flash("You have logged out successfully.", "success")
-    return redirect(url_for("home"))
+    return clear_signed_identity_cookies(redirect(url_for("home")))
 
 
 # ==================================================

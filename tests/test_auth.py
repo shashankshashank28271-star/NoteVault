@@ -6,6 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from itsdangerous import URLSafeTimedSerializer
 from app import app, db
 from flask import session
 from models import SupabaseAuthSession, User
@@ -350,8 +351,10 @@ class SupabaseAuthTestCase(unittest.TestCase):
             browser_session["pkce_code_verifier"] = "the-generated-verifier"
         with patch("app.exchange_oauth_code", return_value=auth_response) as exchange_oauth, \
                 patch("app.get_user_profile", return_value=None), \
-                patch("app.get_auth_access_token", return_value="test-token"):
+                patch("app.get_auth_access_token", return_value="test-token"), \
+                patch("app.get_user_from_access_token", return_value=auth_response):
             response = self.client.get("/auth/callback?code=oauth-code")
+            self.client.delete_cookie(app.config["SESSION_COOKIE_NAME"])
             page = self.client.get("/onboarding")
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/onboarding")
@@ -389,7 +392,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
             for value in response.headers.getlist("Set-Cookie")
             if value.startswith(f'{app.config["SESSION_COOKIE_NAME"]}=')
         )
-        self.assertLess(len(session_cookie), 4093)
+        self.assertLess(len(session_cookie), 2048)
         self.assertNotIn(access_token, session_cookie)
         self.assertNotIn(refresh_token, session_cookie)
         cookie_value = session_cookie.split(";", 1)[0].split("=", 1)[1]
@@ -400,6 +403,24 @@ class SupabaseAuthTestCase(unittest.TestCase):
             set(cookie_session) - {"_permanent"},
             {"user_id", "email", "full_name", "avatar_url"},
         )
+        response_cookies = response.headers.getlist("Set-Cookie")
+        self.assertLess(sum(map(len, response_cookies)), 2048)
+        for cookie_name, expected_value in (
+            ("nv_uid", self.supabase_user_id),
+            ("nv_email", self.email),
+            ("nv_name", "New Student"),
+        ):
+            cookie_header = next(
+                value
+                for value in response_cookies
+                if value.startswith(f"{cookie_name}=")
+            )
+            cookie_value = cookie_header.split(";", 1)[0].split("=", 1)[1]
+            verified_value = URLSafeTimedSerializer(
+                app.config["SECRET_KEY"],
+                salt=f"notevault-{cookie_name}",
+            ).loads(cookie_value)
+            self.assertEqual(verified_value, expected_value)
 
     def test_callback_flashes_the_specific_oauth_error(self):
         with self.client.session_transaction() as browser_session:

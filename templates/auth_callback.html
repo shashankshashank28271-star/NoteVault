@@ -29,7 +29,7 @@
         return;
     }
 
-    fetch(window.location.pathname, {
+    fetch("{{ url_for('auth_callback') }}", {
         method: "POST",
         credentials: "same-origin",
         headers: {"Content-Type": "application/json"},
