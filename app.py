@@ -115,6 +115,11 @@ from services.storage_service import (
 load_dotenv()
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 IS_VERCEL = bool(os.environ.get("VERCEL"))
+SECRET_KEY = (
+    os.environ.get("NOTEVAULT_SECRET_KEY")
+    or os.environ.get("SECRET_KEY")
+    or "notevault-production-secret-key"
+)
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
@@ -150,17 +155,14 @@ if not IS_VERCEL:
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 app = Flask(__name__)
+app.secret_key = SECRET_KEY
 sqlite_database_uri = (
     "sqlite:////tmp/notevault.db"
     if IS_VERCEL
     else f"sqlite:///{os.path.join(INSTANCE_DIR, 'notevault.db')}"
 )
 app.config.update(
-    SECRET_KEY=(
-        os.environ.get("NOTEVAULT_SECRET_KEY")
-        or os.environ.get("SECRET_KEY")
-        or "notevault-static-secret"
-    ),
+    SECRET_KEY=SECRET_KEY,
     SQLALCHEMY_DATABASE_URI=DATABASE_URL or sqlite_database_uri,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     UPLOAD_FOLDER=UPLOAD_FOLDER,
@@ -170,6 +172,7 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")),
+    SESSION_COOKIE_PATH="/",
 )
 
 db.init_app(app)
@@ -443,9 +446,63 @@ def validate_upload_file(file_storage):
 def get_current_user():
     """Retrieve the currently logged-in user instance, if any."""
     user_id = session.get("user_id")
-    if not isinstance(user_id, (int, str)) or not str(user_id).isdecimal():
+    email = str(session.get("email") or "").strip().lower()
+    if session.get("logged_in"):
+        if not email:
+            return None
+        return _resolve_local_user(user_id, email)
+    if isinstance(user_id, (int, str)) and str(user_id).isdecimal():
+        user = _resolve_local_user(user_id, email)
+        if user:
+            return user
         return None
-    return db.session.get(User, int(user_id))
+
+    identity = signed_identity_from_cookies()
+    if not identity:
+        return None
+    user = _resolve_supabase_user(identity["user_id"], identity["email"])
+    if user:
+        set_authenticated_session(user, identity["email"])
+        return user
+    return None
+
+
+def _resolve_local_user(user_id, email):
+    if isinstance(user_id, int) or (
+        isinstance(user_id, str) and user_id.isdecimal()
+    ):
+        user = db.session.get(User, int(user_id))
+        if user and (not email or user.email.strip().lower() == email):
+            return user
+        return None
+
+    if not isinstance(user_id, str) or not user_id or not email:
+        return None
+    user = User.query.filter_by(auth_user_id=user_id).first()
+    if user and user.email.strip().lower() == email:
+        return user
+    return _resolve_supabase_user(user_id, email)
+
+
+def _resolve_supabase_user(supabase_user_id, email):
+    try:
+        profile = get_user_profile(supabase_user_id, access_token=None)
+        if (
+            not profile
+            or not profile.get("onboarding_completed")
+            or profile.get("section") not in SECTION_OPTIONS
+        ):
+            return None
+        profile_email = str(profile.get("email") or email).strip().lower()
+        if profile_email != email:
+            return None
+        return _local_user_from_profile(profile, supabase_user_id, email)
+    except Exception:
+        db.session.rollback()
+        app.logger.exception(
+            "Could not resolve the authenticated Supabase user profile"
+        )
+        return None
 
 
 def has_pending_onboarding_session():
@@ -455,6 +512,7 @@ def has_pending_onboarding_session():
         and user_id
         and not user_id.isdecimal()
         and session.get("email")
+        and not session.get("logged_in")
     )
 
 
@@ -552,6 +610,8 @@ def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if not get_current_user():
+            if has_pending_onboarding_session() or signed_identity_from_cookies():
+                return redirect(url_for("onboarding"))
             flash("Please login to continue.", "error")
             return redirect(url_for("login", next=request.path))
         return f(*args, **kwargs)
@@ -667,13 +727,14 @@ def _local_user_from_profile(profile, supabase_user_id, email):
 def set_authenticated_session(
     user,
     email,
-    avatar_url="",
+    supabase_user_id=None,
 ):
     session.clear()
-    session["user_id"] = user.id
-    session["email"] = email
+    authenticated_id = supabase_user_id or user.auth_user_id
+    session["user_id"] = str(authenticated_id) if authenticated_id else user.id
+    session["email"] = str(email).strip().lower()
     session["full_name"] = user.full_name
-    session["avatar_url"] = str(avatar_url or "")[:512]
+    session["logged_in"] = True
     session.permanent = True
 
 
@@ -682,14 +743,12 @@ def set_pending_onboarding_session(
     email,
     auth_session,
     full_name=None,
-    avatar_url="",
 ):
     store_auth_session(supabase_user_id, auth_session)
     session.clear()
     session["user_id"] = str(supabase_user_id)
     session["email"] = email
     session["full_name"] = (full_name or "").strip()[:100]
-    session["avatar_url"] = str(avatar_url or "")[:512]
     session.permanent = True
 
 
@@ -817,7 +876,6 @@ def restore_pending_identity(user_id, email, full_name=""):
     session["user_id"] = str(user_id)
     session["email"] = str(email).strip().lower()
     session["full_name"] = str(full_name or "")[:100]
-    session["avatar_url"] = ""
     session.permanent = True
 
 
@@ -840,12 +898,6 @@ def complete_supabase_auth(auth_user, auth_session):
         raise ValueError("Supabase did not return a valid user identity.")
 
     user_metadata = auth_response_value(auth_user, "user_metadata") or {}
-    avatar_url = (
-        user_metadata.get("avatar_url")
-        or user_metadata.get("picture")
-        or auth_response_value(auth_user, "avatar_url")
-        or ""
-    )
     access_token = auth_response_value(auth_session, "access_token")
     try:
         profile = get_user_profile(user_id, access_token)
@@ -861,7 +913,7 @@ def complete_supabase_auth(auth_user, auth_session):
         set_authenticated_session(
             user,
             email,
-            avatar_url=avatar_url,
+            supabase_user_id=str(user_id),
         )
         return set_signed_identity_cookies(
             redirect(url_for("dashboard")),
@@ -881,7 +933,6 @@ def complete_supabase_auth(auth_user, auth_session):
         email,
         auth_session,
         full_name,
-        avatar_url,
     )
     return set_signed_identity_cookies(
         redirect(url_for("onboarding")),
@@ -943,7 +994,7 @@ def login():
                     session["user_id"] = local_user.id
                     session["email"] = local_user.email
                     session["full_name"] = local_user.full_name
-                    session["avatar_url"] = ""
+                    session["logged_in"] = True
                     session.permanent = True
                     return clear_signed_identity_cookies(
                         redirect(url_for("dashboard"))
@@ -1255,7 +1306,7 @@ def onboarding():
             set_authenticated_session(
                 user,
                 email,
-                avatar_url=session.get("avatar_url"),
+                supabase_user_id=supabase_user_id,
             )
             return redirect(url_for("dashboard"))
     except Exception:
@@ -1329,7 +1380,7 @@ def onboarding():
         set_authenticated_session(
             user,
             email,
-            avatar_url=session.get("avatar_url"),
+            supabase_user_id=supabase_user_id,
         )
         flash(f"Welcome to NoteVault, {user.full_name}!", "success")
         return redirect(url_for("dashboard"))

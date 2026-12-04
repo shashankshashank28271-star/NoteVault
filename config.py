@@ -13,7 +13,7 @@ class Config:
     SECRET_KEY = (
         os.environ.get("NOTEVAULT_SECRET_KEY")
         or os.environ.get("SECRET_KEY")
-        or "notevault-static-secret"
+        or "notevault-production-secret-key"
     )
     INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
     UPLOAD_FOLDER = "/tmp/uploads" if IS_VERCEL else os.path.join(BASE_DIR, "uploads", "notes")
@@ -52,6 +52,7 @@ class Config:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = bool(os.environ.get("VERCEL"))
+    SESSION_COOKIE_PATH = "/"
 
     if not IS_VERCEL:
         os.makedirs(INSTANCE_DIR, exist_ok=True)

@@ -202,6 +202,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
     def test_confirmed_email_sign_in_skips_onboarding_for_complete_profile(self):
         auth_response = self.make_auth_response()
         profile = {
+            "email": self.email,
             "full_name": "Returning Student",
             "branch": "CSE",
             "semester": 3,
@@ -221,8 +222,86 @@ class SupabaseAuthTestCase(unittest.TestCase):
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["email"], self.email)
             self.assertEqual(browser_session["full_name"], "Returning Student")
-            self.assertEqual(browser_session["avatar_url"], "")
-            self.assertIsInstance(browser_session["user_id"], int)
+            self.assertTrue(browser_session["logged_in"])
+            self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+            self.assertEqual(
+                set(browser_session) - {"_permanent"},
+                {"user_id", "email", "full_name", "logged_in"},
+            )
+
+    def test_protected_dashboard_recovers_user_from_supabase_profile(self):
+        profile = {
+            "email": self.email,
+            "full_name": "Returning Student",
+            "branch": "CSE",
+            "semester": 3,
+            "section": "Section C",
+            "onboarding_completed": True,
+        }
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["full_name"] = "Returning Student"
+            browser_session["logged_in"] = True
+            browser_session.permanent = True
+
+        with patch("app.get_user_profile", return_value=profile) as get_profile, \
+                patch("app.get_top_contributors", return_value=[]):
+            response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        get_profile.assert_called_once_with(
+            self.supabase_user_id,
+            access_token=None,
+        )
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+            self.assertTrue(browser_session["logged_in"])
+
+    def test_protected_dashboard_recovers_from_signed_identity_cookies(self):
+        profile = {
+            "email": self.email,
+            "full_name": "Returning Student",
+            "branch": "CSE",
+            "semester": 3,
+            "section": "Section C",
+            "onboarding_completed": True,
+        }
+        for cookie_name, value in (
+            ("nv_uid", self.supabase_user_id),
+            ("nv_email", self.email),
+            ("nv_name", "Returning Student"),
+        ):
+            cookie_value = URLSafeTimedSerializer(
+                app.config["SECRET_KEY"],
+                salt=f"notevault-{cookie_name}",
+            ).dumps(value)
+            self.client.set_cookie(cookie_name, cookie_value)
+
+        with patch("app.get_user_profile", return_value=profile) as get_profile, \
+                patch("app.get_top_contributors", return_value=[]):
+            response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        get_profile.assert_called_once_with(
+            self.supabase_user_id,
+            access_token=None,
+        )
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+            self.assertEqual(browser_session["email"], self.email)
+            self.assertTrue(browser_session["logged_in"])
+
+    def test_protected_route_sends_pending_session_to_onboarding(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["full_name"] = "New Student"
+
+        response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/onboarding")
 
     def test_academic_year_is_derived_from_semester(self):
         from services.auth_service import academic_year_for_semester
@@ -401,7 +480,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
         )
         self.assertEqual(
             set(cookie_session) - {"_permanent"},
-            {"user_id", "email", "full_name", "avatar_url"},
+            {"user_id", "email", "full_name"},
         )
         response_cookies = response.headers.getlist("Set-Cookie")
         self.assertLess(sum(map(len, response_cookies)), 2048)
@@ -482,8 +561,8 @@ class SupabaseAuthTestCase(unittest.TestCase):
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["email"], self.email)
             self.assertEqual(browser_session["full_name"], "New Student")
-            self.assertEqual(browser_session["avatar_url"], "")
-            self.assertIsInstance(browser_session["user_id"], int)
+            self.assertTrue(browser_session["logged_in"])
+            self.assertEqual(browser_session["user_id"], self.supabase_user_id)
         with app.app_context():
             user = User.query.filter_by(email=self.email).one()
             self.assertEqual(user.auth_user_id, self.supabase_user_id)

@@ -131,9 +131,10 @@ def verify_email_token(token_hash, token_type="email"):
 
 
 def _token_cipher():
-    secret = os.getenv(
-        "NOTEVAULT_SECRET_KEY",
-        "notevault-dev-secret-key-rrce-2026",
+    secret = (
+        os.environ.get("NOTEVAULT_SECRET_KEY")
+        or os.environ.get("SECRET_KEY")
+        or "notevault-production-secret-key"
     )
     key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
     return Fernet(key)
