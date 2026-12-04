@@ -13,7 +13,7 @@ class Config:
     SECRET_KEY = (
         os.environ.get("NOTEVAULT_SECRET_KEY")
         or os.environ.get("SECRET_KEY")
-        or "notevault-production-secret-key"
+        or "notevault-static-secret"
     )
     INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
     UPLOAD_FOLDER = "/tmp/uploads" if IS_VERCEL else os.path.join(BASE_DIR, "uploads", "notes")

@@ -41,26 +41,20 @@ def academic_year_for_semester(semester):
 
 
 class FlaskPkceStorage(SyncSupportedStorage):
-    """Keep only the OAuth PKCE verifier in Flask's signed session."""
-
-    _session_prefix = "_supabase_pkce_"
+    """Expose the transient OAuth PKCE verifier to the Supabase client."""
 
     def get_item(self, key):
         if not key.endswith("-code-verifier"):
             return None
-        return session.get("pkce_code_verifier") or session.get(
-            self._session_prefix + key
-        )
+        return session.get("pkce_code_verifier")
 
     def set_item(self, key, value):
         if key.endswith("-code-verifier"):
             session["pkce_code_verifier"] = value
-            session[self._session_prefix + key] = value
 
     def remove_item(self, key):
         if key.endswith("-code-verifier"):
             session.pop("pkce_code_verifier", None)
-            session.pop(self._session_prefix + key, None)
 
 
 def _auth_client(oauth=False):
@@ -134,7 +128,7 @@ def _token_cipher():
     secret = (
         os.environ.get("NOTEVAULT_SECRET_KEY")
         or os.environ.get("SECRET_KEY")
-        or "notevault-production-secret-key"
+        or "notevault-static-secret"
     )
     key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
     return Fernet(key)

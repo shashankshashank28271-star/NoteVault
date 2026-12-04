@@ -118,7 +118,7 @@ IS_VERCEL = bool(os.environ.get("VERCEL"))
 SECRET_KEY = (
     os.environ.get("NOTEVAULT_SECRET_KEY")
     or os.environ.get("SECRET_KEY")
-    or "notevault-production-secret-key"
+    or "notevault-static-secret"
 )
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
@@ -832,6 +832,30 @@ def set_signed_identity_cookies(response, user_id, email, full_name):
     return response
 
 
+def set_pkce_verifier_cookie(response, code_verifier):
+    response.set_cookie(
+        "nv_pkce_verifier",
+        code_verifier,
+        max_age=600,
+        httponly=True,
+        secure=app.config["SESSION_COOKIE_SECURE"],
+        samesite="Lax",
+        path="/",
+    )
+    return response
+
+
+def clear_pkce_verifier_cookie(response):
+    response.delete_cookie(
+        "nv_pkce_verifier",
+        path="/",
+        secure=app.config["SESSION_COOKIE_SECURE"],
+        httponly=True,
+        samesite="Lax",
+    )
+    return response
+
+
 def signed_identity_from_cookies():
     identity = {}
     for cookie_name, field_name in (
@@ -1108,13 +1132,17 @@ def auth_google():
         oauth_url = auth_response_value(response, "url")
         if not oauth_url:
             raise RuntimeError("Supabase did not return a Google OAuth URL.")
-        return redirect(oauth_url)
+        code_verifier = session.pop("pkce_code_verifier")
+        return set_pkce_verifier_cookie(
+            redirect(oauth_url),
+            code_verifier,
+        )
     except Exception as error:
         session.pop("google_oauth_pending", None)
         session.pop("pkce_code_verifier", None)
         app.logger.exception("Could not start Google OAuth")
         flash(auth_error_message(error), "error")
-        return redirect(url_for("login"))
+        return clear_pkce_verifier_cookie(redirect(url_for("login")))
 
 
 @app.route("/auth/callback", methods=["GET", "POST"])
@@ -1123,13 +1151,13 @@ def auth_callback():
     if request.method == "POST":
         if not session.get("google_oauth_pending"):
             flash("Google sign-in was not started in this browser session.", "error")
-            return redirect(url_for("login"))
+            return clear_pkce_verifier_cookie(redirect(url_for("login")))
         payload = request.get_json(silent=True) or {}
         access_token = payload.get("access_token")
         refresh_token = payload.get("refresh_token")
         if not access_token or not refresh_token:
             flash("Google did not return a complete sign-in session.", "error")
-            return redirect(url_for("login"))
+            return clear_pkce_verifier_cookie(redirect(url_for("login")))
         try:
             auth_response = get_user_from_access_token(access_token)
             auth_user = auth_response_value(auth_response, "user")
@@ -1146,14 +1174,16 @@ def auth_callback():
             }
             session.pop("google_oauth_pending", None)
             session.pop("pkce_code_verifier", None)
-            return complete_supabase_auth(auth_user, auth_session)
+            return clear_pkce_verifier_cookie(
+                complete_supabase_auth(auth_user, auth_session)
+            )
         except Exception as error:
             db.session.rollback()
             app.logger.exception("Supabase fragment-token callback could not be completed")
             session.pop("google_oauth_pending", None)
             session.pop("pkce_code_verifier", None)
             flash(auth_error_message(error), "error")
-            return redirect(url_for("login"))
+            return clear_pkce_verifier_cookie(redirect(url_for("login")))
 
     if request.args.get("error"):
         session.pop("google_oauth_pending", None)
@@ -1163,7 +1193,7 @@ def auth_callback():
             or request.args.get("error")
         )
         flash(auth_error_message(RuntimeError(error_message)), "error")
-        return redirect(url_for("login"))
+        return clear_pkce_verifier_cookie(redirect(url_for("login")))
     code = request.args.get("code", "").strip()
     token_hash = request.args.get("token_hash", "").strip()
     if not code and not token_hash:
@@ -1172,14 +1202,17 @@ def auth_callback():
         if code:
             auth_response = exchange_oauth_code(
                 code,
-                code_verifier=session.get("pkce_code_verifier"),
+                code_verifier=(
+                    request.cookies.get("nv_pkce_verifier")
+                    or session.get("pkce_code_verifier")
+                ),
             )
             session.pop("google_oauth_pending", None)
         else:
             token_type = request.args.get("type", "email").strip().lower()
             if token_type not in {"email", "signup"}:
                 flash("This confirmation link type is not supported.", "error")
-                return redirect(url_for("login"))
+                return clear_pkce_verifier_cookie(redirect(url_for("login")))
             auth_response = verify_email_token(token_hash, token_type)
         auth_user = auth_response_value(auth_response, "user")
         auth_session = auth_response_value(auth_response, "session")
@@ -1187,14 +1220,16 @@ def auth_callback():
             raise ValueError("Supabase did not return a user for this sign-in.")
         if not auth_session:
             raise ValueError("Supabase did not return a session for this sign-in.")
-        return complete_supabase_auth(auth_user, auth_session)
+        return clear_pkce_verifier_cookie(
+            complete_supabase_auth(auth_user, auth_session)
+        )
     except Exception as error:
         db.session.rollback()
         app.logger.exception("Supabase OAuth callback could not be completed")
         session.pop("google_oauth_pending", None)
         session.pop("pkce_code_verifier", None)
         flash(auth_error_message(error), "error")
-        return redirect(url_for("login"))
+        return clear_pkce_verifier_cookie(redirect(url_for("login")))
 
 
 @app.route("/onboarding", methods=["GET", "POST"])

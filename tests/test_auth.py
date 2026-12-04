@@ -138,11 +138,18 @@ class SupabaseAuthTestCase(unittest.TestCase):
             start_oauth.call_args.kwargs["query_params"],
             {"prompt": "select_account"},
         )
+        pkce_cookie = next(
+            value
+            for value in response.headers.getlist("Set-Cookie")
+            if value.startswith("nv_pkce_verifier=")
+        )
+        self.assertIn("HttpOnly", pkce_cookie)
+        self.assertIn("SameSite=Lax", pkce_cookie)
+        self.assertIn("Path=/", pkce_cookie)
+        self.assertIn("Max-Age=600", pkce_cookie)
         with self.client.session_transaction() as browser_session:
-            self.assertEqual(
-                browser_session["pkce_code_verifier"],
-                "generated-verifier",
-            )
+            self.assertNotIn("pkce_code_verifier", browser_session)
+            self.assertTrue(browser_session["google_oauth_pending"])
 
     def test_missing_user_id_profile_requires_onboarding(self):
         from services.auth_service import _find_profile
@@ -426,8 +433,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
     def test_google_callback_accepts_google_identity_and_requires_onboarding(self):
         auth_response = self.make_auth_response(confirmed=False)
-        with self.client.session_transaction() as browser_session:
-            browser_session["pkce_code_verifier"] = "the-generated-verifier"
+        self.client.set_cookie("nv_pkce_verifier", "the-generated-verifier")
         with patch("app.exchange_oauth_code", return_value=auth_response) as exchange_oauth, \
                 patch("app.get_user_profile", return_value=None), \
                 patch("app.get_auth_access_token", return_value="test-token"), \
@@ -440,6 +446,12 @@ class SupabaseAuthTestCase(unittest.TestCase):
         exchange_oauth.assert_called_once_with(
             "oauth-code",
             code_verifier="the-generated-verifier",
+        )
+        self.assertTrue(
+            any(
+                value.startswith("nv_pkce_verifier=;")
+                for value in response.headers.getlist("Set-Cookie")
+            )
         )
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Complete your profile", page.data)
@@ -471,7 +483,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
             for value in response.headers.getlist("Set-Cookie")
             if value.startswith(f'{app.config["SESSION_COOKIE_NAME"]}=')
         )
-        self.assertLess(len(session_cookie), 2048)
+        self.assertLess(len(session_cookie), 1024)
         self.assertNotIn(access_token, session_cookie)
         self.assertNotIn(refresh_token, session_cookie)
         cookie_value = session_cookie.split(";", 1)[0].split("=", 1)[1]
