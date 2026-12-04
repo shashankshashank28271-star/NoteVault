@@ -14,6 +14,19 @@ class AIServiceUnavailable(Exception):
     pass
 
 
+def get_groq_client():
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        return None
+
+    client = requests.Session()
+    client.headers.update({
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    })
+    return client
+
+
 def _response_text(response):
     response.raise_for_status()
     return response.json()["choices"][0]["message"]["content"].strip()

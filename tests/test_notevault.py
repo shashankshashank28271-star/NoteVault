@@ -39,6 +39,7 @@ from services.ai_service import (
     AIServiceUnavailable,
     generate_flashcards,
     generate_summary,
+    get_groq_client,
 )
 from services import storage_service
 
@@ -973,6 +974,21 @@ class NoteVaultTestCase(unittest.TestCase):
 
 
 class StudyGuideServiceTestCase(unittest.TestCase):
+    @patch.dict(os.environ, {}, clear=True)
+    def test_groq_client_is_none_when_api_key_is_missing(self):
+        self.assertIsNone(get_groq_client())
+
+    @patch.dict(os.environ, {"GROQ_API_KEY": "test-groq-key"}, clear=True)
+    def test_groq_client_uses_configured_api_key(self):
+        client = get_groq_client()
+        try:
+            self.assertEqual(
+                client.headers["Authorization"],
+                "Bearer test-groq-key",
+            )
+        finally:
+            client.close()
+
     @patch.dict(os.environ, {
         "GROQ_API_KEY": "test-groq-key",
         "GEMINI_API_KEY": "test-gemini-key",
