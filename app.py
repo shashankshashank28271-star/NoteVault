@@ -36,6 +36,7 @@ from werkzeug.utils import secure_filename
 from pypdf import PdfReader
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from curriculum import (
     BRANCHES_DATA,
@@ -54,6 +55,7 @@ from models import (
     PersonalNote,
     Rating,
     Subject,
+    SupabaseAuthSession,
     SyllabusDetail,
     SyllabusProgress,
     Upvote,
@@ -154,15 +156,20 @@ sqlite_database_uri = (
     else f"sqlite:///{os.path.join(INSTANCE_DIR, 'notevault.db')}"
 )
 app.config.update(
-    SECRET_KEY=os.environ.get("SECRET_KEY", "notevault-fallback-secret"),
+    SECRET_KEY=(
+        os.environ.get("NOTEVAULT_SECRET_KEY")
+        or os.environ.get("SECRET_KEY")
+        or "notevault-static-secret"
+    ),
     SQLALCHEMY_DATABASE_URI=DATABASE_URL or sqlite_database_uri,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     UPLOAD_FOLDER=UPLOAD_FOLDER,
     MAX_CONTENT_LENGTH=MAX_FILE_SIZE_BYTES,
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+    SESSION_PERMANENT=True,
+    PERMANENT_SESSION_LIFETIME=timedelta(days=7),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "false").lower() == "true",
+    SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")),
 )
 
 db.init_app(app)
@@ -436,9 +443,19 @@ def validate_upload_file(file_storage):
 def get_current_user():
     """Retrieve the currently logged-in user instance, if any."""
     user_id = session.get("user_id")
-    if not user_id:
+    if not isinstance(user_id, (int, str)) or not str(user_id).isdecimal():
         return None
-    return db.session.get(User, user_id)
+    return db.session.get(User, int(user_id))
+
+
+def has_pending_onboarding_session():
+    user_id = session.get("user_id")
+    return bool(
+        isinstance(user_id, str)
+        and user_id
+        and not user_id.isdecimal()
+        and session.get("email")
+    )
 
 
 def parse_semester_number(raw_value):
@@ -534,7 +551,7 @@ def login_required(f):
     """Enforce authentication on protected routes."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if "user_id" not in session:
+        if not get_current_user():
             flash("Please login to continue.", "error")
             return redirect(url_for("login", next=request.path))
         return f(*args, **kwargs)
@@ -647,36 +664,105 @@ def _local_user_from_profile(profile, supabase_user_id, email):
     return user
 
 
-def set_authenticated_session(user, supabase_user_id, email, section=None):
+def set_authenticated_session(
+    user,
+    email,
+    avatar_url="",
+):
     session.clear()
     session["user_id"] = user.id
-    session["user_name"] = user.full_name
-    session["user_role"] = user.role
-    session["branch_code"] = user.branch_code
-    session["semester"] = user.semester
-    session["academic_year"] = user.academic_year
-    session["section"] = section or ""
-    session["user_email"] = email
-    session["supabase_user_id"] = supabase_user_id
+    session["email"] = email
+    session["full_name"] = user.full_name
+    session["avatar_url"] = str(avatar_url or "")[:512]
     session.permanent = True
 
 
-def set_pending_onboarding_session(supabase_user_id, email, auth_session, full_name=None):
-    auth_session_id = store_auth_session(supabase_user_id, auth_session)
+def set_pending_onboarding_session(
+    supabase_user_id,
+    email,
+    auth_session,
+    full_name=None,
+    avatar_url="",
+):
+    store_auth_session(supabase_user_id, auth_session)
     session.clear()
-    session["supabase_user_id"] = supabase_user_id
-    session["user_email"] = email
-    session["pending_full_name"] = (full_name or "").strip()[:100]
-    session["supabase_auth_session_id"] = auth_session_id
+    session["user_id"] = str(supabase_user_id)
+    session["email"] = email
+    session["full_name"] = (full_name or "").strip()[:100]
+    session["avatar_url"] = str(avatar_url or "")[:512]
     session.permanent = True
+
+
+def pending_auth_session_id(supabase_user_id):
+    auth_session = (
+        SupabaseAuthSession.query
+        .filter_by(supabase_user_id=str(supabase_user_id))
+        .order_by(SupabaseAuthSession.created_at.desc())
+        .first()
+    )
+    return auth_session.session_id if auth_session else None
+
+
+def onboarding_session_token(supabase_user_id, email, auth_session_id):
+    if not supabase_user_id or not email:
+        return ""
+    return URLSafeTimedSerializer(
+        app.config["SECRET_KEY"],
+        salt="notevault-onboarding",
+    ).dumps({
+        "user_id": str(supabase_user_id),
+        "email": str(email).strip().lower(),
+        "auth_session_id": auth_session_id,
+    })
+
+
+def restore_onboarding_session(token, fallback_user_id, fallback_email):
+    if not token:
+        return None
+    try:
+        payload = URLSafeTimedSerializer(
+            app.config["SECRET_KEY"],
+            salt="notevault-onboarding",
+        ).loads(token, max_age=int(app.permanent_session_lifetime.total_seconds()))
+    except BadSignature:
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    required_values = (
+        payload.get("user_id"),
+        payload.get("email"),
+    )
+    if not all(isinstance(value, str) and value for value in required_values):
+        return None
+    auth_session_id = payload.get("auth_session_id")
+    if auth_session_id is not None and not isinstance(auth_session_id, str):
+        return None
+    if (
+        str(fallback_user_id or "") != required_values[0]
+        or str(fallback_email or "").strip().lower() != required_values[1]
+    ):
+        return None
+    return {
+        "user_id": required_values[0],
+        "email": required_values[1],
+        "auth_session_id": auth_session_id,
+    }
 
 
 def complete_supabase_auth(auth_user, auth_session):
     user_id = auth_response_value(auth_user, "id")
     email = str(auth_response_value(auth_user, "email") or "").strip().lower()
-    if not user_id or not email:
+    if not user_id or not email or len(email) > 120:
         raise ValueError("Supabase did not return a valid user identity.")
 
+    user_metadata = auth_response_value(auth_user, "user_metadata") or {}
+    avatar_url = (
+        user_metadata.get("avatar_url")
+        or user_metadata.get("picture")
+        or auth_response_value(auth_user, "avatar_url")
+        or ""
+    )
     access_token = auth_response_value(auth_session, "access_token")
     try:
         profile = get_user_profile(user_id, access_token)
@@ -691,20 +777,24 @@ def complete_supabase_auth(auth_user, auth_session):
         user = _local_user_from_profile(profile, str(user_id), email)
         set_authenticated_session(
             user,
-            str(user_id),
             email,
-            section=profile.get("section"),
+            avatar_url=avatar_url,
         )
         return redirect(url_for("dashboard"))
 
-    user_metadata = auth_response_value(auth_user, "user_metadata") or {}
     full_name = (
         user_metadata.get("full_name")
         or user_metadata.get("name")
         or auth_response_value(auth_user, "full_name")
         or ""
     )
-    set_pending_onboarding_session(str(user_id), email, auth_session, full_name)
+    set_pending_onboarding_session(
+        str(user_id),
+        email,
+        auth_session,
+        full_name,
+        avatar_url,
+    )
     return redirect(url_for("onboarding"))
 
 
@@ -739,9 +829,9 @@ def home():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     """Sign in with a confirmed Supabase email/password account."""
-    if session.get("supabase_user_id") and not session.get("user_id"):
+    if has_pending_onboarding_session():
         return redirect(url_for("onboarding"))
-    if "user_id" in session:
+    if get_current_user():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
@@ -758,11 +848,9 @@ def login():
                 if check_password_hash(local_user.password_hash, password):
                     session.clear()
                     session["user_id"] = local_user.id
-                    session["user_name"] = local_user.full_name
-                    session["user_role"] = local_user.role
-                    session["branch_code"] = local_user.branch_code
-                    session["semester"] = local_user.semester
-                    session["academic_year"] = local_user.academic_year
+                    session["email"] = local_user.email
+                    session["full_name"] = local_user.full_name
+                    session["avatar_url"] = ""
                     session.permanent = True
                     return redirect(url_for("dashboard"))
                 flash("Invalid email or password. Please try again.", "error")
@@ -804,9 +892,9 @@ def login():
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
     """Create an email/password account through Supabase Auth."""
-    if session.get("supabase_user_id") and not session.get("user_id"):
+    if has_pending_onboarding_session():
         return redirect(url_for("onboarding"))
-    if "user_id" in session:
+    if get_current_user():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
@@ -857,13 +945,14 @@ def register():
 
 @app.route("/auth/google")
 def auth_google():
-    if "user_id" in session:
+    if get_current_user():
         return redirect(url_for("dashboard"))
-    if session.get("supabase_user_id"):
+    if has_pending_onboarding_session():
         return redirect(url_for("onboarding"))
     try:
         callback_url = url_for("auth_callback", _external=True)
         session["google_oauth_pending"] = True
+        session.permanent = True
         response = start_google_oauth(
             callback_url,
             query_params={"prompt": "select_account"},
@@ -884,6 +973,7 @@ def auth_google():
 
 @app.route("/auth/callback", methods=["GET", "POST"])
 def auth_callback():
+    session.permanent = True
     if request.method == "POST":
         if not session.get("google_oauth_pending"):
             flash("Google sign-in was not started in this browser session.", "error")
@@ -963,27 +1053,91 @@ def auth_callback():
 
 @app.route("/onboarding", methods=["GET", "POST"])
 def onboarding():
-    supabase_user_id = session.get("supabase_user_id")
-    email = session.get("user_email")
-    if not supabase_user_id or not email:
-        if session.get("user_id"):
+    form_user_id = request.form.get("user_id", "").strip() if request.method == "POST" else ""
+    form_email = request.form.get("email", "").strip().lower() if request.method == "POST" else ""
+    continuation = None
+    restored_session = False
+
+    if request.method == "POST":
+        continuation = restore_onboarding_session(
+            request.form.get("onboarding_session_token"),
+            form_user_id,
+            form_email,
+        )
+        if continuation and not has_pending_onboarding_session():
+            session.clear()
+            session["user_id"] = continuation["user_id"]
+            session["email"] = continuation["email"]
+            session["full_name"] = ""
+            session["avatar_url"] = ""
+            session.permanent = True
+            restored_session = True
+
+    supabase_user_id = session.get("user_id")
+    email = str(session.get("email") or "").strip().lower()
+    if not has_pending_onboarding_session():
+        if get_current_user():
             return redirect(url_for("dashboard"))
         flash("Please sign in to complete your profile.", "error")
         return redirect(url_for("login"))
 
-    auth_session_id = session.get("supabase_auth_session_id")
+    if request.method == "POST" and (
+        (form_user_id and form_user_id != str(supabase_user_id))
+        or (form_email and form_email != email)
+    ):
+        flash("Your sign-in session could not be verified. Please sign in again.", "error")
+        return redirect(url_for("login"))
+
+    auth_session_id = (
+        continuation.get("auth_session_id")
+        if continuation
+        else pending_auth_session_id(supabase_user_id)
+    )
     try:
-        access_token = get_auth_access_token(auth_session_id)
+        try:
+            access_token = get_auth_access_token(auth_session_id)
+        except Exception as error:
+            if not os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
+                raise
+            access_token = None
+            app.logger.warning(
+                "Using the verified application session for onboarding because "
+                "the Supabase auth session could not be restored (%s).",
+                type(error).__name__,
+            )
+        if restored_session and access_token:
+            auth_response = get_user_from_access_token(access_token)
+            auth_user = auth_response_value(auth_response, "user") or auth_response
+            verified_user_id = auth_response_value(auth_user, "id")
+            verified_email = str(
+                auth_response_value(auth_user, "email") or ""
+            ).strip().lower()
+            if (
+                str(verified_user_id) != supabase_user_id
+                or verified_email != str(email).strip().lower()
+            ):
+                raise ValueError("The restored sign-in session could not be verified.")
     except Exception as error:
         db.session.rollback()
         app.logger.exception("Could not restore the pending Supabase auth session")
+        if restored_session or isinstance(error, ValueError):
+            session.clear()
+            flash("Your sign-in session expired. Please sign in again.", "error")
+            return redirect(url_for("login"))
         flash(auth_error_message(error), "error")
         return render_template(
             "onboarding.html",
             branches=BRANCHES_DATA,
             semester_options=range(1, 9),
             section_options=SECTION_OPTIONS,
-            full_name=session.get("pending_full_name", ""),
+            full_name=session.get("full_name", ""),
+            user_id=supabase_user_id,
+            email=email,
+            onboarding_session_token=onboarding_session_token(
+                supabase_user_id,
+                email,
+                auth_session_id,
+            ),
         ), 503
 
     try:
@@ -997,9 +1151,8 @@ def onboarding():
             delete_auth_session(auth_session_id)
             set_authenticated_session(
                 user,
-                supabase_user_id,
                 email,
-                section=existing_profile.get("section"),
+                avatar_url=session.get("avatar_url"),
             )
             return redirect(url_for("dashboard"))
     except Exception:
@@ -1028,6 +1181,13 @@ def onboarding():
                 semester_options=range(1, 9),
                 section_options=SECTION_OPTIONS,
                 full_name=full_name,
+                user_id=supabase_user_id,
+                email=email,
+                onboarding_session_token=onboarding_session_token(
+                    supabase_user_id,
+                    email,
+                    auth_session_id,
+                ),
             ), 400
 
         profile = {
@@ -1043,7 +1203,7 @@ def onboarding():
         try:
             save_user_profile(profile, access_token)
             user = _local_user_from_profile(profile, supabase_user_id, email)
-            delete_auth_session(session.get("supabase_auth_session_id"))
+            delete_auth_session(auth_session_id)
         except Exception:
             db.session.rollback()
             app.logger.exception("Could not save the user's onboarding profile")
@@ -1054,13 +1214,19 @@ def onboarding():
                 semester_options=range(1, 9),
                 section_options=SECTION_OPTIONS,
                 full_name=full_name,
+                user_id=supabase_user_id,
+                email=email,
+                onboarding_session_token=onboarding_session_token(
+                    supabase_user_id,
+                    email,
+                    auth_session_id,
+                ),
             ), 503
 
         set_authenticated_session(
             user,
-            supabase_user_id,
             email,
-            section=section,
+            avatar_url=session.get("avatar_url"),
         )
         flash(f"Welcome to NoteVault, {user.full_name}!", "success")
         return redirect(url_for("dashboard"))
@@ -1070,14 +1236,25 @@ def onboarding():
         branches=BRANCHES_DATA,
         semester_options=range(1, 9),
         section_options=SECTION_OPTIONS,
-        full_name=session.get("pending_full_name", ""),
+        full_name=session.get("full_name", ""),
+        user_id=supabase_user_id,
+        email=email,
+        onboarding_session_token=onboarding_session_token(
+            supabase_user_id,
+            email,
+            auth_session_id,
+        ),
     )
 
 
 @app.route("/logout")
 def logout():
     """Logout current user."""
-    auth_session_id = session.get("supabase_auth_session_id")
+    auth_session_id = (
+        pending_auth_session_id(session.get("user_id"))
+        if has_pending_onboarding_session()
+        else None
+    )
     if auth_session_id:
         try:
             delete_auth_session(auth_session_id)

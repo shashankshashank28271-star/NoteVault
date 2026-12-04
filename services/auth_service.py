@@ -268,9 +268,17 @@ def save_user_profile(profile, access_token):
     )
     if profile_payload.get("section") not in SECTION_OPTIONS:
         raise ValueError("Choose a valid section.")
+    if access_token:
+        client = _authenticated_profile_client(access_token)
+    else:
+        client = _profile_admin_client()
+        if not client:
+            raise RuntimeError(
+                "The Supabase session is unavailable and admin profile access "
+                "is not configured."
+            )
     return (
-        _authenticated_profile_client(access_token)
-        .table(USER_PROFILES_TABLE)
+        client.table(USER_PROFILES_TABLE)
         .upsert(profile_payload, on_conflict="user_id")
         .execute()
     )

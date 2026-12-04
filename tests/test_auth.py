@@ -1,4 +1,6 @@
 import json
+import os
+import re
 import uuid
 import unittest
 from types import SimpleNamespace
@@ -216,11 +218,10 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/dashboard")
         with self.client.session_transaction() as browser_session:
-            self.assertEqual(browser_session["supabase_user_id"], self.supabase_user_id)
-            self.assertEqual(browser_session["branch_code"], "CSE")
-            self.assertEqual(browser_session["semester"], 3)
-            self.assertEqual(browser_session["academic_year"], "2nd Year")
-            self.assertEqual(browser_session["section"], "Section C")
+            self.assertEqual(browser_session["email"], self.email)
+            self.assertEqual(browser_session["full_name"], "Returning Student")
+            self.assertEqual(browser_session["avatar_url"], "")
+            self.assertIsInstance(browser_session["user_id"], int)
 
     def test_academic_year_is_derived_from_semester(self):
         from services.auth_service import academic_year_for_semester
@@ -261,15 +262,40 @@ class SupabaseAuthTestCase(unittest.TestCase):
             "onboarding_completed": True,
         }
 
-        with patch(
-            "services.auth_service._authenticated_profile_client",
-            return_value=client,
-        ):
+        with patch("services.auth_service._profile_admin_client", return_value=None), \
+                patch(
+                    "services.auth_service._authenticated_profile_client",
+                    return_value=client,
+                ):
             save_user_profile(profile, "test-token")
 
         saved_profile = upsert.call_args.args[0]
         self.assertEqual(saved_profile["academic_year"], "4th Year")
         self.assertEqual(saved_profile["section"], "Section D")
+        self.assertEqual(upsert.call_args.kwargs["on_conflict"], "user_id")
+
+    def test_auth_service_saves_profile_with_service_role_without_user_token(self):
+        from services.auth_service import save_user_profile
+
+        execute = Mock(return_value=SimpleNamespace(data=[]))
+        upsert = Mock(return_value=SimpleNamespace(execute=execute))
+        table = SimpleNamespace(upsert=upsert)
+        client = Mock()
+        client.table.return_value = table
+        profile = {
+            "user_id": self.supabase_user_id,
+            "email": self.email,
+            "full_name": "New Student",
+            "branch": "CSE",
+            "semester": 2,
+            "section": "Section B",
+            "onboarding_completed": True,
+        }
+
+        with patch("services.auth_service._profile_admin_client", return_value=client):
+            save_user_profile(profile, None)
+
+        self.assertEqual(upsert.call_args.args[0]["user_id"], self.supabase_user_id)
         self.assertEqual(upsert.call_args.kwargs["on_conflict"], "user_id")
 
     def test_profile_lookup_failure_falls_back_to_onboarding(self):
@@ -341,6 +367,8 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
     def test_fragment_token_callback_fallback_completes_login(self):
         auth_response = self.make_auth_response(confirmed=False)
+        access_token = "access-token-" + "a" * 3000
+        refresh_token = "refresh-token-" + "r" * 3000
         with self.client.session_transaction() as browser_session:
             browser_session["google_oauth_pending"] = True
         with patch("app.get_user_from_access_token", return_value=auth_response), \
@@ -348,14 +376,30 @@ class SupabaseAuthTestCase(unittest.TestCase):
             response = self.client.post(
                 "/auth/callback",
                 json={
-                    "access_token": "fragment-access",
-                    "refresh_token": "fragment-refresh",
+                    "access_token": access_token,
+                    "refresh_token": refresh_token,
                     "expires_in": "3600",
                 },
             )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/onboarding")
+        session_cookie = next(
+            value
+            for value in response.headers.getlist("Set-Cookie")
+            if value.startswith(f'{app.config["SESSION_COOKIE_NAME"]}=')
+        )
+        self.assertLess(len(session_cookie), 4093)
+        self.assertNotIn(access_token, session_cookie)
+        self.assertNotIn(refresh_token, session_cookie)
+        cookie_value = session_cookie.split(";", 1)[0].split("=", 1)[1]
+        cookie_session = app.session_interface.get_signing_serializer(app).loads(
+            cookie_value
+        )
+        self.assertEqual(
+            set(cookie_session) - {"_permanent"},
+            {"user_id", "email", "full_name", "avatar_url"},
+        )
 
     def test_callback_flashes_the_specific_oauth_error(self):
         with self.client.session_transaction() as browser_session:
@@ -387,13 +431,14 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
     def test_onboarding_saves_profile_and_creates_local_user(self):
         with self.client.session_transaction() as browser_session:
-            browser_session["supabase_user_id"] = self.supabase_user_id
-            browser_session["user_email"] = self.email
-            browser_session["pending_full_name"] = "New Student"
-            browser_session["supabase_auth_session_id"] = "test-session"
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["full_name"] = "New Student"
+            browser_session["avatar_url"] = ""
 
         with patch("app.get_user_profile", return_value=None), \
                 patch("app.get_auth_access_token", return_value="test-token"), \
+                patch("app.pending_auth_session_id", return_value="test-session"), \
                 patch("app.save_user_profile") as save_profile:
             response = self.client.post(
                 "/onboarding",
@@ -414,21 +459,117 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertEqual(saved["section"], "Section B")
         self.assertTrue(saved["onboarding_completed"])
         with self.client.session_transaction() as browser_session:
-            self.assertEqual(browser_session["academic_year"], "1st Year")
-            self.assertEqual(browser_session["section"], "Section B")
+            self.assertEqual(browser_session["email"], self.email)
+            self.assertEqual(browser_session["full_name"], "New Student")
+            self.assertEqual(browser_session["avatar_url"], "")
+            self.assertIsInstance(browser_session["user_id"], int)
         with app.app_context():
             user = User.query.filter_by(email=self.email).one()
             self.assertEqual(user.auth_user_id, self.supabase_user_id)
             self.assertEqual(user.academic_year, "1st Year")
 
-    def test_onboarding_rejects_invalid_section(self):
+    def test_onboarding_post_restores_signed_session_when_cookie_is_missing(self):
         with self.client.session_transaction() as browser_session:
-            browser_session["supabase_user_id"] = self.supabase_user_id
-            browser_session["user_email"] = self.email
-            browser_session["supabase_auth_session_id"] = "test-session"
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["full_name"] = "New Student"
+            browser_session["avatar_url"] = ""
+            browser_session.permanent = True
 
         with patch("app.get_user_profile", return_value=None), \
                 patch("app.get_auth_access_token", return_value="test-token"), \
+                patch("app.pending_auth_session_id", return_value="test-session"):
+            page = self.client.get("/onboarding")
+
+        match = re.search(
+            rb'name="onboarding_session_token"\s+value="([^"]+)"',
+            page.data,
+        )
+        self.assertIsNotNone(match)
+        self.client.delete_cookie(app.config["SESSION_COOKIE_NAME"])
+        auth_user = SimpleNamespace(id=self.supabase_user_id, email=self.email)
+
+        with patch("app.get_auth_access_token", return_value="test-token"), \
+                patch(
+                    "app.get_user_from_access_token",
+                    return_value=SimpleNamespace(user=auth_user),
+                ), \
+                patch("app.pending_auth_session_id", return_value="test-session"), \
+                patch("app.get_user_profile", return_value=None), \
+                patch("app.save_user_profile"), \
+                patch("app.delete_auth_session"):
+            response = self.client.post(
+                "/onboarding",
+                data={
+                    "user_id": self.supabase_user_id,
+                    "email": self.email,
+                    "onboarding_session_token": match.group(1).decode(),
+                    "full_name": "New Student",
+                    "branch": "CSE",
+                    "semester": "2",
+                    "section": "Section B",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+
+    @patch.dict(os.environ, {"SUPABASE_SERVICE_ROLE_KEY": "test-service-key"})
+    def test_onboarding_uses_signed_identity_if_server_token_record_is_missing(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["full_name"] = "New Student"
+            browser_session["avatar_url"] = ""
+
+        with patch(
+            "app.get_auth_access_token",
+            side_effect=ValueError("The sign-in session has expired."),
+        ), patch("app.pending_auth_session_id", return_value=None), \
+                patch("app.get_user_profile", return_value=None):
+            page = self.client.get("/onboarding")
+
+        self.assertEqual(page.status_code, 200)
+        match = re.search(
+            rb'name="onboarding_session_token"\s+value="([^"]+)"',
+            page.data,
+        )
+        self.assertIsNotNone(match)
+        self.client.delete_cookie(app.config["SESSION_COOKIE_NAME"])
+
+        with patch(
+            "app.get_auth_access_token",
+            side_effect=ValueError("The sign-in session has expired."),
+        ), patch("app.pending_auth_session_id", return_value=None), \
+                patch("app.get_user_profile", return_value=None), \
+                patch("app.save_user_profile"), \
+                patch("app.delete_auth_session"):
+            response = self.client.post(
+                "/onboarding",
+                data={
+                    "user_id": self.supabase_user_id,
+                    "email": self.email,
+                    "onboarding_session_token": match.group(1).decode(),
+                    "full_name": "New Student",
+                    "branch": "CSE",
+                    "semester": "2",
+                    "section": "Section B",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+
+    def test_onboarding_rejects_invalid_section(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["full_name"] = "New Student"
+            browser_session["avatar_url"] = ""
+
+        with patch("app.get_user_profile", return_value=None), \
+                patch("app.get_auth_access_token", return_value="test-token"), \
+                patch("app.pending_auth_session_id", return_value="test-session"), \
                 patch("app.save_user_profile") as save_profile:
             response = self.client.post(
                 "/onboarding",

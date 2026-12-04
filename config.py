@@ -10,7 +10,11 @@ IS_VERCEL = bool(os.environ.get("VERCEL"))
 
 class Config:
     IS_VERCEL = IS_VERCEL
-    SECRET_KEY = os.environ.get("SECRET_KEY", "notevault-fallback-secret")
+    SECRET_KEY = (
+        os.environ.get("NOTEVAULT_SECRET_KEY")
+        or os.environ.get("SECRET_KEY")
+        or "notevault-static-secret"
+    )
     INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
     UPLOAD_FOLDER = "/tmp/uploads" if IS_VERCEL else os.path.join(BASE_DIR, "uploads", "notes")
     SESSION_FILE_DIR = (
@@ -44,10 +48,10 @@ class Config:
     SESSION_TYPE = "filesystem"
     SESSION_PERMANENT = True
     SESSION_USE_SIGNER = True
-    PERMANENT_SESSION_LIFETIME = timedelta(hours=8)
+    PERMANENT_SESSION_LIFETIME = timedelta(days=7)
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
-    SESSION_COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+    SESSION_COOKIE_SECURE = bool(os.environ.get("VERCEL"))
 
     if not IS_VERCEL:
         os.makedirs(INSTANCE_DIR, exist_ok=True)
