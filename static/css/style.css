@@ -38,13 +38,22 @@ a {
 }
 
 .navbar {
-    height: 82px;
-    padding: 0 8%;
     display: flex;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid #eeeaf5;
     background: white;
+}
+
+@media (min-width: 768px) {
+    .navbar {
+        height: 82px;
+        padding: 0 8%;
+    }
+
+    .desktop-nav-links {
+        display: flex;
+    }
 }
 
 .logo {
@@ -55,20 +64,34 @@ a {
     color: var(--purple);
 }
 
-.nav-links, .nav-actions {
+.nav-actions {
     display: flex;
     align-items: center;
     gap: 32px;
 }
 
-.nav-links a, .login-link {
+.login-link {
     font-size: 14px;
     font-weight: 600;
     color: #656174;
 }
 
-.nav-links a:hover {
-    color: var(--purple);
+@media (min-width: 768px) {
+    .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 32px;
+    }
+
+    .nav-links a {
+        font-size: 14px;
+        font-weight: 600;
+        color: #656174;
+    }
+
+    .nav-links a:hover {
+        color: var(--purple);
+    }
 }
 
 .nav-button, .primary-btn {
@@ -309,44 +332,46 @@ footer {
     font-size: 13px;
 }
 
-@media (max-width: 900px) {
-    .home-page {
-        padding-right: 24px;
-        padding-left: 24px;
-    }
-}
-
-@media (min-width: 768px) and (max-width: 1050px) {
-    .navbar {
-        gap: 16px;
-        padding: 0 24px;
+@media (min-width: 768px) {
+    @media (max-width: 900px) {
+        .home-page {
+            padding-right: 24px;
+            padding-left: 24px;
+        }
     }
 
-    .logo {
-        flex: 0 0 auto;
-        font-size: 24px;
-    }
+    @media (max-width: 1050px) {
+        .navbar {
+            gap: 16px;
+            padding: 0 24px;
+        }
 
-    .nav-links {
-        min-width: 0;
-        flex: 1;
-        justify-content: center;
-        gap: 12px;
-    }
+        .logo {
+            flex: 0 0 auto;
+            font-size: 24px;
+        }
 
-    .nav-links a,
-    .nav-actions a {
-        font-size: 12px;
-        white-space: nowrap;
-    }
+        .nav-links {
+            min-width: 0;
+            flex: 1;
+            justify-content: center;
+            gap: 12px;
+        }
 
-    .nav-actions {
-        flex: 0 0 auto;
-        gap: 12px;
-    }
+        .nav-links a,
+        .nav-actions a {
+            font-size: 12px;
+            white-space: nowrap;
+        }
 
-    .nav-button {
-        padding: 10px 12px;
+        .nav-actions {
+            flex: 0 0 auto;
+            gap: 12px;
+        }
+
+        .nav-button {
+            padding: 10px 12px;
+        }
     }
 }
 
@@ -540,7 +565,7 @@ footer {
     font-size: 13px;
 }
 
-@media (max-width: 750px) {
+@media (max-width: 767px) {
     .dashboard-grid {
         grid-template-columns: repeat(2, 1fr);
     }
@@ -550,7 +575,7 @@ footer {
     }
 }
 
-@media (max-width: 450px) {
+@media (max-width: 767px) {
     .dashboard-grid {
         grid-template-columns: 1fr;
     }
@@ -1435,7 +1460,7 @@ footer {
     font-weight: 600;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
     .evaluation-grid {
         grid-template-columns: 1fr;
     }
@@ -2059,16 +2084,19 @@ footer {
     }
 }
 
-@media (max-width: 900px) {
-    .reader-grid {
-        grid-template-columns: 1fr;
-    }
-    .reader-pdf-frame {
-        min-height: 65vh;
+@media (min-width: 768px) {
+    @media (max-width: 900px) {
+        .reader-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .reader-pdf-frame {
+            min-height: 65vh;
+        }
     }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 767px) {
     .filter-keyword {
         grid-column: auto;
     }
@@ -2458,7 +2486,7 @@ input[type="reset"]:active,
     transform: scale(0.98);
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px) {
     .top-contributors-section {
         padding: 55px 6%;
     }
@@ -2495,6 +2523,10 @@ input[type="reset"]:active,
 }
 
 @media (max-width: 767px) {
+    .desktop-nav-links {
+        display: none !important;
+    }
+
     body {
         padding-bottom: 84px;
     }
@@ -2830,6 +2862,10 @@ input[type="reset"]:active,
 }
 
 @media (min-width: 768px) {
+    .desktop-nav-links {
+        display: flex;
+    }
+
     .mobile-bottom-nav {
         display: none !important;
     }

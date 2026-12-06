@@ -1274,7 +1274,7 @@ def onboarding():
 
     supabase_user_id = session.get("user_id")
     email = str(session.get("email") or "").strip().lower()
-    if not has_pending_onboarding_session():
+    if not supabase_user_id or not email or not has_pending_onboarding_session():
         flash("Please sign in to complete your profile.", "error")
         return redirect(url_for("login"))
 
@@ -1285,11 +1285,28 @@ def onboarding():
         flash("Your sign-in session could not be verified. Please sign in again.", "error")
         return redirect(url_for("login"))
 
+    session.permanent = True
     auth_session_id = (
         continuation.get("auth_session_id")
         if continuation
         else pending_auth_session_id(supabase_user_id)
     )
+    if request.method == "GET":
+        return render_template(
+            "onboarding.html",
+            branches=BRANCHES_DATA,
+            semester_options=range(1, 9),
+            section_options=SECTION_OPTIONS,
+            full_name=session.get("full_name", ""),
+            user_id=supabase_user_id,
+            email=email,
+            onboarding_session_token=onboarding_session_token(
+                supabase_user_id,
+                email,
+                auth_session_id,
+            ),
+        )
+
     try:
         try:
             access_token = get_auth_access_token(auth_session_id)
@@ -1412,20 +1429,7 @@ def onboarding():
         flash(f"Welcome to NoteVault, {user.full_name}!", "success")
         return redirect(url_for("dashboard"))
 
-    return render_template(
-        "onboarding.html",
-        branches=BRANCHES_DATA,
-        semester_options=range(1, 9),
-        section_options=SECTION_OPTIONS,
-        full_name=session.get("full_name", ""),
-        user_id=supabase_user_id,
-        email=email,
-        onboarding_session_token=onboarding_session_token(
-            supabase_user_id,
-            email,
-            auth_session_id,
-        ),
-    )
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/logout")

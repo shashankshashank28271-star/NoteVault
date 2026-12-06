@@ -485,6 +485,20 @@ class SupabaseAuthTestCase(unittest.TestCase):
                 patch("app.get_auth_access_token", return_value="test-token"), \
                 patch("app.get_user_from_access_token", return_value=auth_response):
             response = self.client.get("/auth/callback?code=oauth-code")
+            with self.client.session_transaction() as browser_session:
+                self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+                self.assertEqual(browser_session["email"], self.email)
+                self.assertEqual(browser_session["full_name"], "New Student")
+                self.assertTrue(browser_session.permanent)
+                self.assertNotIn("access_token", browser_session)
+                self.assertNotIn("refresh_token", browser_session)
+            session_cookie = next(
+                value
+                for value in response.headers.getlist("Set-Cookie")
+                if value.startswith(f'{app.config["SESSION_COOKIE_NAME"]}=')
+            )
+            cookie_value = session_cookie.split(";", 1)[0].split("=", 1)[1]
+            self.assertLess(len(cookie_value), 500)
             self.client.delete_cookie(app.config["SESSION_COOKIE_NAME"])
             page = self.client.get("/onboarding")
         self.assertEqual(response.status_code, 302)
@@ -688,11 +702,22 @@ class SupabaseAuthTestCase(unittest.TestCase):
         with patch(
             "app.get_auth_access_token",
             side_effect=ValueError("The sign-in session has expired."),
-        ), patch("app.pending_auth_session_id", return_value=None), \
-                patch("app.get_user_profile", return_value=None):
+        ) as get_access_token, patch(
+            "app.pending_auth_session_id", return_value=None
+        ), patch("app.get_user_profile") as profile_lookup:
             page = self.client.get("/onboarding")
+            get_access_token.assert_not_called()
+            profile_lookup.assert_not_called()
 
         self.assertEqual(page.status_code, 200)
+        self.assertIn(
+            f'name="user_id" value="{self.supabase_user_id}"'.encode(),
+            page.data,
+        )
+        self.assertIn(
+            f'name="email" value="{self.email}"'.encode(),
+            page.data,
+        )
         match = re.search(
             rb'name="onboarding_session_token"\s+value="([^"]+)"',
             page.data,

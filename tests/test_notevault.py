@@ -205,14 +205,17 @@ class NoteVaultTestCase(unittest.TestCase):
             b"</nav>", 1
         )[0]
         self.assertEqual(mobile_nav.count(b'<svg width="20" height="20"'), 5)
-        self.assertIn(b'/static/css/style.css?v=4', resp.data)
+        self.assertIn(b'/static/css/style.css?v=6', resp.data)
 
         notes_resp = self.client.get("/notes?q=calculus")
         self.assertEqual(notes_resp.status_code, 302)
 
-        css_resp = self.client.get("/static/css/style.css?v=4")
+        css_resp = self.client.get("/static/css/style.css?v=6")
         self.assertEqual(css_resp.status_code, 200)
         self.assertIn(b".mobile-bottom-nav svg", css_resp.data)
+        self.assertIn(b".desktop-nav-links", css_resp.data)
+        self.assertIn(b"@media (min-width: 768px)", css_resp.data)
+        self.assertIn(b"@media (max-width: 767px)", css_resp.data)
         self.assertIn(b"max-width: 20px !important", css_resp.data)
         self.assertIn(b"grid-template-columns: repeat(4, minmax(0, 1fr))", css_resp.data)
         self.assertIn(b"grid-template-columns: repeat(2, 1fr)", css_resp.data)
