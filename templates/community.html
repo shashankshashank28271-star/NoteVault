@@ -3,140 +3,155 @@
 {% block title %}Community | NoteVault{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/community.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/community.css', v='4') }}">
 {% endblock %}
 
 {% block content %}
-<section class="community-page">
-    <header class="community-heading">
-        <span class="dashboard-tag">STUDENT COMMUNITY</span>
-        <h1>Campus conversations</h1>
-        <p>Share ideas, ask questions, and connect with students in your branch.</p>
+<section class="community-page" aria-label="Branch community">
+    <header class="community-feed-header">
+        <div class="community-feed-title-row">
+            <h1>{{ current_branch|community_branch }} Community</h1>
+            <span class="community-locked-pill" aria-label="Locked to your onboarding branch">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <rect x="5" y="10" width="14" height="11" rx="2"/>
+                    <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+                </svg>
+                {{ current_branch|community_branch }}
+            </span>
+        </div>
+        <nav class="community-feed-tabs" aria-label="Community feed">
+            <a class="{{ 'is-active' if active_tab == 'home' else '' }}"
+               href="{{ url_for('community') }}"
+               {% if active_tab == 'home' %}aria-current="page"{% endif %}>Home</a>
+            <a class="{{ 'is-active' if active_tab == 'latest' else '' }}"
+               href="{{ url_for('community', tab='latest') }}"
+               {% if active_tab == 'latest' %}aria-current="page"{% endif %}>Latest</a>
+        </nav>
     </header>
-
-    <nav class="community-branch-tabs" aria-label="Filter community by branch">
-        <a class="{{ 'is-active' if not selected_branch else '' }}"
-           href="{{ url_for('community') }}">All Branches</a>
-        {% for branch in branches %}
-            <a class="{{ 'is-active' if selected_branch == branch.code else '' }}"
-               href="{{ url_for('community', branch=branch.code) }}">{{ branch.label }}</a>
-        {% endfor %}
-    </nav>
 
     <form class="community-composer" method="post" enctype="multipart/form-data"
           action="{{ url_for('community_create_post') }}" data-community-post>
-        <div class="community-composer-heading">
-            <div class="community-avatar" aria-hidden="true">{{ current_user.full_name[:1]|upper }}</div>
-            <div>
-                <strong>Start a conversation</strong>
-                <span>Posting to {{ branches|selectattr('code', 'equalto', selected_branch)|map(attribute='label')|first
-                    if selected_branch else (current_user.branch_code|community_branch) }}</span>
+        <div class="community-composer-main">
+            <div class="community-avatar" aria-hidden="true">{{ current_user.full_name|initials }}</div>
+            <div class="community-composer-body">
+                <label class="sr-only" for="communityPostContent">Your post</label>
+                <textarea id="communityPostContent" name="content" maxlength="{{ max_content_length }}"
+                          placeholder="What's happening in {{ current_branch|community_branch }}? Ask doubts, share exam tips..."
+                          required></textarea>
+                <div class="community-composer-meta">
+                    <span class="community-feedback" role="status" aria-live="polite"></span>
+                    <span class="community-char-count" aria-live="polite">
+                        <span data-char-count>0</span> / {{ max_content_length }}
+                    </span>
+                </div>
+                <div class="community-composer-actions">
+                    <label class="community-image-picker" for="communityImage" aria-label="Add an image">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <rect x="3" y="4" width="18" height="16" rx="3"/>
+                            <circle cx="8.5" cy="9" r="1.5"/>
+                            <path d="m21 15-5-5L5 20"/>
+                        </svg>
+                    </label>
+                    <input id="communityImage" class="community-file-input" type="file" name="image"
+                           accept="image/png,image/jpeg,image/webp">
+                    <button type="submit" class="community-post-button">Post</button>
+                </div>
+                <div class="community-image-preview" data-image-preview hidden>
+                    <img alt="Selected image preview" loading="lazy">
+                    <button type="button" aria-label="Remove selected image" data-remove-image>×</button>
+                </div>
             </div>
-        </div>
-        <label class="sr-only" for="communityPostContent">Your post</label>
-        <textarea id="communityPostContent" name="content" maxlength="{{ max_content_length }}"
-                  placeholder="What’s happening in your academic community?" required></textarea>
-        <div class="community-composer-meta">
-            <span class="community-feedback" role="status" aria-live="polite"></span>
-            <span class="community-char-count"><span data-char-count>0</span>/{{ max_content_length }}</span>
-        </div>
-        {% if not current_user.academic_year %}
-            <label class="community-year-select" for="communityAcademicYear">
-                Set your year to post
-                <select id="communityAcademicYear" name="academic_year" required>
-                    <option value="">Choose your academic year</option>
-                    {% for year in academic_year_options %}
-                        <option value="{{ year }}">{{ year }}</option>
-                    {% endfor %}
-                </select>
-            </label>
-        {% endif %}
-        <input type="hidden" name="branch_code"
-               value="{{ selected_branch or current_user.branch_code }}">
-        <div class="community-composer-actions">
-            <label class="community-image-picker" for="communityImage">
-                <span aria-hidden="true">＋</span> Add image
-            </label>
-            <input id="communityImage" class="community-file-input" type="file" name="image"
-                   accept="image/png,image/jpeg,image/webp">
-            <button type="submit" class="community-post-button">Post</button>
-        </div>
-        <div class="community-image-preview" data-image-preview hidden>
-            <img alt="Selected image preview" loading="lazy">
-            <button type="button" aria-label="Remove selected image" data-remove-image>×</button>
         </div>
     </form>
 
-    <div class="community-feed" aria-label="Community posts">
+    <div class="community-feed" id="communityFeed" aria-label="Community posts">
         {% for post in posts %}
             <article class="community-post" id="post-{{ post.id }}">
-                <header class="community-post-header">
-                    <div class="community-avatar" aria-hidden="true">{{ post.author.full_name[:1]|upper }}</div>
-                    <div class="community-post-identity">
-                        <strong>{{ post.author.full_name }}</strong>
-                        <span class="community-year-pill">• {{ post.author.academic_year }}</span>
-                        <span class="community-branch-pill">{{ post.author.branch_code|community_branch }}</span>
-                        <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at|relative_time }}</time>
-                    </div>
-                    {% if post.user_id == current_user.id %}
-                        <form method="post" action="{{ url_for('community_delete_post', post_id=post.id) }}"
-                              onsubmit="return confirm('Delete this post?');">
-                            <button class="community-delete-button" type="submit" aria-label="Delete your post">•••</button>
-                        </form>
+                <div class="community-avatar" aria-hidden="true">{{ post.author.full_name|initials }}</div>
+                <div class="community-post-body">
+                    <header class="community-post-header">
+                        <div class="community-post-identity">
+                            <strong>{{ post.author.full_name }}</strong>
+                            <span class="community-post-meta">
+                                @{{ current_branch|lower }} · Sem {{ post.author.semester }} ·
+                                <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at|relative_time }}</time>
+                            </span>
+                        </div>
+                        {% if post.user_id == current_user.id %}
+                            <form class="community-delete-form" method="post"
+                                  action="{{ url_for('community_delete_post', post_id=post.id) }}"
+                                  onsubmit="return confirm('Delete this post?');">
+                                <button class="community-delete-button" type="submit"
+                                        aria-label="Delete your post">•••</button>
+                            </form>
+                        {% endif %}
+                    </header>
+                    <p class="community-post-content">{{ post.content }}</p>
+                    {% if post.image_url %}
+                        <img class="community-post-image" src="{{ post.image_url }}"
+                             alt="Image attached to post" loading="lazy">
                     {% endif %}
-                </header>
-                <p class="community-post-content">{{ post.content }}</p>
-                {% if post.image_url %}
-                    <img class="community-post-image" src="{{ post.image_url }}" alt="Image attached to post"
-                         loading="lazy">
-                {% endif %}
-                <footer class="community-post-actions">
-                    <form method="post" action="{{ url_for('community_toggle_like', post_id=post.id) }}">
-                        <button class="community-action-button {{ 'is-liked' if post.id in liked_post_ids else '' }}"
-                                type="submit" aria-pressed="{{ 'true' if post.id in liked_post_ids else 'false' }}">
-                            <span aria-hidden="true">{{ '♥' if post.id in liked_post_ids else '♡' }}</span>
-                            {{ post.likes|length }} Like{% if post.likes|length != 1 %}s{% endif %}
+                    <div class="community-post-actions">
+                        <button class="community-action-button" type="button"
+                                data-reply-toggle="replies-{{ post.id }}" aria-expanded="false">
+                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2 1.2-4A7.5 7.5 0 1 1 20 11.5Z"/>
+                            </svg>
+                            <span>Reply</span>
+                            <span class="community-action-count">{{ post.replies|length }}</span>
                         </button>
-                    </form>
-                    <button class="community-action-button" type="button"
-                            data-reply-toggle="replies-{{ post.id }}">
-                        <span aria-hidden="true">↩</span>
-                        {{ post.replies|length }} Replies
-                    </button>
-                </footer>
-                <section class="community-replies" id="replies-{{ post.id }}" hidden>
-                    {% for reply in post.replies %}
-                        <article class="community-reply">
-                            <div class="community-avatar community-avatar-small" aria-hidden="true">
-                                {{ reply.author.full_name[:1]|upper }}
-                            </div>
-                            <div class="community-reply-body">
-                                <header class="community-post-identity">
-                                    <strong>{{ reply.author.full_name }}</strong>
-                                    <span class="community-year-pill">• {{ reply.author.academic_year }}</span>
-                                    <span class="community-branch-pill">{{ reply.author.branch_code|community_branch }}</span>
-                                    <time datetime="{{ reply.created_at.isoformat() }}">{{ reply.created_at|relative_time }}</time>
-                                </header>
-                                <p>{{ reply.content }}</p>
-                            </div>
-                        </article>
-                    {% endfor %}
-                    <form class="community-reply-form" method="post"
-                          action="{{ url_for('community_create_reply', post_id=post.id) }}"
-                          data-community-reply>
-                        <label class="sr-only" for="reply-{{ post.id }}">Write a reply</label>
-                        <input id="reply-{{ post.id }}" type="text" name="content" maxlength="{{ max_content_length }}"
-                               placeholder="Write a reply..." required>
-                        <button type="submit">Reply</button>
-                        <span class="community-feedback" role="status" aria-live="polite"></span>
-                    </form>
-                </section>
+                        <form class="community-like-form" method="post"
+                              action="{{ url_for('community_toggle_like', post_id=post.id) }}"
+                              data-community-like>
+                            <button class="community-action-button community-like-button {{ 'is-liked' if post.id in liked_post_ids else '' }}"
+                                    type="submit"
+                                    aria-pressed="{{ 'true' if post.id in liked_post_ids else 'false' }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>
+                                </svg>
+                                <span data-like-label>{{ 'Liked' if post.id in liked_post_ids else 'Like' }}</span>
+                                <span class="community-action-count" data-like-count>{{ post.likes|length }}</span>
+                            </button>
+                        </form>
+                    </div>
+                    <span class="community-feedback community-like-feedback" role="status"
+                          aria-live="polite" data-like-feedback></span>
+                    <section class="community-thread" id="replies-{{ post.id }}" hidden>
+                        {% for reply in post.replies %}
+                            <article class="community-reply">
+                                <div class="community-avatar community-avatar-small" aria-hidden="true">
+                                    {{ reply.author.full_name|initials }}
+                                </div>
+                                <div class="community-reply-body">
+                                    <header class="community-reply-header">
+                                        <strong>{{ reply.author.full_name }}</strong>
+                                        <span>@{{ current_branch|lower }} · Sem {{ reply.author.semester }} ·
+                                            <time datetime="{{ reply.created_at.isoformat() }}">
+                                                {{ reply.created_at|relative_time }}
+                                            </time>
+                                        </span>
+                                    </header>
+                                    <p>{{ reply.content }}</p>
+                                </div>
+                            </article>
+                        {% endfor %}
+                        <form class="community-reply-form" method="post"
+                              action="{{ url_for('community_create_reply', post_id=post.id) }}"
+                              data-community-reply>
+                            <label class="sr-only" for="reply-{{ post.id }}">Write a reply</label>
+                            <input id="reply-{{ post.id }}" type="text" name="content"
+                                   maxlength="{{ max_content_length }}" placeholder="Post your reply..."
+                                   required>
+                            <button type="submit">Reply</button>
+                            <span class="community-feedback" role="status" aria-live="polite"></span>
+                        </form>
+                    </section>
+                </div>
             </article>
         {% else %}
             <div class="community-empty-state">
-                <span aria-hidden="true">✦</span>
-                <h2>No conversations yet</h2>
-                <p>Be the first to share something with this community.</p>
+                <h2>Nothing here yet</h2>
+                <p>Be the first to post in {{ current_branch|community_branch }} Community.</p>
             </div>
         {% endfor %}
     </div>
@@ -173,7 +188,12 @@
 
     if (composer) {
         const textarea = composer.querySelector("textarea");
-        textarea.addEventListener("input", () => { counter.textContent = textarea.value.length; });
+        const resizeTextarea = () => {
+            textarea.style.height = "auto";
+            textarea.style.height = `${Math.min(textarea.scrollHeight, 240)}px`;
+            counter.textContent = textarea.value.length;
+        };
+        textarea.addEventListener("input", resizeTextarea);
         composer.addEventListener("submit", (event) => {
             event.preventDefault();
             submitAjaxForm(composer);
@@ -208,6 +228,8 @@
         button.addEventListener("click", () => {
             const replies = document.getElementById(button.dataset.replyToggle);
             replies.hidden = !replies.hidden;
+            button.setAttribute("aria-expanded", String(!replies.hidden));
+            if (!replies.hidden) replies.querySelector("input").focus();
         });
     });
 
@@ -215,6 +237,37 @@
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             submitAjaxForm(form);
+        });
+    });
+
+    document.querySelectorAll("[data-community-like]").forEach((form) => {
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const button = form.querySelector("button");
+            const feedback = form.closest(".community-post-body")
+                .querySelector("[data-like-feedback]");
+            const label = button.querySelector("[data-like-label]");
+            const count = button.querySelector("[data-like-count]");
+            button.disabled = true;
+            feedback.textContent = "";
+            try {
+                const response = await fetch(form.action, {
+                    method: "POST",
+                    headers: { Accept: "application/json" },
+                });
+                if (!response.ok) {
+                    throw new Error(await response.text() || "Could not update your like.");
+                }
+                const result = await response.json();
+                button.classList.toggle("is-liked", result.liked);
+                button.setAttribute("aria-pressed", String(result.liked));
+                label.textContent = result.liked ? "Liked" : "Like";
+                count.textContent = result.count;
+            } catch (error) {
+                feedback.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
         });
     });
 })();

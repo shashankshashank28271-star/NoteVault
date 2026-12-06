@@ -4,8 +4,8 @@ import uuid
 from unittest.mock import patch
 
 from app import app, db
-from models import CommunityPost, CommunityReply, User
-from services.moderation_service import validate_community_content
+from models import CommunityLike, CommunityPost, CommunityReply, User
+from services.moderation_service import MAX_CONTENT_LENGTH, validate_community_content
 from werkzeug.security import generate_password_hash
 
 
@@ -37,24 +37,135 @@ class CommunityTestCase(unittest.TestCase):
             User.query.filter_by(id=self.user_id).delete()
             db.session.commit()
 
-    def test_feed_shows_branch_channels_and_identity(self):
+    def test_feed_is_locked_to_profile_branch_and_shows_identity(self):
         with app.app_context():
             db.session.add(CommunityPost(
                 user_id=self.user_id,
                 branch_code="CSE",
-                content="Calculus study group this afternoon.",
+                content="Calculus study group in my branch.",
             ))
+            db.session.add(CommunityPost(
+                user_id=self.user_id,
+                branch_code="ECE",
+                content="This post belongs to another branch.",
+            ))
+            db.session.commit()
+
+        response = self.client.get("/community?branch=ECE")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"CSE Community", response.data)
+        self.assertIn(b"Locked to your onboarding branch", response.data)
+        self.assertIn(b"Home", response.data)
+        self.assertIn(b"Latest", response.data)
+        self.assertIn(b"Community Test", response.data)
+        self.assertIn(b"Sem 1", response.data)
+        self.assertIn(b"Calculus study group in my branch.", response.data)
+        self.assertNotIn(b"All Branches", response.data)
+        self.assertNotIn(b"This post belongs to another branch.", response.data)
+
+    def test_post_branch_is_taken_from_authenticated_profile(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["branch"] = "ECE"
+
+        response = self.client.post(
+            "/community/posts",
+            data={
+                "content": "Sharing a useful study tip with my classmates.",
+                "branch_code": "ECE",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        with app.app_context():
+            post = CommunityPost.query.filter_by(user_id=self.user_id).one()
+            self.assertEqual(post.branch_code, "CSE")
+
+    def test_cross_branch_replies_likes_and_deletes_are_rejected(self):
+        with app.app_context():
+            post = CommunityPost(
+                user_id=self.user_id,
+                branch_code="ECE",
+                content="A post from another branch.",
+            )
+            db.session.add(post)
+            db.session.commit()
+            post_id = post.id
+
+        reply_response = self.client.post(
+            f"/community/posts/{post_id}/replies",
+            data={"content": "I cannot reply across branches."},
+        )
+        like_response = self.client.post(
+            f"/community/posts/{post_id}/like",
+            headers={"Accept": "application/json"},
+        )
+        delete_response = self.client.post(
+            f"/community/posts/{post_id}/delete",
+        )
+
+        self.assertEqual(reply_response.status_code, 404)
+        self.assertEqual(like_response.status_code, 404)
+        self.assertEqual(delete_response.status_code, 404)
+        with app.app_context():
+            self.assertEqual(CommunityReply.query.filter_by(post_id=post_id).count(), 0)
+            self.assertEqual(CommunityLike.query.filter_by(post_id=post_id).count(), 0)
+            self.assertIsNotNone(db.session.get(CommunityPost, post_id))
+
+    def test_like_toggle_returns_live_count_for_branch_post(self):
+        with app.app_context():
+            post = CommunityPost(
+                user_id=self.user_id,
+                branch_code="CSE",
+                content="A same-branch post to react to.",
+            )
+            db.session.add(post)
+            db.session.commit()
+            post_id = post.id
+
+        headers = {"Accept": "application/json"}
+        liked = self.client.post(
+            f"/community/posts/{post_id}/like",
+            headers=headers,
+        )
+        unliked = self.client.post(
+            f"/community/posts/{post_id}/like",
+            headers=headers,
+        )
+
+        self.assertEqual(liked.status_code, 200)
+        self.assertEqual(liked.get_json(), {"liked": True, "count": 1})
+        self.assertEqual(unliked.status_code, 200)
+        self.assertEqual(unliked.get_json(), {"liked": False, "count": 0})
+
+    def test_community_redirects_to_onboarding_without_a_valid_branch(self):
+        with app.app_context():
+            user = db.session.get(User, self.user_id)
+            user.branch_code = None
             db.session.commit()
 
         response = self.client.get("/community")
 
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/onboarding", response.headers["Location"])
+
+    def test_community_uses_authenticated_session_branch_as_fallback(self):
+        with app.app_context():
+            user = db.session.get(User, self.user_id)
+            user.branch_code = None
+            db.session.commit()
+        with self.client.session_transaction() as browser_session:
+            browser_session["branch"] = "CSE"
+
+        response = self.client.get("/community")
+
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"All Branches", response.data)
-        self.assertIn(b"Civil", response.data)
-        self.assertIn(b"Start a conversation", response.data)
-        self.assertIn(b"Community Test", response.data)
-        self.assertIn(b"\xe2\x80\xa2 2nd Year", response.data)
-        self.assertIn(b"CSE", response.data)
+        self.assertIn(b"CSE Community", response.data)
+
+    def test_content_limit_matches_280_character_composer(self):
+        self.assertEqual(MAX_CONTENT_LENGTH, 280)
+        self.assertIsNone(validate_community_content("word " * 56))
+        self.assertIsNotNone(validate_community_content(("word " * 56) + " x"))
 
     def test_moderation_catches_links_phone_numbers_and_obfuscation(self):
         for content in (

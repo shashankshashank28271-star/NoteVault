@@ -9,7 +9,7 @@ BLOCKED_MESSAGE = (
     "restricted words or spam links"
 )
 POST_RATE_LIMIT_MESSAGE = "Please wait 15 seconds between posts."
-MAX_CONTENT_LENGTH = 500
+MAX_CONTENT_LENGTH = 280
 POST_INTERVAL = timedelta(seconds=15)
 
 _RESTRICTED_TERMS = (

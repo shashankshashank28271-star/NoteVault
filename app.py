@@ -141,6 +141,14 @@ COMMUNITY_BRANCHES = tuple(
 )
 COMMUNITY_BRANCH_CODES = {branch["code"] for branch in COMMUNITY_BRANCHES}
 
+
+def normalize_community_branch(value):
+    branch_code = str(value or "").strip().upper()
+    if branch_code == "CE":
+        branch_code = "CV"
+    return branch_code if branch_code in COMMUNITY_BRANCH_CODES else None
+
+
 if not IS_VERCEL:
     os.makedirs(INSTANCE_DIR, exist_ok=True)
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -653,6 +661,13 @@ def community_branch_label(branch_code):
     return branch_code or "Branch"
 
 
+@app.template_filter("initials")
+def user_initials(full_name):
+    return "".join(
+        name[0] for name in str(full_name or "").split()[:2]
+    ).upper() or "?"
+
+
 def auth_response_value(response, key):
     if isinstance(response, dict):
         return response.get(key)
@@ -732,6 +747,9 @@ def set_authenticated_session(
     session["user_id"] = str(authenticated_id) if authenticated_id else user.id
     session["email"] = str(email).strip().lower()[:120]
     session["full_name"] = str(user.full_name or "").strip()[:100]
+    branch_code = normalize_community_branch(user.branch_code)
+    if branch_code:
+        session["branch"] = branch_code
     session["logged_in"] = True
     session.permanent = True
 
@@ -2422,33 +2440,48 @@ def profile():
     )
 
 
+def community_branch_for_user(user):
+    branch_code = (
+        normalize_community_branch(user.branch_code)
+        or normalize_community_branch(session.get("branch"))
+    )
+    if branch_code:
+        session["branch"] = branch_code
+    return branch_code
+
+
 @app.route("/community")
 @login_required
 def community():
-    """Render the authenticated, branch-filtered student community feed."""
+    """Render the authenticated user's locked branch community feed."""
     user = get_current_user()
     if not user:
         session.clear()
         return redirect(url_for("login"))
+    branch_code = community_branch_for_user(user)
+    if not branch_code:
+        return redirect(url_for("onboarding"))
 
-    selected_branch = request.args.get("branch", "").strip().upper()
-    if selected_branch == "ALL":
-        selected_branch = ""
-    elif selected_branch == "CE":
-        selected_branch = "CV"
-    if selected_branch and selected_branch not in COMMUNITY_BRANCH_CODES:
-        selected_branch = ""
-
-    query = CommunityPost.query
-    if selected_branch:
-        query = query.filter_by(branch_code=selected_branch)
-    posts = query.order_by(CommunityPost.created_at.desc()).limit(50).all()
-    liked_post_ids = {
-        like.post_id
-        for like in CommunityLike.query.filter_by(user_id=user.id)
-        .filter(CommunityLike.post_id.in_([post.id for post in posts]))
+    posts = (
+        CommunityPost.query.filter_by(branch_code=branch_code)
+        .order_by(CommunityPost.created_at.desc())
+        .limit(50)
         .all()
-    } if posts else set()
+    )
+    liked_post_ids = set()
+    if posts:
+        liked_post_ids = {
+            like.post_id
+            for like in CommunityLike.query.join(
+                CommunityPost, CommunityLike.post_id == CommunityPost.id
+            )
+            .filter(
+                CommunityLike.user_id == user.id,
+                CommunityPost.branch_code == branch_code,
+                CommunityPost.id.in_([post.id for post in posts]),
+            )
+            .all()
+        }
 
     try:
         for post in posts:
@@ -2463,9 +2496,8 @@ def community():
         "community.html",
         posts=posts,
         liked_post_ids=liked_post_ids,
-        branches=COMMUNITY_BRANCHES,
-        selected_branch=selected_branch,
-        academic_year_options=ACADEMIC_YEAR_OPTIONS,
+        current_branch=branch_code,
+        active_tab="latest" if request.args.get("tab") == "latest" else "home",
         max_content_length=MAX_CONTENT_LENGTH,
     )
 
@@ -2477,6 +2509,9 @@ def community_create_post():
     if not user:
         session.clear()
         return "Please log in to post.", 401
+    branch_code = community_branch_for_user(user)
+    if not branch_code:
+        return redirect(url_for("onboarding"))
 
     content = request.form.get("content", "")
     moderation_error = validate_community_content(
@@ -2484,23 +2519,6 @@ def community_create_post():
     )
     if moderation_error:
         return moderation_error, 400
-
-    year_for_post = user.academic_year
-    if not year_for_post:
-        submitted_year = request.form.get("academic_year", "").strip()
-        if submitted_year not in ACADEMIC_YEAR_OPTIONS:
-            return "Choose your academic year before posting.", 400
-        year_for_post = submitted_year
-
-    branch_code = request.form.get("branch_code", "").strip().upper()
-    if branch_code == "CE":
-        branch_code = "CV"
-    if branch_code not in COMMUNITY_BRANCH_CODES:
-        branch_code = user.branch_code or ""
-    if branch_code == "CE":
-        branch_code = "CV"
-    if branch_code not in COMMUNITY_BRANCH_CODES:
-        return "Choose a valid branch channel.", 400
 
     image = request.files.get("image")
     image_bytes = None
@@ -2537,8 +2555,6 @@ def community_create_post():
         content=content.strip(),
         image_path=image_path,
     )
-    if not user.academic_year:
-        user.academic_year = year_for_post
     db.session.add(post)
     try:
         db.session.commit()
@@ -2551,7 +2567,7 @@ def community_create_post():
                 app.logger.exception("Could not clean up an unreferenced Community image")
         app.logger.exception("Could not save a Community post")
         return "Your post could not be saved. Please try again.", 500
-    return redirect(url_for("community", branch=branch_code))
+    return redirect(url_for("community"))
 
 
 @app.route("/community/posts/<int:post_id>/replies", methods=["POST"])
@@ -2561,17 +2577,20 @@ def community_create_reply(post_id):
     if not user:
         session.clear()
         return "Please log in to reply.", 401
-    if not user.academic_year:
-        return "Save your academic year in your profile before replying.", 400
+    branch_code = community_branch_for_user(user)
+    if not branch_code:
+        return redirect(url_for("onboarding"))
 
+    post = CommunityPost.query.filter_by(
+        id=post_id, branch_code=branch_code
+    ).first()
+    if not post:
+        return "That post could not be found.", 404
     content = request.form.get("content", "")
     moderation_error = validate_community_content(content)
     if moderation_error:
         return moderation_error, 400
 
-    post = db.session.get(CommunityPost, post_id)
-    if not post:
-        return "That post could not be found.", 404
     reply = CommunityReply(
         post_id=post.id,
         user_id=user.id,
@@ -2584,17 +2603,27 @@ def community_create_reply(post_id):
         db.session.rollback()
         app.logger.exception("Could not save a Community reply")
         return "Your reply could not be saved. Please try again.", 500
-    return redirect(url_for("community", branch=post.branch_code, _anchor=f"post-{post.id}"))
+    return redirect(url_for("community", _anchor=f"post-{post.id}"))
 
 
 @app.route("/community/posts/<int:post_id>/like", methods=["POST"])
 @login_required
 def community_toggle_like(post_id):
     user = get_current_user()
-    post = db.session.get(CommunityPost, post_id)
+    if not user:
+        session.clear()
+        return "Please log in to react.", 401
+    branch_code = community_branch_for_user(user)
+    if not branch_code:
+        return redirect(url_for("onboarding"))
+
+    post = CommunityPost.query.filter_by(
+        id=post_id, branch_code=branch_code
+    ).first()
     if not post:
         return "That post could not be found.", 404
     like = CommunityLike.query.filter_by(post_id=post.id, user_id=user.id).first()
+    liked = like is None
     try:
         if like:
             db.session.delete(like)
@@ -2605,20 +2634,31 @@ def community_toggle_like(post_id):
         db.session.rollback()
         app.logger.exception("Could not update a Community post reaction")
         return "Your reaction could not be saved. Please try again.", 500
-    return redirect(url_for("community", branch=post.branch_code, _anchor=f"post-{post.id}"))
+
+    if request.accept_mimetypes.best == "application/json":
+        count = CommunityLike.query.filter_by(post_id=post.id).count()
+        return jsonify({"liked": liked, "count": count})
+    return redirect(url_for("community", _anchor=f"post-{post.id}"))
 
 
 @app.route("/community/posts/<int:post_id>/delete", methods=["POST"])
 @login_required
 def community_delete_post(post_id):
     user = get_current_user()
-    post = db.session.get(CommunityPost, post_id)
+    if not user:
+        session.clear()
+        return "Please log in to delete a post.", 401
+    branch_code = community_branch_for_user(user)
+    if not branch_code:
+        return redirect(url_for("onboarding"))
+    post = CommunityPost.query.filter_by(
+        id=post_id, branch_code=branch_code
+    ).first()
     if not post:
         return "That post could not be found.", 404
     if post.user_id != user.id:
         return "You can only delete your own posts.", 403
     image_path = post.image_path
-    branch_code = post.branch_code
     try:
         db.session.delete(post)
         db.session.commit()
@@ -2631,7 +2671,7 @@ def community_delete_post(post_id):
             delete_community_image(image_path)
         except Exception:
             app.logger.exception("Could not remove a deleted Community image")
-    return redirect(url_for("community", branch=branch_code))
+    return redirect(url_for("community"))
 
 
 # ==================================================

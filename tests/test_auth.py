@@ -282,7 +282,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
             self.assertEqual(browser_session["user_id"], self.supabase_user_id)
             self.assertEqual(
                 set(browser_session) - {"_permanent"},
-                {"user_id", "email", "full_name", "logged_in"},
+                {"user_id", "email", "full_name", "branch", "logged_in"},
             )
 
     def create_local_user(self):
