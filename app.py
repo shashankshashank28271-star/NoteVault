@@ -1513,9 +1513,9 @@ def find_notes():
         selected_module = ""
     selected_resource = normalize_resource_type(request.args.get("resource_type")) or ""
     keyword = request.args.get("q", "").strip()[:100]
-    sort_by = request.args.get("sort", "newest").strip().lower()
+    sort_by = request.args.get("sort", "").strip().lower()
     if sort_by not in ("newest", "upvotes"):
-        sort_by = "newest"
+        sort_by = ""
 
     query = Note.query.filter_by(is_verified=True)
     if selected_branch:
@@ -2165,30 +2165,37 @@ def rate_note(note_id):
 @app.route("/syllabus")
 def syllabus():
     """Browse curriculum and track per-user module completion."""
-    branches = Branch.query.filter_by(is_active=True).all()
-    user = get_current_user()
-    default_branch = ("CV" if user and user.branch_code == "CE" else user.branch_code) if user else "CSE"
-    selected_branch = normalize_branch(request.args.get("branch")) or default_branch or "CSE"
-    selected_semester_number = parse_semester_number(
-        request.args.get("semester", user.semester if user else 1)
-    ) or 1
-    selected_semester = f"Sem {selected_semester_number}"
+    selected_branch = normalize_branch(request.args.get("branch")) or ""
+    selected_semester_number = (
+        parse_semester_number(request.args.get("semester"))
+        if selected_branch else None
+    )
+    selected_semester = (
+        f"Sem {selected_semester_number}" if selected_semester_number else ""
+    )
     subject_catalog = curriculum_subject_catalog()
-    subject_choices = subject_choices_for(
-        subject_catalog, selected_branch, selected_semester
+    subject_choices = (
+        subject_choices_for(subject_catalog, selected_branch, selected_semester)
+        if selected_branch and selected_semester else []
     )
     selected_subject_code = request.args.get("subject_code", "").strip().upper()
     if selected_subject_code not in {subject["code"] for subject in subject_choices}:
-        selected_subject_code = subject_choices[0]["code"] if subject_choices else ""
+        selected_subject_code = ""
 
-    subjects = Subject.query.filter_by(
-        branch_code=curriculum_branch_code(selected_branch),
-        semester=selected_semester_number,
-    ).order_by(Subject.code).all()
-    subjects = [
-        subject for subject in subjects
-        if base_subject_code(subject.code, subject.branch_code) == selected_subject_code
-    ]
+    selection_complete = bool(
+        selected_branch and selected_semester_number and selected_subject_code
+    )
+    user = get_current_user() if selection_complete else None
+    subjects = []
+    if selection_complete:
+        subjects = Subject.query.filter_by(
+            branch_code=curriculum_branch_code(selected_branch),
+            semester=selected_semester_number,
+        ).order_by(Subject.code).all()
+        subjects = [
+            subject for subject in subjects
+            if base_subject_code(subject.code, subject.branch_code) == selected_subject_code
+        ]
 
     progress_by_subject = {}
     subject_code_display = {
@@ -2217,10 +2224,10 @@ def syllabus():
 
     return render_template(
         "syllabus.html",
-        branches=branches,
         selected_branch=selected_branch,
         selected_semester=selected_semester,
         selected_subject_code=selected_subject_code,
+        selection_complete=selection_complete,
         semester_options=SEMESTER_OPTIONS,
         branch_options=BRANCH_OPTIONS,
         subject_catalog=subject_catalog,

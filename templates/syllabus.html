@@ -11,12 +11,16 @@
     </div>
 
     <form method="GET" action="{{ url_for('syllabus') }}"
-          class="selection-card syllabus-filter-form" data-curriculum-subject-selects>
+          class="selection-card syllabus-filter-form" data-curriculum-subject-selects
+          data-strict-cascade>
         <div class="filter-grid">
             <div class="form-group">
                 <label for="branchSelect">Branch</label>
                 <select id="branchSelect" name="branch" class="form-control"
-                        data-curriculum-branch>
+                        data-curriculum-branch required>
+                    <option value="" disabled {% if not selected_branch %}selected{% endif %}>
+                        Select Branch
+                    </option>
                     {% for branch in branch_options %}
                         <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
                             {{ branch }}
@@ -27,7 +31,11 @@
             <div class="form-group">
                 <label for="semesterSelect">Semester</label>
                 <select id="semesterSelect" name="semester" class="form-control"
-                        data-curriculum-semester>
+                        data-curriculum-semester required
+                        {% if not selected_branch %}disabled{% endif %}>
+                    <option value="" disabled {% if not selected_semester %}selected{% endif %}>
+                        Select Semester
+                    </option>
                     {% for semester in semester_options %}
                         <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
                             {{ semester }}
@@ -38,7 +46,11 @@
             <div class="form-group">
                 <label for="subjectSelect">Subject</label>
                 <select id="subjectSelect" name="subject_code" class="form-control"
-                        data-curriculum-subject data-placeholder="Choose a subject">
+                        data-curriculum-subject data-placeholder="Select Subject" required
+                        {% if not selected_branch or not selected_semester %}disabled{% endif %}>
+                    <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
+                        Select Subject
+                    </option>
                     {% for subject in subject_choices %}
                         <option value="{{ subject.code }}"
                                 {% if selected_subject_code == subject.code %}selected{% endif %}>
@@ -54,7 +66,13 @@
     </form>
 
     <div class="syllabus-subjects-container">
-        {% if subjects %}
+        {% if not selection_complete %}
+            <div class="empty-state-box">
+                <span class="empty-state-icon">📖</span>
+                <h3>Choose a syllabus to get started</h3>
+                <p>Select a branch, semester, and subject, then click View syllabus to see its modules.</p>
+            </div>
+        {% elif subjects %}
             {% for subject in subjects %}
                 <details class="syllabus-card tracker-subject-card" open>
                     <summary class="syllabus-card-header tracker-subject-summary">

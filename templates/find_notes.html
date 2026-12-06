@@ -17,7 +17,9 @@
                 <label for="branchFilter">Branch</label>
                 <select id="branchFilter" name="branch" class="form-control"
                         data-curriculum-branch>
-                    <option value="">All branches</option>
+                    <option value="" disabled {% if not selected_branch %}selected{% endif %}>
+                        Select branch
+                    </option>
                     {% for branch in branch_options %}
                         <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
                             {{ branch }}
@@ -29,7 +31,9 @@
                 <label for="semesterFilter">Semester</label>
                 <select id="semesterFilter" name="semester" class="form-control"
                         data-curriculum-semester>
-                    <option value="">All semesters</option>
+                    <option value="" disabled {% if not selected_semester %}selected{% endif %}>
+                        Select semester
+                    </option>
                     {% for semester in semester_options %}
                         <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
                             {{ semester }}
@@ -40,8 +44,10 @@
             <div class="form-group">
                 <label for="subjectFilter">Subject</label>
                 <select id="subjectFilter" name="subject_code" class="form-control"
-                        data-curriculum-subject data-placeholder="All subjects">
-                    <option value="">All subjects</option>
+                        data-curriculum-subject data-placeholder="Select subject">
+                    <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
+                        Select subject
+                    </option>
                     {% for subject in subject_choices %}
                         <option value="{{ subject.code }}"
                                 {% if selected_subject_code == subject.code %}selected{% endif %}>
@@ -53,7 +59,9 @@
             <div class="form-group">
                 <label for="moduleFilter">Module</label>
                 <select id="moduleFilter" name="module_number" class="form-control">
-                    <option value="">All modules</option>
+                    <option value="" disabled {% if not selected_module %}selected{% endif %}>
+                        Select module
+                    </option>
                     {% for module in module_options %}
                         <option value="{{ module }}" {% if selected_module == module %}selected{% endif %}>
                             {{ module }}
@@ -64,7 +72,9 @@
             <div class="form-group">
                 <label for="resourceFilter">Resource type</label>
                 <select id="resourceFilter" name="resource_type" class="form-control">
-                    <option value="">All resource types</option>
+                    <option value="" disabled {% if not selected_resource %}selected{% endif %}>
+                        Select resource type
+                    </option>
                     {% for resource in resource_types %}
                         <option value="{{ resource }}" {% if selected_resource == resource %}selected{% endif %}>
                             {{ resource }}
@@ -80,6 +90,9 @@
             <div class="form-group">
                 <label for="sortFilter">Sort by</label>
                 <select id="sortFilter" name="sort" class="form-control">
+                    <option value="" disabled {% if not sort_by %}selected{% endif %}>
+                        Select sort order
+                    </option>
                     <option value="newest" {% if sort_by == "newest" %}selected{% endif %}>Newest</option>
                     <option value="upvotes" {% if sort_by == "upvotes" %}selected{% endif %}>Most Upvoted</option>
                 </select>

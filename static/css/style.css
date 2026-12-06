@@ -2537,16 +2537,85 @@ input[type="reset"]:active,
 }
 
 @media (max-width: 767px) {
+    body {
+        padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    }
+
     .navbar {
-        height: auto;
-        min-height: 72px;
-        padding: 10px 16px 8px;
-        flex-wrap: wrap;
-        gap: 8px 12px;
+        height: 64px;
+        min-height: 64px;
+        padding: 0 16px;
+        flex-wrap: nowrap;
     }
 
     .logo {
         margin-right: auto;
+        font-size: 23px;
+    }
+
+    .navbar .nav-links {
+        display: none;
+    }
+
+    .navbar .nav-actions {
+        flex: 0 0 auto;
+        margin-left: auto;
+        gap: 8px;
+    }
+
+    .navbar .nav-get-started {
+        display: none;
+    }
+
+    .mobile-bottom-nav {
+        position: fixed;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 1000;
+        display: flex;
+        min-height: 64px;
+        padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+        border-top: 1px solid #eeeaf5;
+        background: #fff;
+        box-shadow: 0 -4px 18px rgba(25, 21, 45, 0.06);
+    }
+
+    .mobile-nav-item {
+        display: flex;
+        min-width: 0;
+        min-height: 56px;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        color: #77748a;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.15;
+        text-align: center;
+        white-space: nowrap;
+    }
+
+    .mobile-nav-item svg {
+        width: 21px;
+        height: 21px;
+        flex: 0 0 21px;
+        fill: none;
+        stroke: currentColor;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 1.8;
+    }
+
+    .mobile-nav-item.is-active {
+        color: #6344f5;
+        font-weight: 700;
+    }
+
+    .mobile-nav-item:active {
+        transform: scale(0.96);
     }
 
     .nav-links {
@@ -2729,6 +2798,12 @@ input[type="reset"]:active,
         display: block;
         width: 100%;
         overflow-x: auto;
+    }
+}
+
+@media (min-width: 768px) {
+    .mobile-bottom-nav {
+        display: none;
     }
 }
 

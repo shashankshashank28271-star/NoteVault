@@ -444,7 +444,24 @@ class NoteVaultTestCase(unittest.TestCase):
 
     def test_07_syllabus_explorer(self):
         """Test RRCE Syllabus Explorer with CIE & SEE details."""
-        resp = self.client.get("/syllabus?branch=CSE&semester=1")
+        initial_resp = self.client.get("/syllabus")
+        self.assertEqual(initial_resp.status_code, 200)
+        self.assertIn(b"Choose a syllabus to get started", initial_resp.data)
+        self.assertIn(b"data-strict-cascade", initial_resp.data)
+        self.assertNotIn(
+            b'<button type="button" class="tracker-module-select"',
+            initial_resp.data,
+        )
+
+        with app.app_context():
+            subject = Subject.query.filter_by(
+                branch_code="CSE", semester=1
+            ).order_by(Subject.code).first()
+            subject_code = subject.code.split("-", 1)[0]
+
+        resp = self.client.get(
+            f"/syllabus?branch=CSE&semester=1&subject_code={subject_code}"
+        )
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Continuous Internal Evaluation (CIE)", resp.data)
         self.assertIn(b"Semester End Examination (SEE)", resp.data)
@@ -457,6 +474,22 @@ class NoteVaultTestCase(unittest.TestCase):
         self.assertIn(b"Find Notes", resp.data)
         self.assertIn(b'name="subject_code"', resp.data)
         self.assertIn(b"data-curriculum-subject", resp.data)
+
+    def test_mobile_filter_forms_start_without_selections(self):
+        self.login_user(self.student_email, "StudentPass123!")
+
+        notes_resp = self.client.get("/find-notes")
+        self.assertEqual(notes_resp.status_code, 200)
+        self.assertIn(b"Select branch", notes_resp.data)
+        self.assertIn(b"Select sort order", notes_resp.data)
+        self.assertNotIn(b'value="newest" selected', notes_resp.data)
+
+        upload_resp = self.client.get("/upload")
+        self.assertEqual(upload_resp.status_code, 200)
+        self.assertIn(b"data-strict-cascade", upload_resp.data)
+        self.assertIn(b"Select branch", upload_resp.data)
+        self.assertIn(b"Select semester", upload_resp.data)
+        self.assertIn(b"Select resource type", upload_resp.data)
 
     def test_08_edge_cases_and_bug_fixes(self):
         """Test invalid semester param handling and form/boundary rating inputs."""

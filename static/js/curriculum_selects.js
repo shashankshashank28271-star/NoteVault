@@ -8,8 +8,27 @@ document.addEventListener("DOMContentLoaded", () => {
         const semesterSelect = form.querySelector("[data-curriculum-semester]");
         const subjectSelect = form.querySelector("[data-curriculum-subject]");
         if (!branchSelect || !semesterSelect || !subjectSelect) return;
+        const strictCascade = form.hasAttribute("data-strict-cascade");
+
+        const makePlaceholder = () => {
+            const placeholder = document.createElement("option");
+            placeholder.value = "";
+            placeholder.textContent = subjectSelect.dataset.placeholder || "Choose a subject";
+            placeholder.disabled = true;
+            placeholder.selected = true;
+            return placeholder;
+        };
 
         const updateSubjects = (preferredCode) => {
+            if (strictCascade) {
+                semesterSelect.disabled = !branchSelect.value;
+                subjectSelect.disabled = !branchSelect.value || !semesterSelect.value;
+                if (subjectSelect.disabled) {
+                    subjectSelect.replaceChildren(makePlaceholder());
+                    return;
+                }
+            }
+
             const branches = branchSelect.value
                 ? [branchSelect.value]
                 : Object.keys(catalog);
@@ -33,10 +52,7 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             subjectSelect.replaceChildren();
-            const placeholder = document.createElement("option");
-            placeholder.value = "";
-            placeholder.textContent = subjectSelect.dataset.placeholder || "Choose a subject";
-            subjectSelect.appendChild(placeholder);
+            subjectSelect.appendChild(makePlaceholder());
 
             subjects.forEach((subject) => {
                 const option = document.createElement("option");
@@ -51,7 +67,10 @@ document.addEventListener("DOMContentLoaded", () => {
         };
 
         updateSubjects(subjectSelect.value);
-        branchSelect.addEventListener("change", () => updateSubjects(""));
+        branchSelect.addEventListener("change", () => {
+            if (strictCascade) semesterSelect.value = "";
+            updateSubjects("");
+        });
         semesterSelect.addEventListener("change", () => updateSubjects(""));
     });
 });

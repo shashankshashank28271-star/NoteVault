@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 
-{% set default_branch = request.form.get('branch') or (request_data.branch if request_data else ('CV' if user.branch_code == 'CE' else user.branch_code)) %}
-{% set default_semester = request.form.get('semester') or (request_data.semester if request_data else ('Sem ' ~ user.semester)) %}
-{% set selected_subject_code = request.form.get('subject_code') or (request_data.subject_code if request_data else '') %}
+{% set default_branch = request.form.get('branch', '') %}
+{% set default_semester = request.form.get('semester', '') %}
+{% set selected_subject_code = request.form.get('subject_code', '') %}
 {% set subject_choices = subject_catalog.get(default_branch, {}).get(default_semester, []) %}
-{% set selected_resource_type = request.form.get('resource_type', 'Study Notes') %}
+{% set selected_resource_type = request.form.get('resource_type', '') %}
+{% set selected_module = request.form.get('module_number', '') %}
 {% set selected_exam_year = request.form.get('exam_year', '') %}
 
 {% block title %}Upload Notes | NoteVault{% endblock %}
@@ -19,7 +20,7 @@
 
     <div class="upload-card">
         <form method="POST" enctype="multipart/form-data" id="uploadForm"
-              data-curriculum-subject-selects>
+              data-curriculum-subject-selects data-strict-cascade>
             {% if request_data %}
                 <input type="hidden" name="request_id" value="{{ request_data.id }}">
             {% endif %}
@@ -34,6 +35,9 @@
                     <label for="branchSelect">Branch *</label>
                     <select id="branchSelect" name="branch" class="form-control" required
                             data-curriculum-branch>
+                        <option value="" disabled {% if not default_branch %}selected{% endif %}>
+                            Select branch
+                        </option>
                         {% for branch in branch_options %}
                             <option value="{{ branch }}" {% if default_branch == branch %}selected{% endif %}>
                                 {{ branch }}
@@ -44,7 +48,10 @@
                 <div class="form-group">
                     <label for="semesterSelect">Semester *</label>
                     <select id="semesterSelect" name="semester" class="form-control" required
-                            data-curriculum-semester>
+                            data-curriculum-semester {% if not default_branch %}disabled{% endif %}>
+                        <option value="" disabled {% if not default_semester %}selected{% endif %}>
+                            Select semester
+                        </option>
                         {% for semester in semester_options %}
                             <option value="{{ semester }}" {% if default_semester == semester %}selected{% endif %}>
                                 {{ semester }}
@@ -55,8 +62,11 @@
                 <div class="form-group">
                     <label for="subjectCodeSelect">Subject *</label>
                     <select id="subjectCodeSelect" name="subject_code" class="form-control" required
-                            data-curriculum-subject data-placeholder="Choose a subject">
-                        <option value="">Choose a subject</option>
+                            data-curriculum-subject data-placeholder="Select subject"
+                            {% if not default_branch or not default_semester %}disabled{% endif %}>
+                        <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
+                            Select subject
+                        </option>
                         {% for subject in subject_choices %}
                             <option value="{{ subject.code }}"
                                 {% if selected_subject_code == subject.code %}selected{% endif %}>
@@ -68,9 +78,12 @@
                 <div class="form-group">
                     <label for="moduleSelect">Module *</label>
                     <select id="moduleSelect" name="module_number" class="form-control" required>
+                        <option value="" disabled {% if not selected_module %}selected{% endif %}>
+                            Select module
+                        </option>
                         {% for module in module_options %}
                             <option value="{{ module }}"
-                                {% if request_data and request_data.module_number == module %}selected{% endif %}>
+                                {% if selected_module == module %}selected{% endif %}>
                                 {{ module }}
                             </option>
                         {% endfor %}
@@ -79,6 +92,9 @@
                 <div class="form-group">
                     <label for="resourceTypeSelect">Resource type *</label>
                     <select id="resourceTypeSelect" name="resource_type" class="form-control" required>
+                        <option value="" disabled {% if not selected_resource_type %}selected{% endif %}>
+                            Select resource type
+                        </option>
                         {% for resource in resource_types %}
                             <option value="{{ resource }}"
                                 {% if selected_resource_type == resource %}selected{% endif %}>
@@ -90,8 +106,8 @@
                 <div class="form-group exam-year-field" id="examYearField" hidden>
                     <label for="examYearSelect">Exam year (optional)</label>
                     <select id="examYearSelect" name="exam_year" class="form-control">
-                        <option value="" {% if not selected_exam_year %}selected{% endif %}>
-                            Not Applicable (Study Notes)
+                        <option value="" disabled {% if not selected_exam_year %}selected{% endif %}>
+                            Select exam year
                         </option>
                         {% for year in ('2026', '2025', '2024', '2023', '2022') %}
                             <option value="{{ year }}" {% if selected_exam_year == year %}selected{% endif %}>
