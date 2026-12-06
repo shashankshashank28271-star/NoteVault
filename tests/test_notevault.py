@@ -197,10 +197,20 @@ class NoteVaultTestCase(unittest.TestCase):
         resp = self.client.get("/")
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"NoteVault", resp.data)
+        self.assertIn(b'class="mobile-home-app"', resp.data)
+        mobile_nav = resp.data.split(b'<nav class="mobile-bottom-nav"', 1)[1].split(
+            b"</nav>", 1
+        )[0]
+        self.assertEqual(mobile_nav.count(b'<svg width="22" height="22"'), 5)
         self.assertEqual(resp.data.count(b'class="feature-card"'), 4)
         self.assertEqual(resp.data.count(b'href="/find-notes" class="feature-card"'), 2)
         self.assertIn(b'href="/upload" class="feature-card"', resp.data)
         self.assertIn(b'href="/syllabus" class="feature-card"', resp.data)
+
+        css_resp = self.client.get("/static/css/style.css")
+        self.assertEqual(css_resp.status_code, 200)
+        self.assertIn(b".mobile-bottom-nav svg", css_resp.data)
+        self.assertIn(b"max-width: 22px !important", css_resp.data)
 
         api_resp = self.client.get("/api/curriculum/branches")
         self.assertEqual(api_resp.status_code, 200)

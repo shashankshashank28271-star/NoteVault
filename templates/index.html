@@ -5,6 +5,67 @@
 
 {% block content %}
 
+<section class="mobile-home-app" aria-label="NoteVault home">
+    <header class="mobile-home-greeting">
+        <span class="mobile-home-eyebrow">YOUR RRCE STUDY SPACE</span>
+        <h1>{% if is_authenticated %}Welcome back{% else %}Welcome to{% endif %} <span>NoteVault.</span></h1>
+        <p>Find what you need for your next study session.</p>
+    </header>
+
+    <a class="mobile-home-search" href="{{ url_for('find_notes') }}">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="10.8" cy="10.8" r="6.8"/>
+            <path d="m16 16 5 5"/>
+        </svg>
+        <span>Search notes, subjects, or modules</span>
+        <span class="mobile-home-search-arrow" aria-hidden="true">→</span>
+    </a>
+
+    <h2 class="mobile-home-actions-heading">Quick actions</h2>
+    <div class="mobile-home-action-grid">
+        <a href="{{ url_for('find_notes') }}" class="mobile-home-action-card">
+            <span class="mobile-home-action-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 1 5 17.5z"/>
+                    <path d="M5 17.5A2.5 2.5 0 0 1 7.5 15H20M9 7h7M9 10h7"/>
+                </svg>
+            </span>
+            <strong>Find Notes</strong>
+            <small>Browse study materials</small>
+        </a>
+        <a href="{{ url_for('upload_note') }}" class="mobile-home-action-card">
+            <span class="mobile-home-action-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 16V4m0 0L7 9m5-5 5 5"/>
+                    <path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+                </svg>
+            </span>
+            <strong>Upload Notes</strong>
+            <small>Share what you know</small>
+        </a>
+        <a href="{{ url_for('syllabus') }}" class="mobile-home-action-card">
+            <span class="mobile-home-action-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"/>
+                    <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"/>
+                </svg>
+            </span>
+            <strong>RRCE Syllabus</strong>
+            <small>Explore your curriculum</small>
+        </a>
+        <a href="{{ url_for('community') }}" class="mobile-home-action-card">
+            <span class="mobile-home-action-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M20 11.5a7.5 7.5 0 0 1-11.2 6.5L4 20l1.5-4.1A7.5 7.5 0 1 1 20 11.5Z"/>
+                    <path d="M9 11.5h.01M12 11.5h.01M15 11.5h.01"/>
+                </svg>
+            </span>
+            <strong>Community</strong>
+            <small>Learn together</small>
+        </a>
+    </div>
+</section>
+
 <section class="hero">
 
     <div class="hero-content">
