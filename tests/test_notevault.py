@@ -121,13 +121,14 @@ class NoteVaultTestCase(unittest.TestCase):
         contents = self.create_mock_docx("DOCX extraction stays local.")
         uploaded_file = FileStorage(
             stream=io.BytesIO(contents),
-            filename="study-guide.docx",
+            filename="../study guide.docx",
         )
 
         valid, error, metadata = validate_upload_file(uploaded_file)
 
         self.assertTrue(valid, error)
         self.assertEqual(metadata["file_hash"], hashlib.sha256(contents).hexdigest())
+        self.assertEqual(metadata["original_filename"], "study_guide.docx")
         self.assertIn("DOCX extraction stays local.", metadata["extracted_text"])
         self.assertEqual(metadata["page_count"], 0)
         self.assertEqual(
@@ -353,7 +354,8 @@ class NoteVaultTestCase(unittest.TestCase):
             "resource_type": "notes",
             "file": (io.BytesIO(b"Just plain text pretending to be notes"), "test.txt")
         }
-        resp = self.client.post("/upload", data=data, content_type="multipart/form-data", follow_redirects=True)
+        resp = self.client.post("/upload", data=data, content_type="multipart/form-data")
+        self.assertEqual(resp.status_code, 400)
         self.assertIn(b"Only PDF and DOCX documents are permitted", resp.data)
 
         # 2. Fake PDF (wrong magic bytes)
@@ -366,7 +368,8 @@ class NoteVaultTestCase(unittest.TestCase):
             "resource_type": "notes",
             "file": (io.BytesIO(b"NOT A REAL PDF FILE HEADER"), "fake.pdf")
         }
-        resp = self.client.post("/upload", data=fake_pdf_data, content_type="multipart/form-data", follow_redirects=True)
+        resp = self.client.post("/upload", data=fake_pdf_data, content_type="multipart/form-data")
+        self.assertEqual(resp.status_code, 400)
         self.assertIn(b"Invalid file signature", resp.data)
 
     def test_05_valid_pdf_upload_reuses_cached_results_for_duplicates(self):

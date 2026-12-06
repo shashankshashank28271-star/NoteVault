@@ -3,9 +3,14 @@ import logging
 import uuid
 from functools import lru_cache
 
+from werkzeug.utils import secure_filename
+
 
 BUCKET_NAME = "study-materials"
 SIGNED_URL_TTL_SECONDS = 3600
+MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024
+PDF_SIGNATURE = b"%PDF-"
+OLE_SIGNATURE = b"\xd0\xcf\x11\xe0"
 logger = logging.getLogger(__name__)
 
 
@@ -54,10 +59,39 @@ def _signed_url_response_url(response):
     return url
 
 
+def validate_document_signature(file_name, file_bytes):
+    safe_name = secure_filename(str(file_name or "").strip())
+    extension = os.path.splitext(safe_name)[1].lower()
+    signatures = {
+        ".pdf": (PDF_SIGNATURE,),
+        ".docx": (b"PK\x03\x04", OLE_SIGNATURE),
+        ".doc": (OLE_SIGNATURE,),
+    }
+    allowed_signatures = signatures.get(extension)
+    if not safe_name or not allowed_signatures:
+        raise ValueError("Only PDF, DOCX, and DOC documents can be stored.")
+    if not isinstance(file_bytes, bytes) or not file_bytes:
+        raise ValueError("The uploaded document is empty or invalid.")
+    if len(file_bytes) > MAX_UPLOAD_SIZE_BYTES:
+        raise ValueError("The uploaded document exceeds the 25 MB size limit.")
+    if not file_bytes.startswith(allowed_signatures):
+        kind = "PDF" if extension == ".pdf" else "Word document"
+        raise ValueError(f"Invalid file signature. The upload is not a valid {kind}.")
+    return safe_name, extension
+
+
 def upload_file(file_bytes, file_name, content_type):
-    extension = os.path.splitext(file_name)[1].lower()
-    if extension not in {".pdf", ".docx"}:
-        raise ValueError("Only PDF and DOCX documents can be stored.")
+    _, extension = validate_document_signature(file_name, file_bytes)
+    content_types = {
+        ".pdf": "application/pdf",
+        ".docx": (
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document"
+        ),
+        ".doc": "application/msword",
+    }
+    if content_type != content_types[extension]:
+        raise ValueError("The document content type does not match its filename.")
     object_path = f"notes/{uuid.uuid4().hex}{extension}"
     client = _client()
     _ensure_bucket(client, BUCKET_NAME)

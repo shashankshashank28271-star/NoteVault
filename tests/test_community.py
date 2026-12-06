@@ -192,6 +192,22 @@ class CommunityTestCase(unittest.TestCase):
         with app.app_context():
             self.assertEqual(CommunityPost.query.filter_by(user_id=self.user_id).count(), 0)
 
+    def test_hourly_post_limit_blocks_publication(self):
+        with patch("app.consume_rate_limit", side_effect=[None, 3600]) as limiter:
+            response = self.client.post(
+                "/community/posts",
+                data={"content": "Could someone share exam tips?"},
+            )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["Retry-After"], "3600")
+        self.assertEqual(
+            limiter.call_args_list[1].args,
+            ("community-publish", self.user_id, 15, 3600),
+        )
+        with app.app_context():
+            self.assertEqual(CommunityPost.query.filter_by(user_id=self.user_id).count(), 0)
+
     def test_post_rate_limit_and_reply_moderation(self):
         created = self.client.post(
             "/community/posts",

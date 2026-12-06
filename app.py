@@ -10,9 +10,13 @@ import re
 import secrets
 import sqlite3
 import uuid
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from io import BytesIO
+from math import ceil
+from threading import Lock
+from time import monotonic
 
 from dotenv import load_dotenv
 from flask import (
@@ -97,6 +101,7 @@ from services.storage_service import (
     log_note_activity,
     upload_community_image,
     upload_file,
+    validate_document_signature,
 )
 
 # ==================================================
@@ -175,6 +180,48 @@ app.config.update(
 )
 
 db.init_app(app)
+
+_RATE_LIMIT_LOCK = Lock()
+_RATE_LIMIT_BUCKETS = {}
+_RATE_LIMIT_LAST_PRUNE = 0.0
+
+
+def consume_rate_limit(scope, identity, limit, window_seconds):
+    """Return seconds until retry is allowed, or None when under the limit."""
+    if app.testing:
+        return None
+
+    global _RATE_LIMIT_LAST_PRUNE
+    now = monotonic()
+    key = (str(scope), str(identity))
+    with _RATE_LIMIT_LOCK:
+        bucket = _RATE_LIMIT_BUCKETS.setdefault(
+            key,
+            {"timestamps": deque(), "window": window_seconds},
+        )
+        timestamps = bucket["timestamps"]
+        while timestamps and now - timestamps[0] >= window_seconds:
+            timestamps.popleft()
+        if len(timestamps) >= limit:
+            return max(1, ceil(window_seconds - (now - timestamps[0])))
+
+        timestamps.append(now)
+        if now - _RATE_LIMIT_LAST_PRUNE >= 60:
+            for bucket_key, stored in list(_RATE_LIMIT_BUCKETS.items()):
+                stored_times = stored["timestamps"]
+                while stored_times and now - stored_times[0] >= stored["window"]:
+                    stored_times.popleft()
+                if not stored_times:
+                    _RATE_LIMIT_BUCKETS.pop(bucket_key, None)
+            _RATE_LIMIT_LAST_PRUNE = now
+
+    return None
+
+
+def request_client_ip():
+    return request.remote_addr or (
+        request.access_route[0] if request.access_route else "unknown"
+    )
 
 
 @app.after_request
@@ -382,7 +429,9 @@ def validate_upload_file(file_storage):
     if not file_storage or not file_storage.filename:
         return False, "No file was selected for upload.", None
 
-    filename = file_storage.filename.strip()
+    filename = secure_filename(file_storage.filename.strip())
+    if not filename:
+        return False, "The selected filename is invalid.", None
     _, extension = os.path.splitext(filename)
     extension = extension.lower()
     if extension not in {".pdf", ".docx"}:
@@ -399,14 +448,17 @@ def validate_upload_file(file_storage):
         max_mb = MAX_FILE_SIZE_BYTES // (1024 * 1024)
         return False, f"File exceeds the maximum allowed size of {max_mb} MB.", None
 
+    try:
+        validate_document_signature(filename, file_bytes)
+    except ValueError as error:
+        return False, str(error), None
+
     sha256_hash = hashlib.sha256(file_bytes).hexdigest()
     try:
         if extension == ".pdf":
             import pymupdf as fitz
             from pypdf import PdfReader
 
-            if b"%PDF-" not in file_bytes[:1024]:
-                return False, "Invalid file signature. The upload is not a valid PDF.", None
             with fitz.open(stream=file_bytes, filetype="pdf") as document:
                 if document.is_encrypted:
                     return False, "Password-protected PDFs cannot be uploaded.", None
@@ -1014,6 +1066,13 @@ def login():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
+        retry_after = consume_rate_limit("auth", request_client_ip(), 10, 60)
+        if retry_after:
+            flash("Too many sign-in attempts. Please wait and try again.", "error")
+            return render_template("login.html", auth_view="signin"), 429, {
+                "Retry-After": str(retry_after)
+            }
+
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
 
@@ -1079,6 +1138,13 @@ def signup():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
+        retry_after = consume_rate_limit("auth", request_client_ip(), 10, 60)
+        if retry_after:
+            flash("Too many sign-up attempts. Please wait and try again.", "error")
+            return render_template("login.html", auth_view="signup"), 429, {
+                "Retry-After": str(retry_after)
+            }
+
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
         confirm_password = request.form.get("confirm_password", "")
@@ -1632,6 +1698,13 @@ def upload_note():
         )
 
     if request.method == "POST":
+        retry_after = consume_rate_limit("upload", request_client_ip(), 10, 60)
+        if retry_after:
+            flash("Too many uploads. Please wait a minute and try again.", "error")
+            return render_upload_form(), 429, {
+                "Retry-After": str(retry_after)
+            }
+
         title = request.form.get("title", "").strip()
         description = request.form.get("description", "").strip()
         branch_code = normalize_branch(request.form.get("branch"))
@@ -1716,7 +1789,7 @@ def upload_note():
         is_valid, error_msg, metadata = validate_upload_file(uploaded_file)
         if not is_valid:
             flash(error_msg, "error")
-            return render_upload_form()
+            return render_upload_form(), 400
 
         safe_original = secure_filename(metadata["original_filename"])
         if not safe_original:
@@ -2454,6 +2527,21 @@ def community_branch_for_user(user):
     return branch_code
 
 
+def community_rate_limit_response(user, publishing=False):
+    limits = [
+        ("community-actions", 60, 3600, "Too many community actions. Try again later.")
+    ]
+    if publishing:
+        limits.append(
+            ("community-publish", 15, 3600, "You have reached the hourly post limit.")
+        )
+    for scope, limit, window, message in limits:
+        retry_after = consume_rate_limit(scope, user.id, limit, window)
+        if retry_after:
+            return message, 429, {"Retry-After": str(retry_after)}
+    return None
+
+
 @app.route("/community")
 @login_required
 def community():
@@ -2516,6 +2604,9 @@ def community_create_post():
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
+    rate_limited = community_rate_limit_response(user, publishing=True)
+    if rate_limited:
+        return rate_limited
 
     content = request.form.get("content", "")
     moderation_error = validate_community_content(
@@ -2584,6 +2675,9 @@ def community_create_reply(post_id):
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
+    rate_limited = community_rate_limit_response(user, publishing=True)
+    if rate_limited:
+        return rate_limited
 
     post = CommunityPost.query.filter_by(
         id=post_id, branch_code=branch_code
@@ -2620,6 +2714,9 @@ def community_toggle_like(post_id):
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
+    rate_limited = community_rate_limit_response(user)
+    if rate_limited:
+        return rate_limited
 
     post = CommunityPost.query.filter_by(
         id=post_id, branch_code=branch_code
@@ -2655,6 +2752,9 @@ def community_delete_post(post_id):
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
+    rate_limited = community_rate_limit_response(user)
+    if rate_limited:
+        return rate_limited
     post = CommunityPost.query.filter_by(
         id=post_id, branch_code=branch_code
     ).first()
