@@ -2485,3 +2485,123 @@ footer {
         width: 100%;
     }
 }
+
+@media (max-width: 767px) {
+    .navbar {
+        height: auto;
+        min-height: 72px;
+        padding: 10px 16px 8px;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+    }
+
+    .logo {
+        margin-right: auto;
+    }
+
+    .nav-links {
+        order: 3;
+        flex: 1 1 100%;
+        min-width: 0;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 4px 0;
+        scrollbar-width: none;
+    }
+
+    .nav-links::-webkit-scrollbar {
+        display: none;
+    }
+
+    .nav-links a {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 8px 12px;
+        display: inline-flex;
+        align-items: center;
+        border-radius: 999px;
+        background: #f5f2ff;
+        white-space: nowrap;
+    }
+
+    .nav-actions {
+        gap: 8px;
+    }
+
+    .nav-actions a {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    main {
+        min-width: 0;
+    }
+
+    .find-notes-section,
+    .upload-section,
+    .syllabus-section,
+    .note-detail-section,
+    .profile-section,
+    .requests-section,
+    .dashboard {
+        padding: 28px 16px;
+    }
+
+    .auth-section {
+        padding: 28px 16px;
+    }
+
+    .selection-card,
+    .auth-card,
+    .request-form,
+    .requests-list-section,
+    .note-item-card,
+    .note-feed-card {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .selection-card,
+    .auth-card,
+    .request-form,
+    .requests-list-section,
+    .note-item-card,
+    .note-feed-card {
+        padding: 20px 16px;
+    }
+
+    .notes-display-grid,
+    .notes-feed-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    main form {
+        width: 100%;
+        min-width: 0;
+    }
+
+    body main form input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+    body main form select,
+    body main form textarea,
+    body main form .form-control {
+        width: 100%;
+        min-height: 44px;
+        font-size: 16px;
+    }
+
+    body main button,
+    body main input[type="submit"],
+    body main .primary-btn,
+    body main .secondary-btn {
+        width: 100%;
+        min-height: 44px;
+    }
+
+    main table {
+        display: block;
+        width: 100%;
+        overflow-x: auto;
+    }
+}

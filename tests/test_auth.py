@@ -55,6 +55,10 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertNotIn(b'name="confirm_password"', signin.data)
         self.assertIn(b"Continue with Google", signin.data)
         self.assertIn(b'rel="manifest"', signin.data)
+        self.assertIn(
+            b'name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"',
+            signin.data,
+        )
         self.assertIn(b'name="apple-mobile-web-app-capable" content="yes"', signin.data)
         self.assertIn(b'name="theme-color" content="#6344f5"', signin.data)
         self.assertEqual(signup.status_code, 200)
@@ -68,6 +72,10 @@ class SupabaseAuthTestCase(unittest.TestCase):
         response = self.client.get("/static/manifest.json")
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers["Cache-Control"],
+            "public, max-age=3600",
+        )
         manifest = json.loads(response.data)
         self.assertEqual(manifest["name"], "NoteVault")
         self.assertEqual(manifest["short_name"], "NoteVault")
@@ -236,15 +244,19 @@ class SupabaseAuthTestCase(unittest.TestCase):
                 {"user_id", "email", "full_name", "logged_in"},
             )
 
-    def test_protected_dashboard_recovers_user_from_supabase_profile(self):
-        profile = {
-            "email": self.email,
-            "full_name": "Returning Student",
-            "branch": "CSE",
-            "semester": 3,
-            "section": "Section C",
-            "onboarding_completed": True,
-        }
+    def create_local_user(self):
+        with app.app_context():
+            user = User(
+                full_name="Returning Student",
+                email=self.email,
+                password_hash="not-used",
+                auth_user_id=self.supabase_user_id,
+            )
+            db.session.add(user)
+            db.session.commit()
+
+    def test_protected_dashboard_uses_signed_session_without_supabase_lookup(self):
+        self.create_local_user()
         with self.client.session_transaction() as browser_session:
             browser_session["user_id"] = self.supabase_user_id
             browser_session["email"] = self.email
@@ -252,28 +264,21 @@ class SupabaseAuthTestCase(unittest.TestCase):
             browser_session["logged_in"] = True
             browser_session.permanent = True
 
-        with patch("app.get_user_profile", return_value=profile) as get_profile, \
+        with patch(
+            "app.get_user_profile",
+            side_effect=RuntimeError("Supabase is unavailable"),
+        ) as get_profile, \
                 patch("app.get_top_contributors", return_value=[]):
             response = self.client.get("/dashboard")
 
         self.assertEqual(response.status_code, 200)
-        get_profile.assert_called_once_with(
-            self.supabase_user_id,
-            access_token=None,
-        )
+        get_profile.assert_not_called()
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["user_id"], self.supabase_user_id)
             self.assertTrue(browser_session["logged_in"])
 
     def test_protected_dashboard_recovers_from_signed_identity_cookies(self):
-        profile = {
-            "email": self.email,
-            "full_name": "Returning Student",
-            "branch": "CSE",
-            "semester": 3,
-            "section": "Section C",
-            "onboarding_completed": True,
-        }
+        self.create_local_user()
         for cookie_name, value in (
             ("nv_uid", self.supabase_user_id),
             ("nv_email", self.email),
@@ -285,15 +290,15 @@ class SupabaseAuthTestCase(unittest.TestCase):
             ).dumps(value)
             self.client.set_cookie(cookie_name, cookie_value)
 
-        with patch("app.get_user_profile", return_value=profile) as get_profile, \
+        with patch(
+            "app.get_user_profile",
+            side_effect=RuntimeError("Supabase is unavailable"),
+        ) as get_profile, \
                 patch("app.get_top_contributors", return_value=[]):
             response = self.client.get("/dashboard")
 
         self.assertEqual(response.status_code, 200)
-        get_profile.assert_called_once_with(
-            self.supabase_user_id,
-            access_token=None,
-        )
+        get_profile.assert_not_called()
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["user_id"], self.supabase_user_id)
             self.assertEqual(browser_session["email"], self.email)
@@ -551,7 +556,11 @@ class SupabaseAuthTestCase(unittest.TestCase):
         with patch("app.get_user_profile", return_value=None), \
                 patch("app.get_auth_access_token", return_value="test-token"), \
                 patch("app.pending_auth_session_id", return_value="test-session"), \
-                patch("app.save_user_profile") as save_profile:
+                patch("app.save_user_profile") as save_profile, \
+                patch(
+                    "app.get_user_from_access_token",
+                    side_effect=RuntimeError("Supabase access token expired"),
+                ) as get_user:
             response = self.client.post(
                 "/onboarding",
                 data={
@@ -564,6 +573,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/dashboard")
+        get_user.assert_not_called()
         saved = save_profile.call_args.args[0]
         self.assertEqual(saved["user_id"], self.supabase_user_id)
         self.assertEqual(saved["semester"], 2)

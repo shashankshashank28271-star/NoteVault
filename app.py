@@ -14,14 +14,12 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 from io import BytesIO
 
-import pymupdf as fitz
-import requests
-from docx import Document
 from dotenv import load_dotenv
 from flask import (
     Flask,
     abort,
     flash,
+    g,
     jsonify,
     redirect,
     render_template,
@@ -33,7 +31,6 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
-from pypdf import PdfReader
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -61,12 +58,6 @@ from models import (
     Upvote,
     User,
     db,
-)
-from services.ai_service import (
-    AIServiceUnavailable,
-    answer_question,
-    generate_flashcards,
-    generate_summary,
 )
 from services.auth_service import (
     SECTION_OPTIONS,
@@ -176,6 +167,13 @@ app.config.update(
 )
 
 db.init_app(app)
+
+
+@app.after_request
+def cache_static_assets(response):
+    if request.endpoint == "static":
+        response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
 
 
 # ==================================================
@@ -396,6 +394,9 @@ def validate_upload_file(file_storage):
     sha256_hash = hashlib.sha256(file_bytes).hexdigest()
     try:
         if extension == ".pdf":
+            import pymupdf as fitz
+            from pypdf import PdfReader
+
             if b"%PDF-" not in file_bytes[:1024]:
                 return False, "Invalid file signature. The upload is not a valid PDF.", None
             with fitz.open(stream=file_bytes, filetype="pdf") as document:
@@ -411,6 +412,8 @@ def validate_upload_file(file_storage):
             extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages)
             content_type = "application/pdf"
         else:
+            from docx import Document
+
             document = Document(BytesIO(file_bytes))
             text_parts = [paragraph.text for paragraph in document.paragraphs]
             text_parts.extend(
@@ -445,26 +448,26 @@ def validate_upload_file(file_storage):
 
 def get_current_user():
     """Retrieve the currently logged-in user instance, if any."""
+    if getattr(g, "_current_user_loaded", False):
+        return g._current_user
+
     user_id = session.get("user_id")
     email = str(session.get("email") or "").strip().lower()
-    if session.get("logged_in"):
-        if not email:
-            return None
-        return _resolve_local_user(user_id, email)
-    if isinstance(user_id, (int, str)) and str(user_id).isdecimal():
+    if user_id and email:
         user = _resolve_local_user(user_id, email)
-        if user:
-            return user
-        return None
+    else:
+        identity = signed_identity_from_cookies()
+        user = (
+            _resolve_local_user(identity["user_id"], identity["email"])
+            if identity
+            else None
+        )
+        if user and identity:
+            set_authenticated_session(user, identity["email"])
 
-    identity = signed_identity_from_cookies()
-    if not identity:
-        return None
-    user = _resolve_supabase_user(identity["user_id"], identity["email"])
-    if user:
-        set_authenticated_session(user, identity["email"])
-        return user
-    return None
+    g._current_user = user
+    g._current_user_loaded = True
+    return user
 
 
 def _resolve_local_user(user_id, email):
@@ -481,28 +484,12 @@ def _resolve_local_user(user_id, email):
     user = User.query.filter_by(auth_user_id=user_id).first()
     if user and user.email.strip().lower() == email:
         return user
-    return _resolve_supabase_user(user_id, email)
-
-
-def _resolve_supabase_user(supabase_user_id, email):
-    try:
-        profile = get_user_profile(supabase_user_id, access_token=None)
-        if (
-            not profile
-            or not profile.get("onboarding_completed")
-            or profile.get("section") not in SECTION_OPTIONS
-        ):
-            return None
-        profile_email = str(profile.get("email") or email).strip().lower()
-        if profile_email != email:
-            return None
-        return _local_user_from_profile(profile, supabase_user_id, email)
-    except Exception:
-        db.session.rollback()
-        app.logger.exception(
-            "Could not resolve the authenticated Supabase user profile"
-        )
-        return None
+    user = User.query.filter_by(email=email).first()
+    if user and (
+        not user.auth_user_id or user.auth_user_id == user_id
+    ):
+        return user
+    return None
 
 
 def has_pending_onboarding_session():
@@ -1237,7 +1224,6 @@ def onboarding():
     form_user_id = request.form.get("user_id", "").strip() if request.method == "POST" else ""
     form_email = request.form.get("email", "").strip().lower() if request.method == "POST" else ""
     continuation = None
-    restored_session = False
 
     if request.method == "POST":
         continuation = restore_onboarding_session(
@@ -1256,13 +1242,11 @@ def onboarding():
                 fallback_identity["email"],
                 fallback_identity["full_name"],
             )
-            restored_session = True
         elif continuation:
             restore_pending_identity(
                 continuation["user_id"],
                 continuation["email"],
             )
-            restored_session = True
 
     supabase_user_id = session.get("user_id")
     email = str(session.get("email") or "").strip().lower()
@@ -1294,25 +1278,9 @@ def onboarding():
                 "the Supabase auth session could not be restored (%s).",
                 type(error).__name__,
             )
-        if restored_session and access_token:
-            auth_response = get_user_from_access_token(access_token)
-            auth_user = auth_response_value(auth_response, "user") or auth_response
-            verified_user_id = auth_response_value(auth_user, "id")
-            verified_email = str(
-                auth_response_value(auth_user, "email") or ""
-            ).strip().lower()
-            if (
-                str(verified_user_id) != supabase_user_id
-                or verified_email != str(email).strip().lower()
-            ):
-                raise ValueError("The restored sign-in session could not be verified.")
     except Exception as error:
         db.session.rollback()
         app.logger.exception("Could not restore the pending Supabase auth session")
-        if restored_session or isinstance(error, ValueError):
-            session.clear()
-            flash("Your sign-in session expired. Please sign in again.", "error")
-            return redirect(url_for("login"))
         flash(auth_error_message(error), "error")
         return render_template(
             "onboarding.html",
@@ -1916,6 +1884,8 @@ def download_note(note_id):
 
     if note.file_path.startswith("notes/"):
         try:
+            import requests
+
             response = requests.get(resolve_note_pdf_url(note), timeout=30)
             response.raise_for_status()
         except requests.RequestException as exc:
@@ -2049,6 +2019,8 @@ def load_ai_note(note_id):
 @app.route("/api/notes/<int:note_id>/summary", methods=["POST"])
 @login_required
 def api_note_summary(note_id):
+    from services.ai_service import AIServiceUnavailable, generate_summary
+
     note, record, error_response = load_ai_note(note_id)
     if error_response:
         return error_response
@@ -2068,6 +2040,8 @@ def api_note_summary(note_id):
 @app.route("/api/notes/<int:note_id>/flashcards", methods=["POST"])
 @login_required
 def api_note_flashcards(note_id):
+    from services.ai_service import AIServiceUnavailable, generate_flashcards
+
     note, record, error_response = load_ai_note(note_id)
     if error_response:
         return error_response
@@ -2094,6 +2068,8 @@ def api_note_flashcards(note_id):
 @app.route("/api/notes/<int:note_id>/ask", methods=["POST"])
 @login_required
 def api_note_ask(note_id):
+    from services.ai_service import AIServiceUnavailable, answer_question
+
     note, record, error_response = load_ai_note(note_id)
     if error_response:
         return error_response
