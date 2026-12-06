@@ -197,20 +197,25 @@ class NoteVaultTestCase(unittest.TestCase):
         resp = self.client.get("/")
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"NoteVault", resp.data)
-        self.assertIn(b'class="mobile-home-app"', resp.data)
+        self.assertIn(b'class="home-hero"', resp.data)
+        self.assertIn(b'action="/notes"', resp.data)
+        self.assertIn(b'name="q"', resp.data)
+        self.assertEqual(resp.data.count(b'class="home-action-card"'), 4)
         mobile_nav = resp.data.split(b'<nav class="mobile-bottom-nav"', 1)[1].split(
             b"</nav>", 1
         )[0]
-        self.assertEqual(mobile_nav.count(b'<svg width="22" height="22"'), 5)
-        self.assertEqual(resp.data.count(b'class="feature-card"'), 4)
-        self.assertEqual(resp.data.count(b'href="/find-notes" class="feature-card"'), 2)
-        self.assertIn(b'href="/upload" class="feature-card"', resp.data)
-        self.assertIn(b'href="/syllabus" class="feature-card"', resp.data)
+        self.assertEqual(mobile_nav.count(b'<svg width="20" height="20"'), 5)
+        self.assertIn(b'/static/css/style.css?v=4', resp.data)
 
-        css_resp = self.client.get("/static/css/style.css")
+        notes_resp = self.client.get("/notes?q=calculus")
+        self.assertEqual(notes_resp.status_code, 302)
+
+        css_resp = self.client.get("/static/css/style.css?v=4")
         self.assertEqual(css_resp.status_code, 200)
         self.assertIn(b".mobile-bottom-nav svg", css_resp.data)
-        self.assertIn(b"max-width: 22px !important", css_resp.data)
+        self.assertIn(b"max-width: 20px !important", css_resp.data)
+        self.assertIn(b"grid-template-columns: repeat(4, minmax(0, 1fr))", css_resp.data)
+        self.assertIn(b"grid-template-columns: repeat(2, 1fr)", css_resp.data)
 
         api_resp = self.client.get("/api/curriculum/branches")
         self.assertEqual(api_resp.status_code, 200)
@@ -244,10 +249,14 @@ class NoteVaultTestCase(unittest.TestCase):
         self.assertIn(b"STUDENT DASHBOARD", resp.data)
 
     def test_contributor_errors_do_not_break_home_or_dashboard(self):
-        with patch("app.get_top_contributors", side_effect=RuntimeError("Supabase unavailable")):
+        with patch(
+            "app.get_top_contributors",
+            side_effect=RuntimeError("Supabase unavailable"),
+        ) as get_top_contributors:
             home_response = self.client.get("/")
             self.assertEqual(home_response.status_code, 200)
-            self.assertIn(b"Top contributors are temporarily unavailable.", home_response.data)
+            self.assertNotIn(b"Top contributors", home_response.data)
+            get_top_contributors.assert_not_called()
 
             self.login_user(self.student_email, "StudentPass123!")
             dashboard_response = self.client.get("/dashboard")

@@ -984,12 +984,7 @@ def validate_signup_password(password):
 @app.route("/")
 def home():
     """Landing page."""
-    contributors, contributor_error = contributor_data()
-    return render_template(
-        "index.html",
-        top_contributors=contributors,
-        contributor_error=contributor_error,
-    )
+    return render_template("index.html")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1495,6 +1490,7 @@ def syllabus_completion_for_user(user):
 
 
 @app.route("/find-notes")
+@app.route("/notes", endpoint="notes_catalog")
 @login_required
 def find_notes():
     """Search and filter the verified RRCE notes catalog."""

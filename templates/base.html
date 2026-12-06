@@ -12,7 +12,7 @@
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
+          href="{{ url_for('static', filename='css/style.css', v='4') }}">
 
     {% block extra_css %}{% endblock %}
 </head>
@@ -29,10 +29,7 @@
             <a href="{{ url_for('find_notes') }}">Find Notes</a>
             <a href="{{ url_for('syllabus') }}">Syllabus</a>
             <a href="{{ url_for('community') }}">Community</a>
-            {% if is_authenticated %}
-                <a href="{{ url_for('upload_note') }}">Upload</a>
-                <a href="{{ url_for('note_requests') }}">Requests</a>
-            {% endif %}
+            <a href="{{ url_for('upload_note') }}">Upload</a>
         </div>
 
         <div class="nav-actions">
@@ -47,9 +44,6 @@
                 <a href="{{ url_for('login') }}" class="login-link">
                     Login
                 </a>
-                <a href="{{ url_for('signup') }}" class="nav-button nav-get-started">
-                    Get Started
-                </a>
             {% endif %}
         </div>
     </nav>
@@ -58,7 +52,7 @@
         <a class="mobile-nav-item{% if request.endpoint == 'home' %} is-active{% endif %}"
            href="{{ url_for('home') }}"
            {% if request.endpoint == 'home' %}aria-current="page"{% endif %}>
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>
             </svg>
             <span>Home</span>
@@ -66,7 +60,7 @@
         <a class="mobile-nav-item{% if request.endpoint == 'find_notes' %} is-active{% endif %}"
            href="{{ url_for('find_notes') }}"
            {% if request.endpoint == 'find_notes' %}aria-current="page"{% endif %}>
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <circle cx="10.8" cy="10.8" r="6.8"/>
                 <path d="m16 16 5 5"/>
             </svg>
@@ -75,7 +69,7 @@
         <a class="mobile-nav-item{% if request.endpoint == 'upload_note' %} is-active{% endif %}"
            href="{{ url_for('upload_note') }}"
            {% if request.endpoint == 'upload_note' %}aria-current="page"{% endif %}>
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M12 16V4m0 0L7 9m5-5 5 5"/>
                 <path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
             </svg>
@@ -84,7 +78,7 @@
         <a class="mobile-nav-item{% if request.endpoint == 'syllabus' %} is-active{% endif %}"
            href="{{ url_for('syllabus') }}"
            {% if request.endpoint == 'syllabus' %}aria-current="page"{% endif %}>
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"/>
                 <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"/>
             </svg>
@@ -93,7 +87,7 @@
         <a class="mobile-nav-item{% if request.endpoint == 'community' %} is-active{% endif %}"
            href="{{ url_for('community') }}"
            {% if request.endpoint == 'community' %}aria-current="page"{% endif %}>
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M20 11.5a7.5 7.5 0 0 1-11.2 6.5L4 20l1.5-4.1A7.5 7.5 0 1 1 20 11.5Z"/>
                 <path d="M9 11.5h.01M12 11.5h.01M15 11.5h.01"/>
             </svg>
