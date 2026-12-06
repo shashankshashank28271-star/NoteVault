@@ -28,6 +28,7 @@ class CommunityTestCase(unittest.TestCase):
             self.user_id = self.user.id
         with self.client.session_transaction() as browser_session:
             browser_session["user_id"] = self.user_id
+            browser_session["email"] = self.email
 
     def tearDown(self):
         with app.app_context():
@@ -131,6 +132,7 @@ class CommunityTestCase(unittest.TestCase):
     def test_profile_saves_academic_year_only_once(self):
         with self.client.session_transaction() as browser_session:
             browser_session["user_id"] = self.user_id
+            browser_session["email"] = self.email
         with app.app_context():
             user = db.session.get(User, self.user_id)
             user.academic_year = None

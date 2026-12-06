@@ -17,11 +17,6 @@ class Config:
     )
     INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
     UPLOAD_FOLDER = "/tmp/uploads" if IS_VERCEL else os.path.join(BASE_DIR, "uploads", "notes")
-    SESSION_FILE_DIR = (
-        "/tmp/flask_session"
-        if IS_VERCEL
-        else os.path.join(INSTANCE_DIR, "flask_session")
-    )
 
     database_url = os.getenv("DATABASE_URL")
     if database_url:
@@ -45,9 +40,7 @@ class Config:
 
     MAX_CONTENT_LENGTH = 25 * 1024 * 1024  # 25 MB max request size
 
-    SESSION_TYPE = "filesystem"
     SESSION_PERMANENT = True
-    SESSION_USE_SIGNER = True
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
@@ -57,4 +50,3 @@ class Config:
     if not IS_VERCEL:
         os.makedirs(INSTANCE_DIR, exist_ok=True)
         os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-        os.makedirs(SESSION_FILE_DIR, exist_ok=True)

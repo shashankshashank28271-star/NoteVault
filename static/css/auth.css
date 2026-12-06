@@ -228,11 +228,23 @@
 @media (max-width: 520px) {
     .auth-section {
         min-height: auto;
-        padding: 32px 12px;
+        padding: 32px 16px;
     }
 
     .auth-card {
         padding: 26px 20px;
         border-radius: 16px;
+    }
+}
+
+@media (max-width: 767px) {
+    .auth-tabs a,
+    .password-visibility-toggle {
+        min-height: 44px;
+    }
+
+    .password-visibility-toggle {
+        width: 44px;
+        height: 44px;
     }
 }

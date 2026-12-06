@@ -3,12 +3,16 @@ import logging
 import uuid
 from functools import lru_cache
 
-from supabase import create_client
-
 
 BUCKET_NAME = "study-materials"
 SIGNED_URL_TTL_SECONDS = 3600
 logger = logging.getLogger(__name__)
+
+
+def create_client(*args, **kwargs):
+    from supabase import create_client as supabase_create_client
+
+    return supabase_create_client(*args, **kwargs)
 
 
 @lru_cache(maxsize=1)

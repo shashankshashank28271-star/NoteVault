@@ -25,6 +25,13 @@ body {
     background: white;
 }
 
+html,
+body {
+    overflow-x: hidden;
+    touch-action: manipulation;
+    scroll-behavior: smooth;
+}
+
 a {
     text-decoration: none;
     color: inherit;
@@ -2450,6 +2457,49 @@ footer {
     border: 0;
 }
 
+.page-progress {
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 10000;
+    width: 0;
+    height: 3px;
+    background: var(--purple);
+    opacity: 0;
+    pointer-events: none;
+    transition: width 0.65s ease, opacity 0.15s ease;
+}
+
+body.is-loading .page-progress {
+    width: 72%;
+    opacity: 1;
+}
+
+body.is-loading .page-progress.is-finishing {
+    width: 92%;
+}
+
+button,
+input[type="button"],
+input[type="submit"],
+input[type="reset"],
+.nav-links a,
+.nav-actions a,
+.primary-btn,
+.secondary-btn {
+    transition: all 0.15s ease;
+}
+
+button:not(:disabled):active,
+input[type="button"]:active,
+input[type="submit"]:active,
+input[type="reset"]:active,
+.nav-links a:active,
+.nav-actions a:active,
+.primary-btn:active,
+.secondary-btn:active {
+    transform: scale(0.98);
+}
+
 @media (max-width: 600px) {
     .top-contributors-section {
         padding: 55px 6%;
@@ -2506,6 +2556,10 @@ footer {
         gap: 8px;
         overflow-x: auto;
         padding: 4px 0;
+        flex-wrap: nowrap;
+        white-space: nowrap;
+        overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
         scrollbar-width: none;
     }
 
@@ -2522,6 +2576,26 @@ footer {
         border-radius: 999px;
         background: #f5f2ff;
         white-space: nowrap;
+    }
+
+    button,
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]),
+    select,
+    textarea,
+    .nav-links a,
+    .nav-actions a,
+    .community-branch-tabs a,
+    .auth-tabs a {
+        min-height: 44px;
+    }
+
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]),
+    select,
+    textarea {
+        font-size: 16px;
     }
 
     .nav-actions {
@@ -2573,8 +2647,30 @@ footer {
     }
 
     .notes-display-grid,
-    .notes-feed-grid {
+    .notes-feed-grid,
+    .feature-grid,
+    .dashboard-grid,
+    .selection-grid,
+    .modules-grid,
+    .evaluation-grid,
+    .profile-stats-grid,
+    .note-meta-grid,
+    .filter-grid,
+    .upload-metadata-grid,
+    .request-grid-primary,
+    .request-grid-academic,
+    .reader-grid,
+    .dashboard-overview-grid,
+    .note-ai-flashcards {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hero,
+    .features,
+    .about,
+    .top-contributors-section {
+        padding-right: 16px;
+        padding-left: 16px;
     }
 
     main form {
@@ -2582,7 +2678,7 @@ footer {
         min-width: 0;
     }
 
-    body main form input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+    body main form input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]),
     body main form select,
     body main form textarea,
     body main form .form-control {
@@ -2599,9 +2695,52 @@ footer {
         min-height: 44px;
     }
 
+    body main .star-btn,
+    body main .note-ai-trigger,
+    body main .note-ai-close,
+    body main .community-delete-button {
+        width: auto;
+    }
+
+    body main .star-btn {
+        flex: 0 1 44px;
+    }
+
+    body main .note-ai-trigger {
+        flex: 1 1 auto;
+    }
+
+    body main .note-ai-close {
+        min-width: 44px;
+        flex: 0 0 44px;
+    }
+
+    .selection-card,
+    .upload-card,
+    .note-item-card,
+    .note-feed-card,
+    .request-card,
+    .module-card {
+        width: 100%;
+        min-width: 0;
+    }
+
     main table {
         display: block;
         width: 100%;
         overflow-x: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
     }
 }

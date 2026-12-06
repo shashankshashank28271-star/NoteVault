@@ -54,6 +54,8 @@
         </div>
     </nav>
 
+    <div class="page-progress" aria-hidden="true"></div>
+
     <!-- Global Flash Messages Notification Bar -->
     <div class="flash-container">
         {% with messages = get_flashed_messages(with_categories=true) %}
@@ -110,6 +112,88 @@
 
     {% block extra_js %}{% endblock %}
     <script src="{{ url_for('static', filename='js/note_ai.js') }}" defer></script>
+    <script>
+    (() => {
+        const progressBar = document.querySelector(".page-progress");
+        const prefetchedUrls = new Set();
+        let progressTimer;
+
+        const startProgress = () => {
+            document.body.classList.add("is-loading");
+            progressBar.classList.remove("is-finishing");
+            window.clearTimeout(progressTimer);
+            progressTimer = window.setTimeout(() => {
+                progressBar.classList.add("is-finishing");
+            }, 650);
+        };
+
+        const prefetchNavigation = (event) => {
+            if (navigator.connection && navigator.connection.saveData) return;
+            const link = event.target.closest(".navbar a[href]");
+            if (!link || link.pathname.endsWith("/logout")) return;
+
+            const url = new URL(link.href, window.location.href);
+            if (url.origin !== window.location.origin || url.href === window.location.href) return;
+            const path = url.pathname.replace(/\/+$/, "") || "/";
+            const isAuthenticated = document.querySelector(
+                '.nav-actions a[href$="/logout"]'
+            );
+            if (!isAuthenticated && !["/", "/login", "/signup"].includes(path)) return;
+            if (prefetchedUrls.has(url.href)) return;
+
+            const prefetch = document.createElement("link");
+            prefetch.rel = "prefetch";
+            prefetch.href = url.href;
+            document.head.append(prefetch);
+            prefetchedUrls.add(url.href);
+        };
+
+        document.addEventListener("pointerover", (event) => {
+            if (event.pointerType === "mouse") prefetchNavigation(event);
+        });
+        document.addEventListener("touchstart", prefetchNavigation, { passive: true });
+
+        document.addEventListener("click", (event) => {
+            if (
+                event.defaultPrevented
+                || event.button !== 0
+                || event.metaKey
+                || event.ctrlKey
+                || event.shiftKey
+                || event.altKey
+            ) return;
+
+            const link = event.target.closest("a[href]");
+            if (!link || link.target || link.hasAttribute("download")) return;
+            const url = new URL(link.href, window.location.href);
+            if (url.origin === window.location.origin && url.href !== window.location.href) {
+                startProgress();
+            }
+        });
+
+        document.addEventListener("submit", (event) => {
+            if (event.defaultPrevented) return;
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement)) return;
+
+            const actionPath = new URL(form.action, window.location.href).pathname.replace(/\/+$/, "");
+            let loadingLabel = "";
+            if (form.id === "uploadForm") loadingLabel = "Uploading...";
+            else if (form.matches("[data-signup-form]") || actionPath.endsWith("/signup")) {
+                loadingLabel = "Creating account...";
+            } else if (actionPath.endsWith("/login")) loadingLabel = "Signing in...";
+            if (!loadingLabel) return;
+
+            const button = event.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
+            if (!button) return;
+            startProgress();
+            if (button instanceof HTMLInputElement) button.value = loadingLabel;
+            else button.textContent = loadingLabel;
+            button.disabled = true;
+            button.setAttribute("aria-busy", "true");
+        });
+    })();
+    </script>
 
 </body>
 </html>

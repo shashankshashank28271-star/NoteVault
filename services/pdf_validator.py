@@ -10,7 +10,6 @@ Enforces strict multi-layer security and integrity checks for uploaded academic 
 
 import hashlib
 import os
-import pymupdf as fitz
 from models.models import Note
 
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB max limit
@@ -70,6 +69,8 @@ def validate_pdf_file(file_storage, check_duplicate=True):
 
     # 6. PyMuPDF (fitz) Deep Validation
     try:
+        import pymupdf as fitz
+
         doc = fitz.open(stream=file_bytes, filetype="pdf")
     except Exception as exc:
         return False, f"PDF verification failed: The file is corrupted or unreadable ({str(exc)}).", None

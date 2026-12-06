@@ -9,8 +9,6 @@ from functools import lru_cache
 
 from flask import session
 from cryptography.fernet import Fernet
-from supabase import create_client
-from supabase.lib.client_options import SyncClientOptions, SyncSupportedStorage
 
 from models import SupabaseAuthSession, db
 
@@ -40,24 +38,7 @@ def academic_year_for_semester(semester):
     return SEMESTER_ACADEMIC_YEAR[int(match.group(1))]
 
 
-class FlaskPkceStorage(SyncSupportedStorage):
-    """Expose the transient OAuth PKCE verifier to the Supabase client."""
-
-    def get_item(self, key):
-        if not key.endswith("-code-verifier"):
-            return None
-        return session.get("pkce_code_verifier")
-
-    def set_item(self, key, value):
-        if key.endswith("-code-verifier"):
-            session["pkce_code_verifier"] = value
-
-    def remove_item(self, key):
-        if key.endswith("-code-verifier"):
-            session.pop("pkce_code_verifier", None)
-
-
-def _auth_client(oauth=False):
+def _supabase_credentials():
     supabase_url = os.getenv("SUPABASE_URL")
     supabase_key = (
         os.getenv("SUPABASE_ANON_KEY")
@@ -69,9 +50,31 @@ def _auth_client(oauth=False):
             "Supabase Auth is not configured. Set SUPABASE_URL and "
             "SUPABASE_ANON_KEY or SUPABASE_KEY."
         )
+    return supabase_url, supabase_key
+
+
+@lru_cache(maxsize=1)
+def _auth_client():
+    from supabase import create_client
+    from supabase.lib.client_options import SyncClientOptions, SyncSupportedStorage
+
+    class FlaskPkceStorage(SyncSupportedStorage):
+        def get_item(self, key):
+            if not key.endswith("-code-verifier"):
+                return None
+            return session.get("pkce_code_verifier")
+
+        def set_item(self, key, value):
+            if key.endswith("-code-verifier"):
+                session["pkce_code_verifier"] = value
+
+        def remove_item(self, key):
+            if key.endswith("-code-verifier"):
+                session.pop("pkce_code_verifier", None)
+
+    supabase_url, supabase_key = _supabase_credentials()
     options = SyncClientOptions(persist_session=False)
-    if oauth:
-        options.storage = FlaskPkceStorage()
+    options.storage = FlaskPkceStorage()
     return create_client(supabase_url, supabase_key, options=options)
 
 
@@ -94,7 +97,7 @@ def start_google_oauth(redirect_to, query_params=None):
     if query_params:
         provider_query_params.update(query_params)
     provider_query_params["prompt"] = "select_account"
-    return _auth_client(oauth=True).auth.sign_in_with_oauth({
+    return _auth_client().auth.sign_in_with_oauth({
         "provider": "google",
         "options": {
             "redirect_to": redirect_to,
@@ -109,7 +112,7 @@ def exchange_oauth_code(code, code_verifier=None):
         raise ValueError(
             "The OAuth code verifier is missing from this browser session."
         )
-    response = _auth_client(oauth=True).auth.exchange_code_for_session({
+    response = _auth_client().auth.exchange_code_for_session({
         "auth_code": code,
         "code_verifier": verifier,
     })
@@ -209,7 +212,15 @@ def delete_auth_session(session_id):
 def _authenticated_profile_client(access_token):
     if not access_token:
         raise ValueError("An authenticated Supabase session is required.")
-    client = _auth_client()
+    from supabase import create_client
+    from supabase.lib.client_options import SyncClientOptions
+
+    supabase_url, supabase_key = _supabase_credentials()
+    client = create_client(
+        supabase_url,
+        supabase_key,
+        options=SyncClientOptions(persist_session=False),
+    )
     client.postgrest.auth(access_token)
     return client
 
@@ -220,6 +231,9 @@ def _profile_admin_client():
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
     if not supabase_url or not service_key:
         return None
+    from supabase import create_client
+    from supabase.lib.client_options import SyncClientOptions
+
     return create_client(
         supabase_url,
         service_key,

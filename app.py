@@ -470,6 +470,15 @@ def get_current_user():
     return user
 
 
+def has_authenticated_session():
+    """Check the signed Flask session without resolving the local user record."""
+    return bool(
+        session.get("user_id")
+        and session.get("email")
+        and not has_pending_onboarding_session()
+    )
+
+
 def _resolve_local_user(user_id, email):
     if isinstance(user_id, int) or (
         isinstance(user_id, str) and user_id.isdecimal()
@@ -596,7 +605,9 @@ def login_required(f):
     """Enforce authentication on protected routes."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if not get_current_user():
+        if not has_authenticated_session():
+            if signed_identity_from_cookies() and get_current_user():
+                return f(*args, **kwargs)
             if has_pending_onboarding_session() or signed_identity_from_cookies():
                 return redirect(url_for("onboarding"))
             flash("Please login to continue.", "error")
@@ -608,10 +619,10 @@ def login_required(f):
 @app.context_processor
 def inject_user_context():
     """Make current_user and is_authenticated available across all templates."""
-    user = get_current_user()
+    user = g._current_user if getattr(g, "_current_user_loaded", False) else None
     return {
         "current_user": user,
-        "is_authenticated": user is not None,
+        "is_authenticated": has_authenticated_session(),
     }
 
 
@@ -719,8 +730,8 @@ def set_authenticated_session(
     session.clear()
     authenticated_id = supabase_user_id or user.auth_user_id
     session["user_id"] = str(authenticated_id) if authenticated_id else user.id
-    session["email"] = str(email).strip().lower()
-    session["full_name"] = user.full_name
+    session["email"] = str(email).strip().lower()[:120]
+    session["full_name"] = str(user.full_name or "").strip()[:100]
     session["logged_in"] = True
     session.permanent = True
 
@@ -986,7 +997,7 @@ def login():
     """Sign in with a confirmed Supabase email/password account."""
     if has_pending_onboarding_session():
         return redirect(url_for("onboarding"))
-    if get_current_user():
+    if has_authenticated_session():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
@@ -1051,7 +1062,7 @@ def signup():
     """Create an email/password account through Supabase Auth."""
     if has_pending_onboarding_session():
         return redirect(url_for("onboarding"))
-    if get_current_user():
+    if has_authenticated_session():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
@@ -1102,7 +1113,7 @@ def register():
 
 @app.route("/auth/google")
 def auth_google():
-    if get_current_user():
+    if has_authenticated_session():
         return redirect(url_for("dashboard"))
     if has_pending_onboarding_session():
         return redirect(url_for("onboarding"))
@@ -1233,7 +1244,7 @@ def onboarding():
         )
 
     if not has_pending_onboarding_session():
-        if get_current_user():
+        if has_authenticated_session():
             return redirect(url_for("dashboard"))
         fallback_identity = signed_identity_from_cookies()
         if fallback_identity:

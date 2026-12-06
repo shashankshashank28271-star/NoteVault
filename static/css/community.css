@@ -482,7 +482,7 @@
 
 @media (max-width: 600px) {
     .community-page {
-        width: calc(100% - 20px);
+        width: calc(100% - 32px);
         margin-top: 22px;
     }
 
@@ -511,5 +511,24 @@
 
     .community-reply-form .community-feedback {
         flex-basis: 100%;
+    }
+}
+
+@media (max-width: 767px) {
+    .community-page input:not(.community-file-input),
+    .community-page select,
+    .community-page textarea {
+        min-height: 44px;
+        font-size: 16px;
+    }
+
+    .community-branch-tabs a {
+        min-height: 44px;
+        scrollbar-width: none;
+    }
+
+    .community-page .community-composer,
+    .community-page .community-post {
+        width: 100%;
     }
 }

@@ -68,6 +68,30 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertIn(b"Continue with Google", signup.data)
         self.assertEqual(signup.data.count(b"password-visibility-toggle"), 2)
 
+    def test_authenticated_login_redirect_uses_only_the_flask_session(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["logged_in"] = True
+
+        with patch("app.get_current_user", side_effect=AssertionError):
+            response = self.client.get("/login")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+
+    def test_public_template_context_does_not_resolve_a_user_record(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["logged_in"] = True
+
+        with patch("app.get_current_user", side_effect=AssertionError), \
+                patch("app.contributor_data", return_value=([], None)):
+            response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+
     def test_pwa_manifest_has_notevault_install_metadata(self):
         response = self.client.get("/static/manifest.json")
 
@@ -196,6 +220,23 @@ class SupabaseAuthTestCase(unittest.TestCase):
                 "query_params": {"prompt": "select_account"},
             },
         })
+
+    def test_auth_service_reuses_its_supabase_client(self):
+        from services.auth_service import _auth_client
+
+        client = Mock()
+        with patch.dict(os.environ, {
+            "SUPABASE_URL": "https://supabase.test",
+            "SUPABASE_ANON_KEY": "test-key",
+        }), patch("supabase.create_client", return_value=client) as create_client:
+            _auth_client.cache_clear()
+            try:
+                self.assertIs(_auth_client(), client)
+                self.assertIs(_auth_client(), client)
+            finally:
+                _auth_client.cache_clear()
+
+        create_client.assert_called_once()
 
     def test_auth_service_exchanges_code_with_flask_pkce_verifier(self):
         exchange = Mock(return_value=SimpleNamespace(user=None, session=None))
