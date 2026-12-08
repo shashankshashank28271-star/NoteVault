@@ -1,15 +1,18 @@
 <ol class="top-contributors-list">
     {% for contributor in top_contributors %}
+        {% set contributor_name = contributor.name|default('Contributor', true) %}
+        {% set contributor_email = contributor.email|default('', true) %}
+        {% set upload_count = contributor.upload_count|default(0, true) %}
         <li class="top-contributor">
             <span class="top-contributor-avatar" aria-hidden="true">
-                {{ contributor.name[:1]|upper }}
+                {{ contributor_name[:1]|upper }}
             </span>
             <span class="top-contributor-identity">
-                <strong>{{ contributor.name }}</strong>
-                <span>{{ contributor.email }}</span>
+                <strong>{{ contributor_name }}</strong>
+                <span>{{ contributor_email }}</span>
             </span>
             <strong class="top-contributor-count">
-                {{ contributor.upload_count }} Note{% if contributor.upload_count != 1 %}s{% endif %} Uploaded
+                {{ upload_count }} Note{% if upload_count != 1 %}s{% endif %} Uploaded
             </strong>
         </li>
     {% endfor %}

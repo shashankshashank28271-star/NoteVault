@@ -8,12 +8,15 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import session
-from cryptography.fernet import Fernet
 
 from models import SupabaseAuthSession, db
 
 
 USER_PROFILES_TABLE = "user_profiles"
+USER_PROFILE_COLUMNS = (
+    "user_id,email,full_name,branch,semester,academic_year,section,"
+    "onboarding_completed"
+)
 SECTION_OPTIONS = ("Section A", "Section B", "Section C", "Section D")
 SEMESTER_ACADEMIC_YEAR = {
     1: "1st Year",
@@ -128,6 +131,8 @@ def verify_email_token(token_hash, token_type="email"):
 
 
 def _token_cipher():
+    from cryptography.fernet import Fernet
+
     secret = (
         os.environ.get("NOTEVAULT_SECRET_KEY")
         or os.environ.get("SECRET_KEY")
@@ -209,38 +214,8 @@ def delete_auth_session(session_id):
         db.session.commit()
 
 
-def _authenticated_profile_client(access_token):
-    if not access_token:
-        raise ValueError("An authenticated Supabase session is required.")
-    from supabase import create_client
-    from supabase.lib.client_options import SyncClientOptions
-
-    supabase_url = os.getenv("SUPABASE_URL")
-    supabase_key = (
-        os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-        or os.getenv("SUPABASE_KEY")
-        or os.getenv("SUPABASE_ANON_KEY")
-    )
-    if not supabase_url or not supabase_key:
-        raise RuntimeError(
-            "Supabase profile access is not configured. Set SUPABASE_URL and "
-            "SUPABASE_KEY."
-        )
-    client = create_client(
-        supabase_url,
-        supabase_key,
-        options=SyncClientOptions(persist_session=False),
-    )
-    client.postgrest.auth(access_token)
-    return client
-
-
-@lru_cache(maxsize=1)
-def _profile_admin_client():
-    supabase_url = os.getenv("SUPABASE_URL")
-    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-    if not supabase_url or not service_key:
-        return None
+@lru_cache(maxsize=4)
+def _cached_profile_admin_client(supabase_url, service_key):
     from supabase import create_client
     from supabase.lib.client_options import SyncClientOptions
 
@@ -251,10 +226,24 @@ def _profile_admin_client():
     )
 
 
+def _profile_admin_client():
+    supabase_url = os.getenv("SUPABASE_URL")
+    service_key = (
+        os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_KEY")
+    )
+    if not supabase_url or not service_key:
+        raise RuntimeError(
+            "Supabase profile access is not configured. Set SUPABASE_URL and "
+            "SUPABASE_SERVICE_ROLE_KEY or SUPABASE_KEY."
+        )
+    return _cached_profile_admin_client(supabase_url, service_key)
+
+
 def _find_profile(client, user_id):
     response = (
         client.table(USER_PROFILES_TABLE)
-        .select("*")
+        .select(USER_PROFILE_COLUMNS)
         .eq("user_id", str(user_id))
         .limit(1)
         .execute()
@@ -264,10 +253,16 @@ def _find_profile(client, user_id):
 
 
 def _find_profile_by_email(client, email):
+    normalized_email = str(email or "").strip().lower()
+    escaped_email = (
+        normalized_email.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
     response = (
         client.table(USER_PROFILES_TABLE)
-        .select("*")
-        .eq("email", str(email).strip().lower())
+        .select(USER_PROFILE_COLUMNS)
+        .ilike("email", escaped_email)
         .limit(1)
         .execute()
     )
@@ -275,62 +270,136 @@ def _find_profile_by_email(client, email):
     return rows[0] if rows else None
 
 
-def get_user_profile(user_id, access_token, email=None):
-    admin_client = _profile_admin_client()
-    if admin_client:
-        profile = _find_profile(admin_client, user_id)
-        if profile or not email:
-            return profile
-        return _find_profile_by_email(admin_client, email)
-    client = (
-        _authenticated_profile_client(access_token)
-        if access_token
-        else _profile_write_client()
+def _profile_is_complete(profile):
+    return bool(
+        profile
+        and str(profile.get("branch") or "").strip()
+        and str(profile.get("semester") or "").strip()
     )
-    profile = _find_profile(client, user_id)
-    if profile or not email:
-        return profile
-    return _find_profile_by_email(client, email)
+
+
+def get_user_profile(user_id, email=None):
+    client = _profile_admin_client()
+    user_profile = _find_profile(client, user_id)
+    email_profile = _find_profile_by_email(client, email) if email else None
+
+    if (
+        user_profile
+        and email_profile
+        and str(user_profile.get("user_id")) == str(email_profile.get("user_id"))
+    ):
+        return user_profile
+    if _profile_is_complete(user_profile):
+        return user_profile
+    if _profile_is_complete(email_profile):
+        return email_profile
+    return user_profile or email_profile
 
 
 def get_user_from_access_token(access_token):
     return _auth_client().auth.get_user(access_token)
 
 
-def _profile_write_client():
-    supabase_url = os.getenv("SUPABASE_URL")
-    supabase_key = (
-        os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-        or os.getenv("SUPABASE_KEY")
-        or os.getenv("SUPABASE_ANON_KEY")
-    )
-    if not supabase_url or not supabase_key:
-        raise RuntimeError(
-            "Supabase profile writing requires SUPABASE_URL and a Supabase key."
+def _write_existing_profile(client, profile_payload, user_profile, email_profile):
+    user_id = profile_payload["user_id"]
+    user_profile_id = str(user_profile.get("user_id")) if user_profile else None
+    email_profile_id = str(email_profile.get("user_id")) if email_profile else None
+
+    if user_profile and email_profile and user_profile_id != email_profile_id:
+        table = client.table(USER_PROFILES_TABLE)
+        table.delete().eq("user_id", email_profile_id).execute()
+        try:
+            return (
+                client.table(USER_PROFILES_TABLE)
+                .update(profile_payload)
+                .eq("user_id", user_id)
+                .execute()
+            )
+        except Exception:
+            try:
+                (
+                    client.table(USER_PROFILES_TABLE)
+                    .upsert(email_profile, on_conflict="user_id")
+                    .execute()
+                )
+            except Exception as restore_error:
+                raise RuntimeError(
+                    "The existing email profile could not be restored after "
+                    "the profile update failed."
+                ) from restore_error
+            raise
+
+    if user_profile:
+        return (
+            client.table(USER_PROFILES_TABLE)
+            .update(profile_payload)
+            .eq("user_id", user_id)
+            .execute()
         )
-    from supabase import create_client
-    from supabase.lib.client_options import SyncClientOptions
-
-    return create_client(
-        supabase_url,
-        supabase_key,
-        options=SyncClientOptions(persist_session=False),
+    if email_profile:
+        return (
+            client.table(USER_PROFILES_TABLE)
+            .update(profile_payload)
+            .eq("user_id", email_profile_id)
+            .execute()
+        )
+    return (
+        client.table(USER_PROFILES_TABLE)
+        .upsert(profile_payload, on_conflict="user_id")
+        .execute()
     )
 
 
-def save_user_profile(profile, access_token):
+def _is_unique_violation(error):
+    return str(getattr(error, "code", "")) == "23505"
+
+
+def save_user_profile(profile):
     profile_payload = dict(profile)
+    profile_payload["user_id"] = str(profile_payload.get("user_id") or "").strip()
+    profile_payload["email"] = str(profile_payload.get("email") or "").strip().lower()
+    profile_payload["full_name"] = str(profile_payload.get("full_name") or "").strip()
+    profile_payload["branch"] = str(profile_payload.get("branch") or "").strip().upper()
+    profile_payload["semester"] = int(profile_payload.get("semester") or 0)
+    if (
+        not profile_payload["user_id"]
+        or not profile_payload["email"]
+        or not profile_payload["full_name"]
+        or not profile_payload["branch"]
+        or not 1 <= profile_payload["semester"] <= 8
+    ):
+        raise ValueError("A complete user profile is required.")
     profile_payload["academic_year"] = academic_year_for_semester(
         profile_payload.get("semester")
     )
     if profile_payload.get("section") not in SECTION_OPTIONS:
         raise ValueError("Choose a valid section.")
-    if access_token:
-        client = _authenticated_profile_client(access_token)
-    else:
-        client = _profile_write_client()
-    return (
-        client.table(USER_PROFILES_TABLE)
-        .upsert(profile_payload, on_conflict="user_id")
-        .execute()
+    profile_payload["onboarding_completed"] = True
+
+    client = _profile_admin_client()
+    user_profile = _find_profile(client, profile_payload["user_id"])
+    email_profile = _find_profile_by_email(client, profile_payload["email"])
+    try:
+        return _write_existing_profile(
+            client,
+            profile_payload,
+            user_profile,
+            email_profile,
+        )
+    except Exception as error:
+        if not _is_unique_violation(error):
+            raise
+
+    user_profile = _find_profile(client, profile_payload["user_id"])
+    email_profile = _find_profile_by_email(client, profile_payload["email"])
+    if not user_profile and not email_profile:
+        raise RuntimeError(
+            "The profile conflicted with an existing user or email, but no "
+            "matching profile could be found."
+        )
+    return _write_existing_profile(
+        client,
+        profile_payload,
+        user_profile,
+        email_profile,
     )

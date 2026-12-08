@@ -92,6 +92,58 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
 
+    def test_current_user_restores_signed_identity_without_a_database_lookup(self):
+        from app import get_current_user
+
+        cookie_value = URLSafeTimedSerializer(app.config["SECRET_KEY"]).dumps({
+            "uid": self.supabase_user_id,
+            "email": self.email,
+            "name": "Session Student",
+            "branch": "CSE",
+            "semester": 3,
+            "section": "Section B",
+            "lid": 42,
+            "ay": "2nd Year",
+        })
+
+        with app.test_request_context(
+            "/dashboard",
+            headers={"Cookie": f"nv_auth={cookie_value}"},
+        ):
+            with patch("app._resolve_local_user", side_effect=AssertionError):
+                user = get_current_user()
+
+            self.assertEqual(user.id, 42)
+            self.assertEqual(user.email, self.email)
+            self.assertEqual(user.full_name, "Session Student")
+            self.assertEqual(user.branch_code, "CSE")
+            self.assertEqual(user.semester, 3)
+            self.assertEqual(user.academic_year, "2nd Year")
+            self.assertEqual(session["local_user_id"], 42)
+
+    def test_syllabus_is_cached_only_for_anonymous_requests(self):
+        anonymous_response = self.client.get("/syllabus")
+
+        self.assertEqual(anonymous_response.status_code, 200)
+        self.assertEqual(
+            anonymous_response.headers["Cache-Control"],
+            "public, max-age=300",
+        )
+        self.assertIn("Cookie", anonymous_response.headers["Vary"])
+
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["logged_in"] = True
+
+        authenticated_response = self.client.get("/syllabus")
+
+        self.assertEqual(authenticated_response.status_code, 200)
+        self.assertNotEqual(
+            authenticated_response.headers.get("Cache-Control"),
+            "public, max-age=300",
+        )
+
     def test_pwa_manifest_has_notevault_install_metadata(self):
         response = self.client.get("/static/manifest.json")
 
@@ -204,29 +256,39 @@ class SupabaseAuthTestCase(unittest.TestCase):
     def test_auth_service_profile_lookup_falls_back_to_email(self):
         from services.auth_service import get_user_profile
 
-        profile = {"email": self.email, "branch": "CSE", "semester": 3}
+        profile = {
+            "user_id": self.supabase_user_id,
+            "email": self.email.upper(),
+            "branch": "CSE",
+            "semester": 3,
+        }
         filters = {}
         query = Mock()
         query.select.return_value = query
         query.eq.side_effect = lambda field, value: (
             filters.update({field: value}) or query
         )
+        query.ilike.side_effect = lambda field, value: (
+            filters.update({field: value}) or query
+        )
         query.limit.return_value = query
         query.execute.side_effect = lambda: SimpleNamespace(
-            data=[profile] if filters.get("email") == self.email else []
+            data=[profile] if "email" in filters else []
         )
         client = Mock()
         client.table.return_value = query
 
         with patch("services.auth_service._profile_admin_client", return_value=client):
-            result = get_user_profile(self.supabase_user_id, None, self.email)
+            result = get_user_profile(self.supabase_user_id, self.email)
 
         self.assertIs(result, profile)
+        query.eq.assert_called_once_with("user_id", self.supabase_user_id)
+        query.ilike.assert_called_once_with("email", self.email)
         self.assertEqual(
-            [call.args for call in query.eq.call_args_list],
+            [call.args[0] for call in query.select.call_args_list],
             [
-                ("user_id", self.supabase_user_id),
-                ("email", self.email),
+                "user_id,email,full_name,branch,semester,academic_year,section,onboarding_completed",
+                "user_id,email,full_name,branch,semester,academic_year,section,onboarding_completed",
             ],
         )
 
@@ -304,7 +366,6 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
         profile_lookup.assert_called_once_with(
             self.supabase_user_id,
-            "test-token",
             self.email,
         )
         self.assertEqual(response.status_code, 302)
@@ -324,6 +385,8 @@ class SupabaseAuthTestCase(unittest.TestCase):
                     "semester",
                     "section",
                     "onboarding_complete",
+                    "local_user_id",
+                    "academic_year",
                 },
             )
         auth_cookie = next(
@@ -348,6 +411,8 @@ class SupabaseAuthTestCase(unittest.TestCase):
                 "semester": 3,
                 "section": "Section C",
                 "onboarding_complete": True,
+                "lid": browser_session["local_user_id"],
+                "ay": "2nd Year",
             },
         )
         flask_cookie = next(
@@ -491,11 +556,16 @@ class SupabaseAuthTestCase(unittest.TestCase):
     def test_auth_service_derives_year_before_saving_profile(self):
         from services.auth_service import save_user_profile
 
-        execute = Mock(return_value=SimpleNamespace(data=[]))
-        upsert = Mock(return_value=SimpleNamespace(execute=execute))
-        table = SimpleNamespace(upsert=upsert)
+        query = Mock()
+        query.select.return_value = query
+        query.eq.return_value = query
+        query.ilike.return_value = query
+        query.limit.return_value = query
+        query.execute.return_value = SimpleNamespace(data=[])
+        query.upsert.return_value = query
+        query.update.return_value = query
         client = Mock()
-        client.table.return_value = table
+        client.table.return_value = query
         profile = {
             "user_id": self.supabase_user_id,
             "email": self.email,
@@ -507,26 +577,28 @@ class SupabaseAuthTestCase(unittest.TestCase):
             "onboarding_completed": True,
         }
 
-        with patch("services.auth_service._profile_admin_client", return_value=None), \
-                patch(
-                    "services.auth_service._authenticated_profile_client",
-                    return_value=client,
-                ):
-            save_user_profile(profile, "test-token")
+        with patch("services.auth_service._profile_admin_client", return_value=client):
+            save_user_profile(profile)
 
-        saved_profile = upsert.call_args.args[0]
+        saved_profile = query.upsert.call_args.args[0]
         self.assertEqual(saved_profile["academic_year"], "4th Year")
         self.assertEqual(saved_profile["section"], "Section D")
-        self.assertEqual(upsert.call_args.kwargs["on_conflict"], "user_id")
+        self.assertTrue(saved_profile["onboarding_completed"])
+        self.assertEqual(query.upsert.call_args.kwargs["on_conflict"], "user_id")
 
     def test_auth_service_saves_profile_with_service_role_without_user_token(self):
         from services.auth_service import save_user_profile
 
-        execute = Mock(return_value=SimpleNamespace(data=[]))
-        upsert = Mock(return_value=SimpleNamespace(execute=execute))
-        table = SimpleNamespace(upsert=upsert)
+        query = Mock()
+        query.select.return_value = query
+        query.eq.return_value = query
+        query.ilike.return_value = query
+        query.limit.return_value = query
+        query.execute.return_value = SimpleNamespace(data=[])
+        query.upsert.return_value = query
+        query.update.return_value = query
         client = Mock()
-        client.table.return_value = table
+        client.table.return_value = query
         profile = {
             "user_id": self.supabase_user_id,
             "email": self.email,
@@ -537,14 +609,166 @@ class SupabaseAuthTestCase(unittest.TestCase):
             "onboarding_completed": True,
         }
 
-        with patch("services.auth_service._profile_write_client", return_value=client):
-            save_user_profile(profile, None)
+        with patch("services.auth_service._profile_admin_client", return_value=client):
+            save_user_profile(profile)
 
-        self.assertEqual(upsert.call_args.args[0]["user_id"], self.supabase_user_id)
-        self.assertEqual(upsert.call_args.kwargs["on_conflict"], "user_id")
+        self.assertEqual(query.upsert.call_args.args[0]["user_id"], self.supabase_user_id)
+        self.assertEqual(query.upsert.call_args.kwargs["on_conflict"], "user_id")
+
+    def test_auth_service_updates_profile_found_by_case_insensitive_email(self):
+        from services.auth_service import save_user_profile
+
+        email_profile = {
+            "user_id": str(uuid.uuid4()),
+            "email": self.email.upper(),
+            "full_name": "Earlier Name",
+            "branch": "CSE",
+            "semester": 2,
+            "academic_year": "1st Year",
+            "onboarding_completed": True,
+            "section": "Section B",
+        }
+        query = Mock()
+        query.select.return_value = query
+        query.eq.return_value = query
+        query.ilike.return_value = query
+        query.limit.return_value = query
+        query.execute.side_effect = [
+            SimpleNamespace(data=[]),
+            SimpleNamespace(data=[email_profile]),
+            SimpleNamespace(data=[]),
+        ]
+        query.update.return_value = query
+        client = Mock()
+        client.table.return_value = query
+        profile = {
+            "user_id": self.supabase_user_id,
+            "email": self.email,
+            "full_name": "Updated Student",
+            "branch": "ISE",
+            "semester": 4,
+            "section": "Section C",
+        }
+
+        with patch("services.auth_service._profile_admin_client", return_value=client):
+            save_user_profile(profile)
+
+        query.ilike.assert_called_once_with("email", self.email)
+        query.update.assert_called_once()
+        self.assertEqual(
+            query.eq.call_args_list[-1].args,
+            ("user_id", email_profile["user_id"]),
+        )
+        self.assertEqual(query.update.call_args.args[0]["user_id"], self.supabase_user_id)
+        query.upsert.assert_not_called()
+
+    def test_auth_service_retries_unique_email_race_by_updating_matching_profile(self):
+        from services.auth_service import save_user_profile
+
+        email_profile = {
+            "user_id": str(uuid.uuid4()),
+            "email": self.email,
+            "full_name": "Earlier Name",
+            "branch": "CSE",
+            "semester": 2,
+            "academic_year": "1st Year",
+            "onboarding_completed": True,
+            "section": "Section B",
+        }
+        duplicate_error = RuntimeError("duplicate email")
+        duplicate_error.code = "23505"
+        query = Mock()
+        query.select.return_value = query
+        query.eq.return_value = query
+        query.ilike.return_value = query
+        query.limit.return_value = query
+        query.execute.side_effect = [
+            SimpleNamespace(data=[]),
+            SimpleNamespace(data=[]),
+            duplicate_error,
+            SimpleNamespace(data=[]),
+            SimpleNamespace(data=[email_profile]),
+            SimpleNamespace(data=[]),
+        ]
+        query.upsert.return_value = query
+        query.update.return_value = query
+        client = Mock()
+        client.table.return_value = query
+        profile = {
+            "user_id": self.supabase_user_id,
+            "email": self.email,
+            "full_name": "Updated Student",
+            "branch": "ISE",
+            "semester": 4,
+            "section": "Section C",
+        }
+
+        with patch("services.auth_service._profile_admin_client", return_value=client):
+            save_user_profile(profile)
+
+        query.upsert.assert_called_once()
+        query.update.assert_called_once()
+        self.assertEqual(
+            query.update.call_args.args[0]["user_id"],
+            self.supabase_user_id,
+        )
+
+    def test_auth_service_resolves_distinct_uid_and_email_profile_conflict(self):
+        from services.auth_service import save_user_profile
+
+        user_profile = {"user_id": self.supabase_user_id}
+        email_profile = {
+            "user_id": str(uuid.uuid4()),
+            "email": self.email,
+            "full_name": "Earlier Name",
+            "branch": "CSE",
+            "semester": 2,
+            "academic_year": "1st Year",
+            "onboarding_completed": True,
+            "section": "Section B",
+        }
+        query = Mock()
+        query.select.return_value = query
+        query.eq.return_value = query
+        query.ilike.return_value = query
+        query.limit.return_value = query
+        query.execute.side_effect = [
+            SimpleNamespace(data=[user_profile]),
+            SimpleNamespace(data=[email_profile]),
+            SimpleNamespace(data=[]),
+            SimpleNamespace(data=[]),
+        ]
+        query.delete.return_value = query
+        query.update.return_value = query
+        client = Mock()
+        client.table.return_value = query
+        profile = {
+            "user_id": self.supabase_user_id,
+            "email": self.email,
+            "full_name": "Updated Student",
+            "branch": "ISE",
+            "semester": 4,
+            "section": "Section C",
+        }
+
+        with patch("services.auth_service._profile_admin_client", return_value=client):
+            save_user_profile(profile)
+
+        self.assertEqual(
+            query.eq.call_args_list[-2].args,
+            ("user_id", email_profile["user_id"]),
+        )
+        self.assertEqual(
+            query.eq.call_args_list[-1].args,
+            ("user_id", self.supabase_user_id),
+        )
+        query.upsert.assert_not_called()
 
     def test_auth_service_profile_writer_falls_back_to_supabase_key(self):
-        from services.auth_service import _profile_write_client
+        from services.auth_service import (
+            _cached_profile_admin_client,
+            _profile_admin_client,
+        )
 
         with patch.dict(os.environ, {
             "SUPABASE_URL": "https://supabase.test",
@@ -552,11 +776,38 @@ class SupabaseAuthTestCase(unittest.TestCase):
             "SUPABASE_KEY": "fallback-key",
             "SUPABASE_ANON_KEY": "",
         }), patch("supabase.create_client", return_value=Mock()) as create_client:
-            _profile_write_client()
+            _cached_profile_admin_client.cache_clear()
+            try:
+                _profile_admin_client()
+            finally:
+                _cached_profile_admin_client.cache_clear()
 
         self.assertEqual(
             create_client.call_args.args[:2],
             ("https://supabase.test", "fallback-key"),
+        )
+
+    def test_auth_service_profile_client_prefers_service_role_key(self):
+        from services.auth_service import (
+            _cached_profile_admin_client,
+            _profile_admin_client,
+        )
+
+        with patch.dict(os.environ, {
+            "SUPABASE_URL": "https://supabase.test",
+            "SUPABASE_SERVICE_ROLE_KEY": "service-role-key",
+            "SUPABASE_KEY": "fallback-key",
+            "SUPABASE_ANON_KEY": "anon-key",
+        }), patch("supabase.create_client", return_value=Mock()) as create_client:
+            _cached_profile_admin_client.cache_clear()
+            try:
+                _profile_admin_client()
+            finally:
+                _cached_profile_admin_client.cache_clear()
+
+        self.assertEqual(
+            create_client.call_args.args[:2],
+            ("https://supabase.test", "service-role-key"),
         )
 
     def test_profile_lookup_failure_does_not_send_returning_user_to_onboarding(self):
@@ -572,6 +823,31 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("/onboarding", response.headers.get("Location", ""))
 
+    def test_onboarding_does_not_save_when_admin_profile_lookup_fails(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["full_name"] = "New Student"
+
+        with patch(
+            "app.get_user_profile",
+            side_effect=RuntimeError("admin profile lookup failed"),
+        ), patch("app.pending_auth_session_id", return_value=None), \
+                patch("app.save_user_profile") as save_profile:
+            with self.assertLogs("app", level="ERROR"):
+                response = self.client.post(
+                    "/onboarding",
+                    data={
+                        "full_name": "New Student",
+                        "branch": "CSE",
+                        "semester": "2",
+                        "section": "Section B",
+                    },
+                )
+
+        self.assertEqual(response.status_code, 503)
+        save_profile.assert_not_called()
+
     def test_completed_legacy_profile_without_section_skips_onboarding(self):
         auth_response = self.make_auth_response()
         profile = {
@@ -582,8 +858,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
             "onboarding_completed": True,
         }
         with patch("app.sign_in_with_password", return_value=auth_response), \
-                patch("app.get_user_profile", return_value=profile), \
-                patch("app.get_auth_access_token", return_value="test-token"):
+                patch("app.get_user_profile", return_value=profile):
             response = self.client.post(
                 "/login",
                 data={"email": self.email, "password": "ValidPass1!"},
@@ -613,7 +888,6 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertEqual(response.headers["Location"], "/dashboard")
         profile_lookup.assert_called_once_with(
             self.supabase_user_id,
-            None,
             self.email,
         )
         with self.client.session_transaction() as browser_session:
@@ -642,7 +916,6 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.client.set_cookie("nv_pkce", "the-generated-verifier")
         with patch("app.exchange_oauth_code", return_value=auth_response) as exchange_oauth, \
                 patch("app.get_user_profile", return_value=None), \
-                patch("app.get_auth_access_token", return_value="test-token"), \
                 patch("app.get_user_from_access_token", return_value=auth_response):
             response = self.client.get("/auth/callback?code=oauth-code")
             with self.client.session_transaction() as browser_session:
@@ -792,7 +1065,6 @@ class SupabaseAuthTestCase(unittest.TestCase):
             browser_session["avatar_url"] = ""
 
         with patch("app.get_user_profile", return_value=None), \
-                patch("app.get_auth_access_token", return_value="test-token"), \
                 patch("app.pending_auth_session_id", return_value="test-session"), \
                 patch("app.save_user_profile") as save_profile, \
                 patch(
@@ -837,7 +1109,6 @@ class SupabaseAuthTestCase(unittest.TestCase):
             browser_session.permanent = True
 
         with patch("app.get_user_profile", return_value=None), \
-                patch("app.get_auth_access_token", return_value="test-token"), \
                 patch("app.pending_auth_session_id", return_value="test-session"):
             page = self.client.get("/onboarding")
 
@@ -855,14 +1126,8 @@ class SupabaseAuthTestCase(unittest.TestCase):
         )
         self.assertIsNotNone(match)
         self.client.delete_cookie(app.config["SESSION_COOKIE_NAME"])
-        auth_user = SimpleNamespace(id=self.supabase_user_id, email=self.email)
 
-        with patch("app.get_auth_access_token", return_value="test-token"), \
-                patch(
-                    "app.get_user_from_access_token",
-                    return_value=SimpleNamespace(user=auth_user),
-                ), \
-                patch("app.pending_auth_session_id", return_value="test-session"), \
+        with patch("app.pending_auth_session_id", return_value="test-session"), \
                 patch("app.get_user_profile", return_value=None), \
                 patch("app.save_user_profile"), \
                 patch("app.delete_auth_session"):
@@ -882,7 +1147,6 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/dashboard")
 
-    @patch.dict(os.environ, {"SUPABASE_SERVICE_ROLE_KEY": "test-service-key"})
     def test_onboarding_uses_signed_identity_if_server_token_record_is_missing(self):
         with self.client.session_transaction() as browser_session:
             browser_session["user_id"] = self.supabase_user_id
@@ -891,16 +1155,11 @@ class SupabaseAuthTestCase(unittest.TestCase):
             browser_session["avatar_url"] = ""
 
         with patch(
-            "app.get_auth_access_token",
-            side_effect=ValueError("The stored Supabase auth record was not found."),
-        ) as get_access_token, patch(
             "app.pending_auth_session_id", return_value=None
         ), patch("app.get_user_profile", return_value=None) as profile_lookup:
             page = self.client.get("/onboarding")
-            get_access_token.assert_not_called()
             profile_lookup.assert_called_once_with(
                 self.supabase_user_id,
-                None,
                 self.email,
             )
 
@@ -920,10 +1179,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertIsNotNone(match)
         self.client.delete_cookie(app.config["SESSION_COOKIE_NAME"])
 
-        with patch(
-            "app.get_auth_access_token",
-            side_effect=ValueError("The stored Supabase auth record was not found."),
-        ), patch("app.pending_auth_session_id", return_value=None), \
+        with patch("app.pending_auth_session_id", return_value=None), \
                 patch("app.get_user_profile", return_value=None), \
                 patch("app.save_user_profile"), \
                 patch("app.delete_auth_session"):
@@ -951,7 +1207,6 @@ class SupabaseAuthTestCase(unittest.TestCase):
             browser_session["avatar_url"] = ""
 
         with patch("app.get_user_profile", return_value=None), \
-                patch("app.get_auth_access_token", return_value="test-token"), \
                 patch("app.pending_auth_session_id", return_value="test-session"), \
                 patch("app.save_user_profile") as save_profile:
             response = self.client.post(

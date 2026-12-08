@@ -17,6 +17,7 @@ from io import BytesIO
 from math import ceil
 from threading import Lock
 from time import monotonic
+from types import SimpleNamespace
 
 from dotenv import load_dotenv
 from flask import (
@@ -68,7 +69,6 @@ from services.auth_service import (
     academic_year_for_semester,
     delete_auth_session,
     exchange_oauth_code,
-    get_auth_access_token,
     get_user_profile,
     get_user_from_access_token,
     save_user_profile,
@@ -507,7 +507,7 @@ def validate_upload_file(file_storage):
 # ==================================================
 
 def get_current_user():
-    """Retrieve the currently logged-in user instance, if any."""
+    """Build the current user from the signed session, migrating legacy sessions once."""
     if getattr(g, "_current_user_loaded", False):
         return g._current_user
 
@@ -515,8 +515,64 @@ def get_current_user():
         restore_auth_session_from_cookie()
     user_id = session.get("user_id")
     email = str(session.get("email") or "").strip().lower()
-    if user_id and email:
+
+    local_user_id = session.get("local_user_id")
+
+    if user_id and email and not local_user_id:
+        identity = auth_identity_from_cookie()
+        if identity and identity["user_id"] == str(user_id):
+            local_user_id = identity.get("local_user_id")
+            for key in (
+                "full_name",
+                "branch",
+                "semester",
+                "section",
+                "role",
+                "academic_year",
+            ):
+                if key not in session and identity.get(key) is not None:
+                    session[key] = identity[key]
+            if local_user_id:
+                session["local_user_id"] = local_user_id
+
+    if user_id and email and local_user_id:
+        branch_code = normalize_community_branch(session.get("branch"))
+        semester = parse_semester_number(session.get("semester")) or 1
+        user = SimpleNamespace(
+            id=int(local_user_id),
+            auth_user_id=None if str(user_id).isdecimal() else str(user_id),
+            full_name=str(session.get("full_name") or "").strip()[:100],
+            email=email,
+            role=session.get("role") or "student",
+            branch=session.get("branch"),
+            branch_code="CE" if branch_code == "CV" else branch_code,
+            semester=semester,
+            section=session.get("section"),
+            academic_year=session.get("academic_year"),
+        )
+    elif user_id and email:
+        # Older signed identities predate local_user_id; resolve and persist it once.
         user = _resolve_local_user(user_id, email)
+        if user:
+            legacy_profile = {
+                key: session.get(key)
+                for key in (
+                    "full_name",
+                    "branch",
+                    "semester",
+                    "section",
+                    "academic_year",
+                    "role",
+                )
+            }
+            set_authenticated_session(
+                user,
+                email,
+                supabase_user_id=None if str(user_id).isdecimal() else str(user_id),
+            )
+            for key, value in legacy_profile.items():
+                if value is not None:
+                    session[key] = value
     else:
         identity = signed_identity_from_cookies()
         user = (
@@ -809,6 +865,12 @@ def set_authenticated_session(
     session["full_name"] = str(user.full_name or "").strip()[:100]
     branch_code = normalize_community_branch(user.branch_code)
     session["branch"] = branch_code
+    session["local_user_id"] = int(user.id)
+    if user.role and user.role != "student":
+        session["role"] = user.role
+    session["semester"] = user.semester
+    if user.academic_year:
+        session["academic_year"] = user.academic_year
     session.permanent = True
 
 
@@ -821,6 +883,9 @@ def set_auth_session(
     semester=None,
     section=None,
     onboarding_complete=False,
+    local_user_id=None,
+    role="student",
+    academic_year=None,
 ):
     session.clear()
     session.permanent = True
@@ -828,10 +893,16 @@ def set_auth_session(
     session["email"] = str(email or "").strip().lower()[:120]
     session["full_name"] = str(full_name or "").strip()[:100]
     session["branch"] = branch
+    if role and role != "student":
+        session["role"] = role
     if semester is not None:
         session["semester"] = semester
     if section is not None:
         session["section"] = section
+    if local_user_id is not None:
+        session["local_user_id"] = int(local_user_id)
+    if academic_year is not None:
+        session["academic_year"] = academic_year
     if onboarding_complete:
         session["onboarding_complete"] = True
     payload = {
@@ -844,6 +915,12 @@ def set_auth_session(
         payload["semester"] = semester
     if section is not None:
         payload["section"] = section
+    if local_user_id is not None:
+        payload["lid"] = int(local_user_id)
+    if role and role != "student":
+        payload["r"] = role
+    if academic_year is not None:
+        payload["ay"] = academic_year
     if onboarding_complete:
         payload["onboarding_complete"] = True
     response.set_cookie(
@@ -885,6 +962,9 @@ def completed_profile_redirect(user_id, email, profile, fallback_full_name=""):
         semester=semester,
         section=section,
         onboarding_complete=True,
+        local_user_id=user.id,
+        role=user.role,
+        academic_year=user.academic_year,
     )
 
 
@@ -908,6 +988,9 @@ def auth_identity_from_cookie():
     semester = payload.get("semester")
     section = payload.get("section")
     onboarding_complete = payload.get("onboarding_complete")
+    local_user_id = payload.get("lid")
+    role = payload.get("r", "student")
+    academic_year = payload.get("ay")
     if (
         not isinstance(user_id, str)
         or not user_id
@@ -933,6 +1016,20 @@ def auth_identity_from_cookie():
             onboarding_complete is not None
             and not isinstance(onboarding_complete, bool)
         )
+        or (
+            local_user_id is not None
+            and (
+                not isinstance(local_user_id, int)
+                or isinstance(local_user_id, bool)
+                or local_user_id < 1
+            )
+        )
+        or not isinstance(role, str)
+        or role not in {"student", "teacher", "admin"}
+        or (
+            academic_year is not None
+            and (not isinstance(academic_year, str) or len(academic_year) > 20)
+        )
     ):
         return None
     identity = {
@@ -947,6 +1044,12 @@ def auth_identity_from_cookie():
         identity["section"] = section
     if onboarding_complete is not None:
         identity["onboarding_complete"] = onboarding_complete
+    if local_user_id is not None:
+        identity["local_user_id"] = local_user_id
+    if "r" in payload:
+        identity["role"] = role
+    if academic_year is not None:
+        identity["academic_year"] = academic_year
     return identity
 
 
@@ -962,7 +1065,14 @@ def restore_auth_session_from_cookie():
     session["email"] = identity["email"]
     session["full_name"] = identity["full_name"]
     session["branch"] = identity["branch"]
-    for key in ("semester", "section", "onboarding_complete"):
+    for key in (
+        "semester",
+        "section",
+        "onboarding_complete",
+        "local_user_id",
+        "role",
+        "academic_year",
+    ):
         if key in identity:
             session[key] = identity[key]
     return True
@@ -1163,8 +1273,7 @@ def complete_supabase_auth(auth_user, auth_session):
         raise ValueError("Supabase did not return a valid user identity.")
 
     user_metadata = auth_response_value(auth_user, "user_metadata") or {}
-    access_token = auth_response_value(auth_session, "access_token")
-    profile = get_user_profile(user_id, access_token, email)
+    profile = get_user_profile(user_id, email)
     if profile_has_completed_onboarding(profile):
         full_name = (
             profile.get("full_name")
@@ -1261,6 +1370,10 @@ def login():
                         local_user.email,
                         local_user.full_name,
                         local_user.branch_code,
+                        semester=local_user.semester,
+                        local_user_id=local_user.id,
+                        role=local_user.role,
+                        academic_year=local_user.academic_year,
                     )
                     return response
                 flash("Invalid email or password. Please try again.", "error")
@@ -1500,20 +1613,9 @@ def onboarding():
         profile_user_id = session.get("user_id")
         profile_email = str(session.get("email") or "").strip().lower()
         if profile_user_id and profile_email:
-            access_token = None
-            auth_session_id = pending_auth_session_id(profile_user_id)
-            if auth_session_id:
-                try:
-                    access_token = get_auth_access_token(auth_session_id)
-                except Exception as error:
-                    app.logger.warning(
-                        "Could not restore a Supabase token for onboarding lookup (%s).",
-                        type(error).__name__,
-                    )
             try:
                 existing_profile = get_user_profile(
                     profile_user_id,
-                    access_token,
                     profile_email,
                 )
             except Exception:
@@ -1591,51 +1693,8 @@ def onboarding():
         )
 
     try:
-        try:
-            access_token = get_auth_access_token(auth_session_id)
-        except Exception as error:
-            if not any(
-                os.environ.get(key)
-                for key in (
-                    "SUPABASE_SERVICE_ROLE_KEY",
-                    "SUPABASE_KEY",
-                    "SUPABASE_ANON_KEY",
-                )
-            ):
-                raise
-            access_token = None
-            app.logger.warning(
-                "Using the verified application session for onboarding because "
-                "the Supabase auth session could not be restored (%s).",
-                type(error).__name__,
-            )
-    except Exception as error:
-        db.session.rollback()
-        app.logger.exception("Could not restore the pending Supabase auth session")
-        flash(
-            "Supabase could not restore permission to save your profile. "
-            "Please try again.",
-            "error",
-        )
-        return render_template(
-            "onboarding.html",
-            branches=BRANCHES_DATA,
-            semester_options=range(1, 9),
-            section_options=SECTION_OPTIONS,
-            full_name=session.get("full_name", ""),
-            user_id=supabase_user_id,
-            email=email,
-            onboarding_session_token=onboarding_session_token(
-                supabase_user_id,
-                email,
-                auth_session_id,
-            ),
-        ), 503
-
-    try:
         existing_profile = get_user_profile(
             supabase_user_id,
-            access_token,
             email,
         )
         if profile_has_completed_onboarding(existing_profile):
@@ -1647,9 +1706,8 @@ def onboarding():
                 session.get("full_name", ""),
             )
     except Exception:
-        db.session.rollback()
         app.logger.exception("Supabase user_profiles lookup failed during onboarding")
-        existing_profile = None
+        return "Could not verify your saved profile with Supabase.", 503
 
     if request.method == "POST":
         full_name = request.form.get("full_name", "").strip()
@@ -1692,7 +1750,7 @@ def onboarding():
             "onboarding_completed": True,
         }
         try:
-            save_user_profile(profile, access_token)
+            save_user_profile(profile)
             user = _local_user_from_profile(profile, supabase_user_id, email)
             delete_auth_session(auth_session_id)
         except Exception:
@@ -1723,6 +1781,9 @@ def onboarding():
             semester=semester,
             section=section,
             onboarding_complete=True,
+            local_user_id=user.id,
+            role=user.role,
+            academic_year=user.academic_year,
         )
         flash(f"Welcome to NoteVault, {user.full_name}!", "success")
         return response
@@ -1759,25 +1820,133 @@ def logout():
 @login_required
 def dashboard():
     """User Dashboard."""
-    user = get_current_user()
-    if not user:
-        session.clear()
+    try:
+        user = get_current_user()
+    except Exception:
+        app.logger.exception("Could not load the dashboard user")
+        db.session.rollback()
+        user = None
+
+    if user is None and not (session.get("user_id") and session.get("email")):
         return redirect(url_for("login"))
 
-    recent_notes = (
-        Note.query.filter_by(is_verified=True)
-        .order_by(Note.created_at.desc())
-        .limit(6)
-        .all()
+    def user_value(name, default=None):
+        if isinstance(user, dict):
+            return user.get(name, default)
+        return getattr(user, name, default) if user is not None else default
+
+    branch_code = (
+        user_value("branch_code")
+        or user_value("branch")
+        or session.get("branch")
+        or ""
     )
-    my_notes = Note.query.filter_by(user_id=user.id).order_by(Note.created_at.desc()).all()
+    dashboard_user = {
+        "id": user_value("id", session.get("user_id")),
+        "full_name": (
+            user_value("full_name")
+            or session.get("full_name")
+            or "Student"
+        ),
+        "email": user_value("email") or session.get("email") or "",
+        "branch": branch_code,
+        "branch_code": branch_code,
+        "semester": user_value("semester") or session.get("semester") or 0,
+        "section": user_value("section") or session.get("section") or "",
+        "role": user_value("role") or "student",
+        "points": user_value("points") or 0,
+        "notes_count": user_value("notes_count") or 0,
+    }
+
+    recent_notes = []
+    try:
+        recent_note_records = (
+            Note.query.filter_by(is_verified=True)
+            .order_by(Note.created_at.desc())
+            .limit(6)
+            .all()
+        )
+    except Exception as exc:
+        app.logger.exception(
+            "Could not load recent dashboard notes (%s)",
+            type(exc).__name__,
+        )
+        db.session.rollback()
+        recent_note_records = []
+    recent_note_records = list(recent_note_records or [])
+
+    for note in recent_note_records:
+        note_data = {
+            "id": getattr(note, "id", None),
+            "title": getattr(note, "title", "") or "",
+            "uploader_role": getattr(note, "uploader_role", "student") or "student",
+            "subject_code": getattr(note, "subject_code", "") or "",
+            "module_number": getattr(note, "module_number", "") or "",
+            "page_count": getattr(note, "page_count", 0) or 0,
+        }
+        try:
+            note_data["average_rating"] = note.average_rating or 0
+        except Exception as exc:
+            app.logger.exception(
+                "Could not load a dashboard note rating (%s)",
+                type(exc).__name__,
+            )
+            db.session.rollback()
+            note_data["average_rating"] = 0
+        try:
+            note_data["rating_count"] = note.rating_count or 0
+        except Exception as exc:
+            app.logger.exception(
+                "Could not load a dashboard note rating count (%s)",
+                type(exc).__name__,
+            )
+            db.session.rollback()
+            note_data["rating_count"] = 0
+        recent_notes.append(note_data)
+
+    my_notes = []
+    if user is not None and dashboard_user["id"] is not None:
+        try:
+            my_notes = (
+                Note.query.filter_by(user_id=dashboard_user["id"])
+                .order_by(Note.created_at.desc())
+                .all()
+            )
+        except Exception as exc:
+            app.logger.exception(
+                "Could not load the user's dashboard notes (%s)",
+                type(exc).__name__,
+            )
+            db.session.rollback()
+            my_notes = []
+    my_notes = list(my_notes or [])
     my_uploads_count = len(my_notes)
-    top_contributors, contributor_error = contributor_data()
-    syllabus_progress = syllabus_completion_for_user(user)
+    dashboard_user["notes_count"] = my_uploads_count
+
+    try:
+        top_contributors, contributor_error = contributor_data()
+    except Exception as exc:
+        app.logger.exception(
+            "Could not load dashboard leaderboard (%s)",
+            type(exc).__name__,
+        )
+        top_contributors = []
+        contributor_error = "Top contributors are temporarily unavailable."
+
+    syllabus_progress = {"completed": 0, "total": 0, "percent": 0}
+    if user is not None and not isinstance(user, dict):
+        try:
+            syllabus_progress = syllabus_completion_for_user(user)
+        except Exception as exc:
+            app.logger.exception(
+                "Could not load dashboard syllabus activity (%s)",
+                type(exc).__name__,
+            )
+            db.session.rollback()
 
     return render_template(
         "dashboard.html",
-        user=user,
+        user=dashboard_user,
         recent_notes=recent_notes,
         my_notes=my_notes,
         my_uploads_count=my_uploads_count,
@@ -2547,7 +2716,12 @@ def syllabus():
                 if subject_progress else 0,
             }
 
-    return render_template(
+    cacheable = (
+        not has_authenticated_session()
+        and not session.get("_flashes")
+        and not user
+    )
+    response = app.make_response(render_template(
         "syllabus.html",
         selected_branch=selected_branch,
         selected_semester=selected_semester,
@@ -2561,7 +2735,13 @@ def syllabus():
         subject_code_display=subject_code_display,
         completed_modules=completed_modules,
         progress_by_subject=progress_by_subject,
-    )
+    ))
+    if cacheable:
+        response.headers["Cache-Control"] = "public, max-age=300"
+        response.vary.add("Cookie")
+    else:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.route("/syllabus/toggle", methods=["POST"])
@@ -2731,7 +2911,15 @@ def profile():
         if academic_year not in ACADEMIC_YEAR_OPTIONS:
             flash("Choose a valid academic year.", "error")
             return redirect(url_for("profile"))
-        user.academic_year = academic_year
+        profile_user = db.session.get(User, user.id)
+        if not profile_user:
+            flash("Your account could not be loaded. Please sign in again.", "error")
+            return redirect(url_for("login"))
+        if profile_user.academic_year:
+            session["academic_year"] = profile_user.academic_year
+            flash("Your academic year has already been saved.", "error")
+            return redirect(url_for("profile"))
+        profile_user.academic_year = academic_year
         try:
             db.session.commit()
         except Exception:
@@ -2739,8 +2927,21 @@ def profile():
             app.logger.exception("Could not save the user's academic year")
             flash("Could not save your academic year. Please try again.", "error")
             return redirect(url_for("profile"))
+        response = set_auth_session(
+            redirect(url_for("profile")),
+            session.get("user_id"),
+            user.email,
+            user.full_name,
+            session.get("branch"),
+            semester=user.semester,
+            section=session.get("section"),
+            onboarding_complete=bool(session.get("onboarding_complete")),
+            local_user_id=user.id,
+            role=user.role,
+            academic_year=academic_year,
+        )
         flash("Your academic year has been saved.", "success")
-        return redirect(url_for("profile"))
+        return response
 
     my_notes = Note.query.filter_by(user_id=user.id).order_by(Note.created_at.desc()).all()
     return render_template(

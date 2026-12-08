@@ -1,11 +1,11 @@
 {% if is_authenticated %}
     <div class="note-ai-actions" aria-label="AI study tools">
         <button class="note-ai-trigger" type="button" data-ai-action="summary"
-                data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Summarize</button>
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Summarize</button>
         <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
-                data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Flashcards</button>
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Flashcards</button>
         <button class="note-ai-trigger" type="button" data-ai-action="ask"
-                data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Ask AI</button>
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Ask AI</button>
     </div>
 {% else %}
     <a class="note-ai-sign-in" href="{{ url_for('login', next=request.path) }}">

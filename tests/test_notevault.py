@@ -268,6 +268,43 @@ class NoteVaultTestCase(unittest.TestCase):
         self.assertEqual(dashboard_response.status_code, 200)
         self.assertIn(b"Top contributors are temporarily unavailable.", dashboard_response.data)
 
+    def test_dashboard_uses_signed_session_identity_when_user_lookup_fails(self):
+        with self.client.session_transaction() as current_session:
+            current_session["user_id"] = "987654321"
+            current_session["email"] = "returning.student@example.edu"
+            current_session["full_name"] = "Returning Student"
+            current_session["branch"] = "CSE"
+            current_session["semester"] = 2
+            current_session["section"] = "A"
+
+        with patch(
+            "app.get_current_user",
+            side_effect=RuntimeError("Local user database unavailable"),
+        ):
+            response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Hello, Returning Student!", response.data)
+        self.assertIn(b"returning.student@example.edu", response.data)
+        self.assertIn(b"<strong>CSE</strong> \xc2\xb7 Semester 2", response.data)
+
+    def test_dashboard_renders_when_note_and_syllabus_queries_fail(self):
+        self.login_user(self.student_email, "StudentPass123!")
+        note_query = Mock()
+        note_query.filter_by.side_effect = RuntimeError("Notes database unavailable")
+
+        with app.app_context():
+            with patch.object(Note, "query", new=note_query), patch(
+                "app.syllabus_completion_for_user",
+                side_effect=RuntimeError("Syllabus database unavailable"),
+            ):
+                response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Test Student", response.data)
+        self.assertIn(b"0/0 modules", response.data)
+        self.assertIn(b"You have not uploaded any notes yet.", response.data)
+
     def test_requests_form_uses_separate_responsive_rows(self):
         self.login_user(self.student_email, "StudentPass123!")
         response = self.client.get("/requests")

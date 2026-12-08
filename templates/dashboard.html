@@ -4,14 +4,24 @@
 
 {% block content %}
 
+{% set user_role = user.role|default('student', true) %}
+{% set user_name = user.full_name|default('Student', true) %}
+{% set user_email = user.email|default('', true) %}
+{% set user_branch = user.branch_code|default(user.branch|default('', true), true) %}
+{% set user_semester = user.semester|default(0, true) %}
+{% set my_notes = my_notes|default([], true) %}
+{% set recent_notes = recent_notes|default([], true) %}
+{% set top_contributors = top_contributors|default([], true) %}
+{% set syllabus_progress = syllabus_progress|default({}, true) %}
+
 <section class="dashboard">
 
     <div class="dashboard-header">
         <div>
             <span class="dashboard-tag">
-                {% if user.role == 'teacher' %}FACULTY DASHBOARD{% else %}STUDENT DASHBOARD{% endif %}
+                {% if user_role == 'teacher' %}FACULTY DASHBOARD{% else %}STUDENT DASHBOARD{% endif %}
             </span>
-            <h1>Hello, {{ user.full_name }}! 👋</h1>
+            <h1>Hello, {{ user_name }}! 👋</h1>
             <p>Welcome to your personal NoteVault workspace for RRCE 2026–2027.</p>
         </div>
 
@@ -23,18 +33,18 @@
 
     <div class="profile-card">
         <div class="profile-avatar">
-            {% if user.role == 'teacher' %}👨‍🏫{% else %}🎓{% endif %}
+            {% if user_role == 'teacher' %}👨‍🏫{% else %}🎓{% endif %}
         </div>
         <div style="flex-grow: 1;">
-            <h2>{{ user.full_name }}</h2>
-            <p>{{ user.email }}</p>
+            <h2>{{ user_name }}</h2>
+            <p>{{ user_email }}</p>
             <span>
-                <strong>{{ user.branch_code }}</strong> · Semester {{ user.semester }} · 
-                <span style="text-transform: capitalize; color: var(--purple); font-weight: 700;">{{ user.role }}</span>
+                <strong>{{ user_branch }}</strong> · Semester {{ user_semester }} ·
+                <span style="text-transform: capitalize; color: var(--purple); font-weight: 700;">{{ user_role }}</span>
             </span>
         </div>
         <div class="profile-metric">
-            <span class="metric-val">{{ my_uploads_count }}</span>
+            <span class="metric-val">{{ my_uploads_count|default(0, true) }}</span>
             <span class="metric-lbl">My Uploads</span>
         </div>
     </div>
@@ -43,15 +53,15 @@
         <section class="dashboard-panel">
             <div class="dashboard-panel-heading">
                 <h2>Syllabus progress</h2>
-                <span>{{ syllabus_progress.completed }}/{{ syllabus_progress.total }} modules</span>
+                <span>{{ syllabus_progress.completed|default(0, true) }}/{{ syllabus_progress.total|default(0, true) }} modules</span>
             </div>
             <div class="overall-progress-track" role="progressbar"
-                 aria-valuenow="{{ syllabus_progress.percent }}" aria-valuemin="0" aria-valuemax="100">
-                <span style="width: {{ syllabus_progress.percent }}%"></span>
+                 aria-valuenow="{{ syllabus_progress.percent|default(0, true) }}" aria-valuemin="0" aria-valuemax="100">
+                <span style="width: {{ syllabus_progress.percent|default(0, true) }}%"></span>
             </div>
             <p>
-                {% if syllabus_progress.total %}
-                    {{ syllabus_progress.percent }}% of available modules completed.
+                {% if syllabus_progress.total|default(0, true) %}
+                    {{ syllabus_progress.percent|default(0, true) }}% of available modules completed.
                 {% else %}
                     No syllabus modules are available for your branch yet.
                 {% endif %}
@@ -119,16 +129,16 @@
             <div class="notes-feed-grid">
                 {% for note in my_notes %}
                     <div class="note-feed-card">
-                        <div class="note-card-badge {{ note.uploader_role }}">
-                            {{ '⭐ Faculty Note' if note.uploader_role == 'teacher' else '🎓 Student Note' }}
+                        <div class="note-card-badge {{ note.uploader_role|default('student', true) }}">
+                            {{ '⭐ Faculty Note' if note.uploader_role|default('student', true) == 'teacher' else '🎓 Student Note' }}
                         </div>
-                        <h4>{{ note.title }}</h4>
+                        <h4>{{ note.title|default('', true) }}</h4>
                         <p class="note-feed-meta">
-                            {{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}
+                            {{ note.subject_code|default('', true) }} · {{ note.branch|default('', true) }} · {{ note.semester|default('', true) }} · {{ note.module_number|default('', true) }}
                         </p>
                         <div class="dashboard-note-actions">
-                            <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">View Note</a>
-                            <form method="POST" action="{{ url_for('delete_note', note_id=note.id) }}"
+                            <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}" class="note-action-btn">View Note</a>
+                            <form method="POST" action="{{ url_for('delete_note', note_id=note.id|default(0, true)) }}"
                                   style="display:inline;"
                                   onsubmit="return confirm('Delete this note from NoteVault?');">
                                 <button type="submit" class="delete-note-button">Delete</button>
@@ -154,17 +164,17 @@
             <div class="notes-feed-grid">
                 {% for note in recent_notes %}
                     <div class="note-feed-card">
-                        <div class="note-card-badge {{ note.uploader_role }}">
-                            {{ '⭐ Faculty Note' if note.uploader_role == 'teacher' else '🎓 Student Note' }}
+                        <div class="note-card-badge {{ note.uploader_role|default('student', true) }}">
+                            {{ '⭐ Faculty Note' if note.uploader_role|default('student', true) == 'teacher' else '🎓 Student Note' }}
                         </div>
-                        <h4>{{ note.title }}</h4>
+                        <h4>{{ note.title|default('', true) }}</h4>
                         <p class="note-feed-meta">
-                            {{ note.subject_code }} · {{ note.module_number }}
+                            {{ note.subject_code|default('', true) }} · {{ note.module_number|default('', true) }}
                         </p>
                         <div class="note-feed-footer">
-                            <span class="note-rating">⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
-                            {% if note.page_count %}<span class="note-pages">{{ note.page_count }} pages</span>{% endif %}
-                            <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">View Note</a>
+                            <span class="note-rating">⭐ {{ note.average_rating|default(0, true) }} ({{ note.rating_count|default(0, true) }})</span>
+                            {% if note.page_count|default(0, true) %}<span class="note-pages">{{ note.page_count }} pages</span>{% endif %}
+                            <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}" class="note-action-btn">View Note</a>
                         </div>
                         {% include "_note_ai_actions.html" %}
                     </div>
