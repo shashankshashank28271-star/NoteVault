@@ -402,6 +402,24 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/onboarding")
 
+    def test_onboarding_rejects_unverified_form_identity(self):
+        with patch("app.save_user_profile") as save_profile:
+            response = self.client.post(
+                "/onboarding",
+                data={
+                    "user_id": self.supabase_user_id,
+                    "email": self.email,
+                    "full_name": "New Student",
+                    "branch": "CSE",
+                    "semester": "2",
+                    "section": "Section B",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/login")
+        save_profile.assert_not_called()
+
     def test_academic_year_is_derived_from_semester(self):
         from services.auth_service import academic_year_for_semester
 
@@ -471,11 +489,27 @@ class SupabaseAuthTestCase(unittest.TestCase):
             "onboarding_completed": True,
         }
 
-        with patch("services.auth_service._profile_admin_client", return_value=client):
+        with patch("services.auth_service._profile_write_client", return_value=client):
             save_user_profile(profile, None)
 
         self.assertEqual(upsert.call_args.args[0]["user_id"], self.supabase_user_id)
         self.assertEqual(upsert.call_args.kwargs["on_conflict"], "user_id")
+
+    def test_auth_service_profile_writer_falls_back_to_supabase_key(self):
+        from services.auth_service import _profile_write_client
+
+        with patch.dict(os.environ, {
+            "SUPABASE_URL": "https://supabase.test",
+            "SUPABASE_SERVICE_ROLE_KEY": "",
+            "SUPABASE_KEY": "fallback-key",
+            "SUPABASE_ANON_KEY": "",
+        }), patch("supabase.create_client", return_value=Mock()) as create_client:
+            _profile_write_client()
+
+        self.assertEqual(
+            create_client.call_args.args[:2],
+            ("https://supabase.test", "fallback-key"),
+        )
 
     def test_profile_lookup_failure_falls_back_to_onboarding(self):
         auth_response = self.make_auth_response()
@@ -704,6 +738,14 @@ class SupabaseAuthTestCase(unittest.TestCase):
                 patch("app.pending_auth_session_id", return_value="test-session"):
             page = self.client.get("/onboarding")
 
+        self.assertIn(
+            f'name="user_id" value="{self.supabase_user_id}"'.encode(),
+            page.data,
+        )
+        self.assertIn(
+            f'name="email" value="{self.email}"'.encode(),
+            page.data,
+        )
         match = re.search(
             rb'name="onboarding_session_token"\s+value="([^"]+)"',
             page.data,

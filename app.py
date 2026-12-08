@@ -1420,7 +1420,10 @@ def onboarding():
     if not has_pending_onboarding_session():
         if has_authenticated_session():
             return redirect(url_for("dashboard"))
-        fallback_identity = signed_identity_from_cookies()
+        fallback_identity = (
+            auth_identity_from_cookie()
+            or signed_identity_from_cookies()
+        )
         if fallback_identity:
             restore_pending_identity(
                 fallback_identity["user_id"],
@@ -1472,7 +1475,14 @@ def onboarding():
         try:
             access_token = get_auth_access_token(auth_session_id)
         except Exception as error:
-            if not os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
+            if not any(
+                os.environ.get(key)
+                for key in (
+                    "SUPABASE_SERVICE_ROLE_KEY",
+                    "SUPABASE_KEY",
+                    "SUPABASE_ANON_KEY",
+                )
+            ):
                 raise
             access_token = None
             app.logger.warning(
@@ -1483,7 +1493,11 @@ def onboarding():
     except Exception as error:
         db.session.rollback()
         app.logger.exception("Could not restore the pending Supabase auth session")
-        flash(auth_error_message(error), "error")
+        flash(
+            "Supabase could not restore permission to save your profile. "
+            "Please try again.",
+            "error",
+        )
         return render_template(
             "onboarding.html",
             branches=BRANCHES_DATA,

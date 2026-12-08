@@ -270,6 +270,27 @@ def get_user_from_access_token(access_token):
     return _auth_client().auth.get_user(access_token)
 
 
+def _profile_write_client():
+    supabase_url = os.getenv("SUPABASE_URL")
+    supabase_key = (
+        os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_KEY")
+        or os.getenv("SUPABASE_ANON_KEY")
+    )
+    if not supabase_url or not supabase_key:
+        raise RuntimeError(
+            "Supabase profile writing requires SUPABASE_URL and a Supabase key."
+        )
+    from supabase import create_client
+    from supabase.lib.client_options import SyncClientOptions
+
+    return create_client(
+        supabase_url,
+        supabase_key,
+        options=SyncClientOptions(persist_session=False),
+    )
+
+
 def save_user_profile(profile, access_token):
     profile_payload = dict(profile)
     profile_payload["academic_year"] = academic_year_for_semester(
@@ -280,12 +301,7 @@ def save_user_profile(profile, access_token):
     if access_token:
         client = _authenticated_profile_client(access_token)
     else:
-        client = _profile_admin_client()
-        if not client:
-            raise RuntimeError(
-                "The Supabase session is unavailable and admin profile access "
-                "is not configured."
-            )
+        client = _profile_write_client()
     return (
         client.table(USER_PROFILES_TABLE)
         .upsert(profile_payload, on_conflict="user_id")

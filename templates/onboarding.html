@@ -14,8 +14,8 @@
         <p>Tell us a little about your studies. You’ll only need to do this once.</p>
 
         <form method="post" action="{{ url_for('onboarding') }}">
-            <input type="hidden" name="user_id" value="{{ user_id }}">
-            <input type="hidden" name="email" value="{{ email }}">
+            <input type="hidden" name="user_id" value="{{ user_id or '' }}">
+            <input type="hidden" name="email" value="{{ email or '' }}">
             <input type="hidden" name="onboarding_session_token"
                    value="{{ onboarding_session_token }}">
             <div class="form-group">
