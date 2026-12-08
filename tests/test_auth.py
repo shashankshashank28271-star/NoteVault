@@ -201,6 +201,35 @@ class SupabaseAuthTestCase(unittest.TestCase):
         query.eq.assert_called_once_with("user_id", self.supabase_user_id)
         query.execute.assert_called_once_with()
 
+    def test_auth_service_profile_lookup_falls_back_to_email(self):
+        from services.auth_service import get_user_profile
+
+        profile = {"email": self.email, "branch": "CSE", "semester": 3}
+        filters = {}
+        query = Mock()
+        query.select.return_value = query
+        query.eq.side_effect = lambda field, value: (
+            filters.update({field: value}) or query
+        )
+        query.limit.return_value = query
+        query.execute.side_effect = lambda: SimpleNamespace(
+            data=[profile] if filters.get("email") == self.email else []
+        )
+        client = Mock()
+        client.table.return_value = query
+
+        with patch("services.auth_service._profile_admin_client", return_value=client):
+            result = get_user_profile(self.supabase_user_id, None, self.email)
+
+        self.assertIs(result, profile)
+        self.assertEqual(
+            [call.args for call in query.eq.call_args_list],
+            [
+                ("user_id", self.supabase_user_id),
+                ("email", self.email),
+            ],
+        )
+
     def test_auth_service_forces_google_account_chooser(self):
         oauth_method = Mock(
             return_value=SimpleNamespace(url="https://accounts.google.test")
@@ -267,12 +296,17 @@ class SupabaseAuthTestCase(unittest.TestCase):
             "onboarding_completed": True,
         }
         with patch("app.sign_in_with_password", return_value=auth_response), \
-                patch("app.get_user_profile", return_value=profile):
+                patch("app.get_user_profile", return_value=profile) as profile_lookup:
             response = self.client.post(
                 "/login",
                 data={"email": self.email, "password": "ValidPass1!"},
             )
 
+        profile_lookup.assert_called_once_with(
+            self.supabase_user_id,
+            "test-token",
+            self.email,
+        )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/dashboard")
         with self.client.session_transaction() as browser_session:
@@ -282,7 +316,15 @@ class SupabaseAuthTestCase(unittest.TestCase):
             self.assertEqual(browser_session["branch"], "CSE")
             self.assertEqual(
                 set(browser_session) - {"_permanent"},
-                {"user_id", "email", "full_name", "branch"},
+                {
+                    "user_id",
+                    "email",
+                    "full_name",
+                    "branch",
+                    "semester",
+                    "section",
+                    "onboarding_complete",
+                },
             )
         auth_cookie = next(
             value
@@ -303,6 +345,9 @@ class SupabaseAuthTestCase(unittest.TestCase):
                 "email": self.email,
                 "name": "Returning Student",
                 "branch": "CSE",
+                "semester": 3,
+                "section": "Section C",
+                "onboarding_complete": True,
             },
         )
         flask_cookie = next(
@@ -321,6 +366,9 @@ class SupabaseAuthTestCase(unittest.TestCase):
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["user_id"], self.supabase_user_id)
             self.assertEqual(browser_session["branch"], "CSE")
+            self.assertEqual(browser_session["semester"], 3)
+            self.assertEqual(browser_session["section"], "Section C")
+            self.assertTrue(browser_session["onboarding_complete"])
 
     def create_local_user(self):
         with app.app_context():
@@ -511,7 +559,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
             ("https://supabase.test", "fallback-key"),
         )
 
-    def test_profile_lookup_failure_falls_back_to_onboarding(self):
+    def test_profile_lookup_failure_does_not_send_returning_user_to_onboarding(self):
         auth_response = self.make_auth_response()
         with patch("app.sign_in_with_password", return_value=auth_response), \
                 patch("app.get_user_profile", side_effect=RuntimeError("profile lookup failed")):
@@ -521,10 +569,10 @@ class SupabaseAuthTestCase(unittest.TestCase):
                     data={"email": self.email, "password": "ValidPass1!"},
                 )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.headers["Location"], "/onboarding")
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("/onboarding", response.headers.get("Location", ""))
 
-    def test_completed_legacy_profile_without_section_requires_onboarding(self):
+    def test_completed_legacy_profile_without_section_skips_onboarding(self):
         auth_response = self.make_auth_response()
         profile = {
             "full_name": "Returning Student",
@@ -542,7 +590,39 @@ class SupabaseAuthTestCase(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.headers["Location"], "/onboarding")
+        self.assertEqual(response.headers["Location"], "/dashboard")
+
+    def test_onboarding_get_redirects_when_profile_branch_and_semester_exist(self):
+        profile = {
+            "email": self.email,
+            "full_name": "Returning Student",
+            "branch": "CSE",
+            "semester": 3,
+            "section": "Section B",
+        }
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = self.supabase_user_id
+            browser_session["email"] = self.email
+            browser_session["full_name"] = "Returning Student"
+
+        with patch("app.pending_auth_session_id", return_value=None), \
+                patch("app.get_user_profile", return_value=profile) as profile_lookup:
+            response = self.client.get("/onboarding")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+        profile_lookup.assert_called_once_with(
+            self.supabase_user_id,
+            None,
+            self.email,
+        )
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+            self.assertEqual(browser_session["full_name"], "Returning Student")
+            self.assertEqual(browser_session["branch"], "CSE")
+            self.assertEqual(browser_session["semester"], 3)
+            self.assertEqual(browser_session["section"], "Section B")
+            self.assertTrue(browser_session["onboarding_complete"])
 
     def test_unconfirmed_email_is_rejected_with_verification_message(self):
         with patch(
@@ -598,6 +678,29 @@ class SupabaseAuthTestCase(unittest.TestCase):
         self.assertNotIn(b'name="academic_year"', page.data)
         self.assertIn(b'name="section"', page.data)
         self.assertIn(b"Section D", page.data)
+
+    def test_google_callback_sends_existing_email_profile_to_dashboard(self):
+        auth_response = self.make_auth_response(confirmed=False)
+        profile = {
+            "email": self.email,
+            "full_name": "Returning Student",
+            "branch": "CSE",
+            "semester": 3,
+            "section": "Section C",
+        }
+        with patch(
+            "app.exchange_oauth_code",
+            return_value=auth_response,
+        ), patch("app.get_user_profile", return_value=profile):
+            response = self.client.get("/auth/callback?code=oauth-code")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+            self.assertEqual(browser_session["semester"], 3)
+            self.assertEqual(browser_session["section"], "Section C")
+            self.assertTrue(browser_session["onboarding_complete"])
 
     def test_fragment_token_callback_fallback_completes_login(self):
         auth_response = self.make_auth_response(confirmed=False)
@@ -792,10 +895,14 @@ class SupabaseAuthTestCase(unittest.TestCase):
             side_effect=ValueError("The stored Supabase auth record was not found."),
         ) as get_access_token, patch(
             "app.pending_auth_session_id", return_value=None
-        ), patch("app.get_user_profile") as profile_lookup:
+        ), patch("app.get_user_profile", return_value=None) as profile_lookup:
             page = self.client.get("/onboarding")
             get_access_token.assert_not_called()
-            profile_lookup.assert_not_called()
+            profile_lookup.assert_called_once_with(
+                self.supabase_user_id,
+                None,
+                self.email,
+            )
 
         self.assertEqual(page.status_code, 200)
         self.assertIn(

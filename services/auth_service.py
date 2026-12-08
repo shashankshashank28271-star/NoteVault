@@ -215,7 +215,17 @@ def _authenticated_profile_client(access_token):
     from supabase import create_client
     from supabase.lib.client_options import SyncClientOptions
 
-    supabase_url, supabase_key = _supabase_credentials()
+    supabase_url = os.getenv("SUPABASE_URL")
+    supabase_key = (
+        os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_KEY")
+        or os.getenv("SUPABASE_ANON_KEY")
+    )
+    if not supabase_url or not supabase_key:
+        raise RuntimeError(
+            "Supabase profile access is not configured. Set SUPABASE_URL and "
+            "SUPABASE_KEY."
+        )
     client = create_client(
         supabase_url,
         supabase_key,
@@ -253,17 +263,34 @@ def _find_profile(client, user_id):
     return rows[0] if rows else None
 
 
-def get_user_profile(user_id, access_token):
+def _find_profile_by_email(client, email):
+    response = (
+        client.table(USER_PROFILES_TABLE)
+        .select("*")
+        .eq("email", str(email).strip().lower())
+        .limit(1)
+        .execute()
+    )
+    rows = getattr(response, "data", None) or []
+    return rows[0] if rows else None
+
+
+def get_user_profile(user_id, access_token, email=None):
     admin_client = _profile_admin_client()
     if admin_client:
-        try:
-            return _find_profile(admin_client, user_id)
-        except Exception:
-            admin_client = None
-    return _find_profile(
-        _authenticated_profile_client(access_token),
-        user_id,
+        profile = _find_profile(admin_client, user_id)
+        if profile or not email:
+            return profile
+        return _find_profile_by_email(admin_client, email)
+    client = (
+        _authenticated_profile_client(access_token)
+        if access_token
+        else _profile_write_client()
     )
+    profile = _find_profile(client, user_id)
+    if profile or not email:
+        return profile
+    return _find_profile_by_email(client, email)
 
 
 def get_user_from_access_token(access_token):

@@ -812,19 +812,40 @@ def set_authenticated_session(
     session.permanent = True
 
 
-def set_auth_session(response, user_id, email, full_name, branch=None):
+def set_auth_session(
+    response,
+    user_id,
+    email,
+    full_name,
+    branch=None,
+    semester=None,
+    section=None,
+    onboarding_complete=False,
+):
     session.clear()
     session.permanent = True
     session["user_id"] = str(user_id)
     session["email"] = str(email or "").strip().lower()[:120]
     session["full_name"] = str(full_name or "").strip()[:100]
     session["branch"] = branch
+    if semester is not None:
+        session["semester"] = semester
+    if section is not None:
+        session["section"] = section
+    if onboarding_complete:
+        session["onboarding_complete"] = True
     payload = {
         "uid": str(user_id),
         "email": session["email"],
         "name": session["full_name"],
         "branch": branch,
     }
+    if semester is not None:
+        payload["semester"] = semester
+    if section is not None:
+        payload["section"] = section
+    if onboarding_complete:
+        payload["onboarding_complete"] = True
     response.set_cookie(
         "nv_auth",
         URLSafeTimedSerializer(SECRET_KEY).dumps(payload),
@@ -835,6 +856,36 @@ def set_auth_session(response, user_id, email, full_name, branch=None):
         path="/",
     )
     return response
+
+
+def profile_has_completed_onboarding(profile):
+    return bool(
+        profile
+        and str(profile.get("branch") or "").strip()
+        and parse_semester_number(profile.get("semester"))
+    )
+
+
+def completed_profile_redirect(user_id, email, profile, fallback_full_name=""):
+    profile = dict(profile)
+    profile["full_name"] = (
+        str(profile.get("full_name") or "").strip()
+        or str(fallback_full_name or "").strip()
+        or str(email).split("@", 1)[0]
+    )
+    user = _local_user_from_profile(profile, str(user_id), email)
+    semester = parse_semester_number(profile.get("semester"))
+    section = str(profile.get("section") or "").strip()
+    return set_auth_session(
+        redirect(url_for("dashboard")),
+        user_id,
+        email,
+        user.full_name,
+        normalize_community_branch(user.branch_code),
+        semester=semester,
+        section=section,
+        onboarding_complete=True,
+    )
 
 
 def auth_identity_from_cookie():
@@ -854,6 +905,9 @@ def auth_identity_from_cookie():
     email = payload.get("email")
     full_name = payload.get("name")
     branch = payload.get("branch")
+    semester = payload.get("semester")
+    section = payload.get("section")
+    onboarding_complete = payload.get("onboarding_complete")
     if (
         not isinstance(user_id, str)
         or not user_id
@@ -864,14 +918,36 @@ def auth_identity_from_cookie():
         or not isinstance(full_name, str)
         or len(full_name) > 100
         or (branch is not None and (not isinstance(branch, str) or len(branch) > 10))
+        or (
+            semester is not None
+            and not (
+                not isinstance(semester, bool)
+                and (
+                    isinstance(semester, int)
+                    or isinstance(semester, str) and len(semester) <= 16
+                )
+            )
+        )
+        or (section is not None and (not isinstance(section, str) or len(section) > 40))
+        or (
+            onboarding_complete is not None
+            and not isinstance(onboarding_complete, bool)
+        )
     ):
         return None
-    return {
+    identity = {
         "user_id": user_id,
         "email": email,
         "full_name": full_name,
         "branch": branch,
     }
+    if semester is not None:
+        identity["semester"] = semester
+    if section is not None:
+        identity["section"] = section
+    if onboarding_complete is not None:
+        identity["onboarding_complete"] = onboarding_complete
+    return identity
 
 
 def restore_auth_session_from_cookie():
@@ -886,6 +962,9 @@ def restore_auth_session_from_cookie():
     session["email"] = identity["email"]
     session["full_name"] = identity["full_name"]
     session["branch"] = identity["branch"]
+    for key in ("semester", "section", "onboarding_complete"):
+        if key in identity:
+            session[key] = identity[key]
     return True
 
 
@@ -1085,29 +1164,25 @@ def complete_supabase_auth(auth_user, auth_session):
 
     user_metadata = auth_response_value(auth_user, "user_metadata") or {}
     access_token = auth_response_value(auth_session, "access_token")
-    try:
-        profile = get_user_profile(user_id, access_token)
-    except Exception:
-        app.logger.exception("Supabase user_profiles lookup failed after authentication")
-        profile = None
-    if (
-        profile
-        and profile.get("onboarding_completed")
-        and profile.get("section") in SECTION_OPTIONS
-    ):
-        user = _local_user_from_profile(profile, str(user_id), email)
-        response = set_auth_session(
-            redirect(url_for("dashboard")),
+    profile = get_user_profile(user_id, access_token, email)
+    if profile_has_completed_onboarding(profile):
+        full_name = (
+            profile.get("full_name")
+            or user_metadata.get("full_name")
+            or user_metadata.get("name")
+            or str(email).split("@", 1)[0]
+        )
+        response = completed_profile_redirect(
             user_id,
             email,
-            user.full_name,
-            user.branch_code,
+            profile,
+            full_name,
         )
         return set_signed_identity_cookies(
             response,
             user_id,
             email,
-            user.full_name,
+            full_name,
         )
 
     full_name = (
@@ -1410,6 +1485,50 @@ def onboarding():
     form_email = request.form.get("email", "").strip().lower() if request.method == "POST" else ""
     continuation = None
 
+    if request.method == "GET":
+        if not session.get("user_id"):
+            restore_auth_session_from_cookie()
+        if not session.get("user_id"):
+            identity = signed_identity_from_cookies()
+            if identity:
+                restore_pending_identity(
+                    identity["user_id"],
+                    identity["email"],
+                    identity["full_name"],
+                )
+
+        profile_user_id = session.get("user_id")
+        profile_email = str(session.get("email") or "").strip().lower()
+        if profile_user_id and profile_email:
+            access_token = None
+            auth_session_id = pending_auth_session_id(profile_user_id)
+            if auth_session_id:
+                try:
+                    access_token = get_auth_access_token(auth_session_id)
+                except Exception as error:
+                    app.logger.warning(
+                        "Could not restore a Supabase token for onboarding lookup (%s).",
+                        type(error).__name__,
+                    )
+            try:
+                existing_profile = get_user_profile(
+                    profile_user_id,
+                    access_token,
+                    profile_email,
+                )
+            except Exception:
+                app.logger.exception(
+                    "Could not look up the saved profile before onboarding"
+                )
+                return "Could not verify your saved profile with Supabase.", 503
+            if profile_has_completed_onboarding(existing_profile):
+                return completed_profile_redirect(
+                    profile_user_id,
+                    profile_email,
+                    existing_profile,
+                    session.get("full_name", ""),
+                )
+
     if request.method == "POST":
         continuation = restore_onboarding_session(
             request.form.get("onboarding_session_token"),
@@ -1514,20 +1633,18 @@ def onboarding():
         ), 503
 
     try:
-        existing_profile = get_user_profile(supabase_user_id, access_token)
-        if (
-            existing_profile
-            and existing_profile.get("onboarding_completed")
-            and existing_profile.get("section") in SECTION_OPTIONS
-        ):
-            user = _local_user_from_profile(existing_profile, supabase_user_id, email)
+        existing_profile = get_user_profile(
+            supabase_user_id,
+            access_token,
+            email,
+        )
+        if profile_has_completed_onboarding(existing_profile):
             delete_auth_session(auth_session_id)
-            return set_auth_session(
-                redirect(url_for("dashboard")),
+            return completed_profile_redirect(
                 supabase_user_id,
                 email,
-                user.full_name,
-                user.branch_code,
+                existing_profile,
+                session.get("full_name", ""),
             )
     except Exception:
         db.session.rollback()
@@ -1602,7 +1719,10 @@ def onboarding():
             supabase_user_id,
             email,
             user.full_name,
-            user.branch_code,
+            normalize_community_branch(user.branch_code),
+            semester=semester,
+            section=section,
+            onboarding_complete=True,
         )
         flash(f"Welcome to NoteVault, {user.full_name}!", "success")
         return response
