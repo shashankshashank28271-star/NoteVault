@@ -6,15 +6,16 @@ load_dotenv()
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 IS_VERCEL = bool(os.environ.get("VERCEL"))
+SECRET_KEY = (
+    os.environ.get("NOTEVAULT_SECRET_KEY")
+    or os.environ.get("SECRET_KEY")
+    or "notevault-prod-static-key-2026"
+)
 
 
 class Config:
     IS_VERCEL = IS_VERCEL
-    SECRET_KEY = (
-        os.environ.get("NOTEVAULT_SECRET_KEY")
-        or os.environ.get("SECRET_KEY")
-        or "notevault-static-secret"
-    )
+    SECRET_KEY = SECRET_KEY
     INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
     UPLOAD_FOLDER = "/tmp/uploads" if IS_VERCEL else os.path.join(BASE_DIR, "uploads", "notes")
 

@@ -114,7 +114,7 @@ IS_VERCEL = bool(os.environ.get("VERCEL"))
 SECRET_KEY = (
     os.environ.get("NOTEVAULT_SECRET_KEY")
     or os.environ.get("SECRET_KEY")
-    or "notevault-static-secret"
+    or "notevault-prod-static-key-2026"
 )
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
@@ -511,6 +511,8 @@ def get_current_user():
     if getattr(g, "_current_user_loaded", False):
         return g._current_user
 
+    if not session.get("user_id"):
+        restore_auth_session_from_cookie()
     user_id = session.get("user_id")
     email = str(session.get("email") or "").strip().lower()
     if user_id and email:
@@ -532,6 +534,8 @@ def get_current_user():
 
 def has_authenticated_session():
     """Check the signed Flask session without resolving the local user record."""
+    if not session.get("user_id"):
+        restore_auth_session_from_cookie()
     return bool(
         session.get("user_id")
         and session.get("email")
@@ -569,6 +573,8 @@ def has_pending_onboarding_session():
         and not user_id.isdecimal()
         and session.get("email")
         and not session.get("logged_in")
+        and not session.get("branch")
+        and not auth_identity_from_cookie()
     )
 
 
@@ -665,12 +671,14 @@ def login_required(f):
     """Enforce authentication on protected routes."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
+        if not session.get("user_id"):
+            restore_auth_session_from_cookie()
         if not has_authenticated_session():
             if signed_identity_from_cookies() and get_current_user():
                 return f(*args, **kwargs)
             if has_pending_onboarding_session() or signed_identity_from_cookies():
                 return redirect(url_for("onboarding"))
-            flash("Please login to continue.", "error")
+            flash("Please sign in to continue.", "error")
             return redirect(url_for("login", next=request.path))
         return f(*args, **kwargs)
     return decorated_function
@@ -800,10 +808,85 @@ def set_authenticated_session(
     session["email"] = str(email).strip().lower()[:120]
     session["full_name"] = str(user.full_name or "").strip()[:100]
     branch_code = normalize_community_branch(user.branch_code)
-    if branch_code:
-        session["branch"] = branch_code
-    session["logged_in"] = True
+    session["branch"] = branch_code
     session.permanent = True
+
+
+def set_auth_session(response, user_id, email, full_name, branch=None):
+    session.clear()
+    session.permanent = True
+    session["user_id"] = str(user_id)
+    session["email"] = str(email or "").strip().lower()[:120]
+    session["full_name"] = str(full_name or "").strip()[:100]
+    session["branch"] = branch
+    payload = {
+        "uid": str(user_id),
+        "email": session["email"],
+        "name": session["full_name"],
+        "branch": branch,
+    }
+    response.set_cookie(
+        "nv_auth",
+        URLSafeTimedSerializer(SECRET_KEY).dumps(payload),
+        max_age=604800,
+        httponly=True,
+        secure=bool(os.environ.get("VERCEL")),
+        samesite="Lax",
+        path="/",
+    )
+    return response
+
+
+def auth_identity_from_cookie():
+    cookie_value = request.cookies.get("nv_auth")
+    if not cookie_value:
+        return None
+    try:
+        payload = URLSafeTimedSerializer(SECRET_KEY).loads(
+            cookie_value,
+            max_age=604800,
+        )
+    except BadSignature:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("uid")
+    email = payload.get("email")
+    full_name = payload.get("name")
+    branch = payload.get("branch")
+    if (
+        not isinstance(user_id, str)
+        or not user_id
+        or len(user_id) > 128
+        or not isinstance(email, str)
+        or not email
+        or len(email) > 120
+        or not isinstance(full_name, str)
+        or len(full_name) > 100
+        or (branch is not None and (not isinstance(branch, str) or len(branch) > 10))
+    ):
+        return None
+    return {
+        "user_id": user_id,
+        "email": email,
+        "full_name": full_name,
+        "branch": branch,
+    }
+
+
+def restore_auth_session_from_cookie():
+    if session.get("user_id"):
+        return False
+    identity = auth_identity_from_cookie()
+    if not identity:
+        return False
+    session.clear()
+    session.permanent = True
+    session["user_id"] = identity["user_id"]
+    session["email"] = identity["email"]
+    session["full_name"] = identity["full_name"]
+    session["branch"] = identity["branch"]
+    return True
 
 
 def set_pending_onboarding_session(
@@ -902,11 +985,11 @@ def set_signed_identity_cookies(response, user_id, email, full_name):
 
 def set_pkce_verifier_cookie(response, code_verifier):
     response.set_cookie(
-        "nv_pkce_verifier",
+        "nv_pkce",
         code_verifier,
         max_age=600,
         httponly=True,
-        secure=app.config["SESSION_COOKIE_SECURE"],
+        secure=bool(os.environ.get("VERCEL")),
         samesite="Lax",
         path="/",
     )
@@ -915,9 +998,9 @@ def set_pkce_verifier_cookie(response, code_verifier):
 
 def clear_pkce_verifier_cookie(response):
     response.delete_cookie(
-        "nv_pkce_verifier",
+        "nv_pkce",
         path="/",
-        secure=app.config["SESSION_COOKIE_SECURE"],
+        secure=bool(os.environ.get("VERCEL")),
         httponly=True,
         samesite="Lax",
     )
@@ -983,6 +1066,17 @@ def clear_signed_identity_cookies(response):
     return response
 
 
+def clear_auth_cookie(response):
+    response.delete_cookie(
+        "nv_auth",
+        path="/",
+        secure=bool(os.environ.get("VERCEL")),
+        httponly=True,
+        samesite="Lax",
+    )
+    return response
+
+
 def complete_supabase_auth(auth_user, auth_session):
     user_id = auth_response_value(auth_user, "id")
     email = str(auth_response_value(auth_user, "email") or "").strip().lower()
@@ -1002,13 +1096,15 @@ def complete_supabase_auth(auth_user, auth_session):
         and profile.get("section") in SECTION_OPTIONS
     ):
         user = _local_user_from_profile(profile, str(user_id), email)
-        set_authenticated_session(
-            user,
+        response = set_auth_session(
+            redirect(url_for("dashboard")),
+            user_id,
             email,
-            supabase_user_id=str(user_id),
+            user.full_name,
+            user.branch_code,
         )
         return set_signed_identity_cookies(
-            redirect(url_for("dashboard")),
+            response,
             user_id,
             email,
             user.full_name,
@@ -1084,15 +1180,14 @@ def login():
             local_user = User.query.filter_by(email=email).first()
             if local_user:
                 if check_password_hash(local_user.password_hash, password):
-                    session.clear()
-                    session["user_id"] = local_user.id
-                    session["email"] = local_user.email
-                    session["full_name"] = local_user.full_name
-                    session["logged_in"] = True
-                    session.permanent = True
-                    return clear_signed_identity_cookies(
-                        redirect(url_for("dashboard"))
+                    response = set_auth_session(
+                        redirect(url_for("dashboard")),
+                        local_user.id,
+                        local_user.email,
+                        local_user.full_name,
+                        local_user.branch_code,
                     )
+                    return response
                 flash("Invalid email or password. Please try again.", "error")
                 return render_template("login.html", auth_view="signin")
 
@@ -1280,7 +1375,7 @@ def auth_callback():
             auth_response = exchange_oauth_code(
                 code,
                 code_verifier=(
-                    request.cookies.get("nv_pkce_verifier")
+                    request.cookies.get("nv_pkce")
                     or session.get("pkce_code_verifier")
                 ),
             )
@@ -1348,7 +1443,7 @@ def onboarding():
         (form_user_id and form_user_id != str(supabase_user_id))
         or (form_email and form_email != email)
     ):
-        flash("Your sign-in session could not be verified. Please sign in again.", "error")
+        flash("The submitted profile details do not match this sign-in.", "error")
         return redirect(url_for("login"))
 
     session.permanent = True
@@ -1413,12 +1508,13 @@ def onboarding():
         ):
             user = _local_user_from_profile(existing_profile, supabase_user_id, email)
             delete_auth_session(auth_session_id)
-            set_authenticated_session(
-                user,
+            return set_auth_session(
+                redirect(url_for("dashboard")),
+                supabase_user_id,
                 email,
-                supabase_user_id=supabase_user_id,
+                user.full_name,
+                user.branch_code,
             )
-            return redirect(url_for("dashboard"))
     except Exception:
         db.session.rollback()
         app.logger.exception("Supabase user_profiles lookup failed during onboarding")
@@ -1487,13 +1583,15 @@ def onboarding():
                 ),
             ), 503
 
-        set_authenticated_session(
-            user,
+        response = set_auth_session(
+            redirect(url_for("dashboard")),
+            supabase_user_id,
             email,
-            supabase_user_id=supabase_user_id,
+            user.full_name,
+            user.branch_code,
         )
         flash(f"Welcome to NoteVault, {user.full_name}!", "success")
-        return redirect(url_for("dashboard"))
+        return response
 
     return redirect(url_for("dashboard"))
 
@@ -1514,7 +1612,9 @@ def logout():
             app.logger.exception("Could not remove the pending Supabase auth session")
     session.clear()
     flash("You have logged out successfully.", "success")
-    return clear_signed_identity_cookies(redirect(url_for("home")))
+    return clear_auth_cookie(
+        clear_signed_identity_cookies(redirect(url_for("home")))
+    )
 
 
 # ==================================================

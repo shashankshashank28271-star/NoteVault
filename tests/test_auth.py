@@ -173,7 +173,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
         pkce_cookie = next(
             value
             for value in response.headers.getlist("Set-Cookie")
-            if value.startswith("nv_pkce_verifier=")
+            if value.startswith("nv_pkce=")
         )
         self.assertIn("HttpOnly", pkce_cookie)
         self.assertIn("SameSite=Lax", pkce_cookie)
@@ -278,12 +278,49 @@ class SupabaseAuthTestCase(unittest.TestCase):
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["email"], self.email)
             self.assertEqual(browser_session["full_name"], "Returning Student")
-            self.assertTrue(browser_session["logged_in"])
             self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+            self.assertEqual(browser_session["branch"], "CSE")
             self.assertEqual(
                 set(browser_session) - {"_permanent"},
-                {"user_id", "email", "full_name", "branch", "logged_in"},
+                {"user_id", "email", "full_name", "branch"},
             )
+        auth_cookie = next(
+            value
+            for value in response.headers.getlist("Set-Cookie")
+            if value.startswith("nv_auth=")
+        )
+        self.assertIn("HttpOnly", auth_cookie)
+        self.assertIn("SameSite=Lax", auth_cookie)
+        self.assertIn("Path=/", auth_cookie)
+        self.assertIn("Max-Age=604800", auth_cookie)
+        auth_payload = URLSafeTimedSerializer(app.config["SECRET_KEY"]).loads(
+            auth_cookie.split(";", 1)[0].split("=", 1)[1]
+        )
+        self.assertEqual(
+            auth_payload,
+            {
+                "uid": self.supabase_user_id,
+                "email": self.email,
+                "name": "Returning Student",
+                "branch": "CSE",
+            },
+        )
+        flask_cookie = next(
+            value
+            for value in response.headers.getlist("Set-Cookie")
+            if value.startswith(f'{app.config["SESSION_COOKIE_NAME"]}=')
+        )
+        self.assertLess(
+            len(flask_cookie.split(";", 1)[0].split("=", 1)[1]),
+            400,
+        )
+        self.client.delete_cookie(app.config["SESSION_COOKIE_NAME"])
+        with patch("app.get_top_contributors", return_value=[]):
+            recovered = self.client.get("/dashboard")
+        self.assertEqual(recovered.status_code, 200)
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+            self.assertEqual(browser_session["branch"], "CSE")
 
     def create_local_user(self):
         with app.app_context():
@@ -302,6 +339,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
             browser_session["user_id"] = self.supabase_user_id
             browser_session["email"] = self.email
             browser_session["full_name"] = "Returning Student"
+            browser_session["branch"] = "CSE"
             browser_session["logged_in"] = True
             browser_session.permanent = True
 
@@ -316,7 +354,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
         get_profile.assert_not_called()
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["user_id"], self.supabase_user_id)
-            self.assertTrue(browser_session["logged_in"])
+            self.assertEqual(browser_session["branch"], "CSE")
 
     def test_protected_dashboard_recovers_from_signed_identity_cookies(self):
         self.create_local_user()
@@ -343,7 +381,15 @@ class SupabaseAuthTestCase(unittest.TestCase):
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["user_id"], self.supabase_user_id)
             self.assertEqual(browser_session["email"], self.email)
-            self.assertTrue(browser_session["logged_in"])
+            self.assertIsNone(browser_session.get("logged_in"))
+
+    def test_protected_dashboard_rejects_an_invalid_nv_auth_cookie(self):
+        self.client.set_cookie("nv_auth", "tampered-cookie")
+
+        response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/login?next=/dashboard")
 
     def test_protected_route_sends_pending_session_to_onboarding(self):
         with self.client.session_transaction() as browser_session:
@@ -479,7 +525,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
     def test_google_callback_accepts_google_identity_and_requires_onboarding(self):
         auth_response = self.make_auth_response(confirmed=False)
-        self.client.set_cookie("nv_pkce_verifier", "the-generated-verifier")
+        self.client.set_cookie("nv_pkce", "the-generated-verifier")
         with patch("app.exchange_oauth_code", return_value=auth_response) as exchange_oauth, \
                 patch("app.get_user_profile", return_value=None), \
                 patch("app.get_auth_access_token", return_value="test-token"), \
@@ -509,7 +555,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
         )
         self.assertTrue(
             any(
-                value.startswith("nv_pkce_verifier=;")
+                value.startswith("nv_pkce=;")
                 for value in response.headers.getlist("Set-Cookie")
             )
         )
@@ -638,8 +684,8 @@ class SupabaseAuthTestCase(unittest.TestCase):
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["email"], self.email)
             self.assertEqual(browser_session["full_name"], "New Student")
-            self.assertTrue(browser_session["logged_in"])
             self.assertEqual(browser_session["user_id"], self.supabase_user_id)
+            self.assertEqual(browser_session["branch"], "CSE")
         with app.app_context():
             user = User.query.filter_by(email=self.email).one()
             self.assertEqual(user.auth_user_id, self.supabase_user_id)
@@ -701,7 +747,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
         with patch(
             "app.get_auth_access_token",
-            side_effect=ValueError("The sign-in session has expired."),
+            side_effect=ValueError("The stored Supabase auth record was not found."),
         ) as get_access_token, patch(
             "app.pending_auth_session_id", return_value=None
         ), patch("app.get_user_profile") as profile_lookup:
@@ -727,7 +773,7 @@ class SupabaseAuthTestCase(unittest.TestCase):
 
         with patch(
             "app.get_auth_access_token",
-            side_effect=ValueError("The sign-in session has expired."),
+            side_effect=ValueError("The stored Supabase auth record was not found."),
         ), patch("app.pending_auth_session_id", return_value=None), \
                 patch("app.get_user_profile", return_value=None), \
                 patch("app.save_user_profile"), \

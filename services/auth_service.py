@@ -170,7 +170,7 @@ def store_auth_session(user_id, auth_session):
 def get_auth_access_token(session_id):
     record = db.session.get(SupabaseAuthSession, session_id)
     if not record:
-        raise ValueError("The sign-in session has expired. Please sign in again.")
+        raise ValueError("The stored Supabase auth record was not found.")
 
     cipher = _token_cipher()
     refresh_token = cipher.decrypt(
@@ -183,7 +183,7 @@ def get_auth_access_token(session_id):
         refreshed = _auth_client().auth.refresh_session(refresh_token)
         auth_session = getattr(refreshed, "session", None)
         if not auth_session:
-            raise ValueError("The sign-in session expired. Please sign in again.")
+            raise ValueError("Supabase did not return a refreshed auth session.")
         access_token = _session_value(auth_session, "access_token")
         refresh_token = _session_value(auth_session, "refresh_token")
         if not access_token or not refresh_token:
