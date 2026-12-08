@@ -1,7 +1,7 @@
 import io
 import unittest
 import uuid
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app import app, db
 from models import CommunityLike, CommunityPost, CommunityReply, User
@@ -158,6 +158,19 @@ class CommunityTestCase(unittest.TestCase):
             browser_session["branch"] = "CSE"
 
         response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"CSE Community", response.data)
+
+    def test_community_renders_empty_feed_when_post_query_fails(self):
+        post_query = Mock()
+        post_query.filter_by.side_effect = RuntimeError(
+            "Community database unavailable"
+        )
+
+        with app.app_context(), patch.object(CommunityPost, "query", new=post_query):
+            with self.assertLogs("app", level="ERROR"):
+                response = self.client.get("/community")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"CSE Community", response.data)

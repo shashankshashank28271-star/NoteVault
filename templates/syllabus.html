@@ -84,7 +84,7 @@
                     </summary>
 
                     <div class="tracker-module-list">
-                        {% for module in subject.modules %}
+                        {% for module in modules_by_subject.get(subject.id, []) %}
                             {% set module_label = "Module " ~ module.module_number %}
                             <article class="tracker-module-card">
                                 <button type="button" class="tracker-module-select"
@@ -103,26 +103,27 @@
                         {% endfor %}
                     </div>
 
-                    {% if subject.syllabus_detail %}
+                    {% set syllabus_detail = syllabus_details_by_subject.get(subject.id) %}
+                    {% if syllabus_detail %}
                         <div class="evaluation-grid tracker-evaluation-grid">
                             <div class="eval-box cie">
                                 <h4>Continuous Internal Evaluation (CIE)</h4>
-                                <pre>{{ subject.syllabus_detail.cie_pattern }}</pre>
+                                <pre>{{ syllabus_detail.cie_pattern }}</pre>
                             </div>
                             <div class="eval-box see">
                                 <h4>Semester End Examination (SEE)</h4>
-                                <pre>{{ subject.syllabus_detail.see_pattern }}</pre>
+                                <pre>{{ syllabus_detail.see_pattern }}</pre>
                             </div>
                         </div>
                         <div class="books-section">
                             <div class="book-box">
                                 <strong>Prescribed Textbooks</strong>
-                                <pre>{{ subject.syllabus_detail.textbooks }}</pre>
+                                <pre>{{ syllabus_detail.textbooks }}</pre>
                             </div>
-                            {% if subject.syllabus_detail.reference_books %}
+                            {% if syllabus_detail.reference_books %}
                                 <div class="book-box">
                                     <strong>Reference Books</strong>
-                                    <pre>{{ subject.syllabus_detail.reference_books }}</pre>
+                                    <pre>{{ syllabus_detail.reference_books }}</pre>
                                 </div>
                             {% endif %}
                         </div>

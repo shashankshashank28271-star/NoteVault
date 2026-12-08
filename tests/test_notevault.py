@@ -305,6 +305,40 @@ class NoteVaultTestCase(unittest.TestCase):
         self.assertIn(b"0/0 modules", response.data)
         self.assertIn(b"You have not uploaded any notes yet.", response.data)
 
+    def test_find_notes_renders_when_note_queries_fail(self):
+        self.login_user(self.student_email, "StudentPass123!")
+        note_query = Mock()
+        note_query.filter_by.side_effect = RuntimeError("Notes database unavailable")
+        note_query.filter.side_effect = RuntimeError("Notes database unavailable")
+
+        with app.app_context(), patch.object(Note, "query", new=note_query):
+            with self.assertLogs("app", level="ERROR"):
+                response = self.client.get("/notes")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"No matching materials yet", response.data)
+
+    def test_syllabus_renders_when_subject_query_fails(self):
+        with app.app_context():
+            subject = Subject.query.filter_by(
+                branch_code="CSE",
+                semester=1,
+            ).first()
+            subject_code = subject.code.split("-", 1)[0]
+
+        subject_query = Mock()
+        subject_query.filter_by.side_effect = RuntimeError(
+            "Syllabus database unavailable"
+        )
+        with app.app_context(), patch.object(Subject, "query", new=subject_query):
+            with self.assertLogs("app", level="ERROR"):
+                response = self.client.get(
+                    f"/syllabus?branch=CSE&semester=1&subject_code={subject_code}"
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"No syllabus data for this selection yet", response.data)
+
     def test_requests_form_uses_separate_responsive_rows(self):
         self.login_user(self.student_email, "StudentPass123!")
         response = self.client.get("/requests")

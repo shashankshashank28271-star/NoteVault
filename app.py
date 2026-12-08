@@ -1985,7 +1985,12 @@ def syllabus_completion_for_user(user):
 @login_required
 def find_notes():
     """Search and filter the verified RRCE notes catalog."""
-    user = get_current_user()
+    try:
+        user = get_current_user()
+    except Exception:
+        app.logger.exception("Could not restore the user session for Find Notes")
+        db.session.rollback()
+        return "Your session could not be verified. Please try again.", 503
     selected_branch = normalize_branch(request.args.get("branch")) or ""
     selected_semester = semester_label(request.args.get("semester")) or ""
     subject_catalog = curriculum_subject_catalog()
@@ -2004,49 +2009,63 @@ def find_notes():
     if sort_by not in ("newest", "upvotes"):
         sort_by = ""
 
-    query = Note.query.filter_by(is_verified=True)
-    if selected_branch:
-        query = query.filter_by(branch=selected_branch)
-    if selected_semester:
-        query = query.filter_by(semester=selected_semester)
-    if selected_subject_code:
-        query = query.filter_by(subject_code=selected_subject_code)
-    if selected_module:
-        query = query.filter_by(module_number=selected_module)
-    if selected_resource:
-        query = query.filter_by(resource_type=selected_resource)
-    if keyword:
-        term = f"%{keyword}%"
-        query = query.filter(
-            or_(
-                Note.title.ilike(term),
-                Note.description.ilike(term),
+    try:
+        query = Note.query.filter_by(is_verified=True)
+        if selected_branch:
+            query = query.filter_by(branch=selected_branch)
+        if selected_semester:
+            query = query.filter_by(semester=selected_semester)
+        if selected_subject_code:
+            query = query.filter_by(subject_code=selected_subject_code)
+        if selected_module:
+            query = query.filter_by(module_number=selected_module)
+        if selected_resource:
+            query = query.filter_by(resource_type=selected_resource)
+        if keyword:
+            term = f"%{keyword}%"
+            query = query.filter(
+                or_(
+                    Note.title.ilike(term),
+                    Note.description.ilike(term),
+                )
             )
-        )
-    if sort_by == "upvotes":
-        query = query.order_by(Note.upvotes.desc(), Note.created_at.desc())
-    else:
-        query = query.order_by(Note.created_at.desc())
+        if sort_by == "upvotes":
+            query = query.order_by(Note.upvotes.desc(), Note.created_at.desc())
+        else:
+            query = query.order_by(Note.created_at.desc())
+        notes = query.limit(200).all()
+    except Exception:
+        app.logger.exception("Could not load notes for Find Notes")
+        db.session.rollback()
+        notes = []
 
-    notes = query.limit(200).all()
     my_upvotes = set()
     if notes and user:
-        my_upvotes = {
-            row.note_id
-            for row in Upvote.query.filter(
-                Upvote.user_id == user.id,
-                Upvote.note_id.in_([note.id for note in notes]),
-            ).all()
-        }
+        try:
+            my_upvotes = {
+                row.note_id
+                for row in Upvote.query.filter(
+                    Upvote.user_id == user.id,
+                    Upvote.note_id.in_([note.id for note in notes]),
+                ).all()
+            }
+        except Exception:
+            app.logger.exception("Could not load the user's note votes")
+            db.session.rollback()
+
     top_upvotes = {}
-    for candidate in (
-        Note.query.filter(Note.is_verified.is_(True), Note.upvotes > 0)
-        .order_by(Note.upvotes.desc(), Note.created_at.desc(), Note.id.asc())
-        .all()
-    ):
-        top_upvotes.setdefault(
-            (candidate.subject_code, candidate.module_number), candidate.id
-        )
+    try:
+        for candidate in (
+            Note.query.filter(Note.is_verified.is_(True), Note.upvotes > 0)
+            .order_by(Note.upvotes.desc(), Note.created_at.desc(), Note.id.asc())
+            .all()
+        ):
+            top_upvotes.setdefault(
+                (candidate.subject_code, candidate.module_number), candidate.id
+            )
+    except Exception:
+        app.logger.exception("Could not load top-upvoted notes")
+        db.session.rollback()
 
     return render_template(
         "find_notes.html",
@@ -2073,7 +2092,12 @@ def find_notes():
 @login_required
 def upload_note():
     """Validate and store a PDF or DOCX plus locally extracted plain text."""
-    current_user = get_current_user()
+    try:
+        current_user = get_current_user()
+    except Exception:
+        app.logger.exception("Could not restore the user session for Upload")
+        db.session.rollback()
+        return "Your session could not be verified. Please try again.", 503
     if not current_user:
         session.clear()
         return redirect(url_for("login"))
@@ -2659,6 +2683,13 @@ def rate_note(note_id):
 @app.route("/syllabus")
 def syllabus():
     """Browse curriculum and track per-user module completion."""
+    try:
+        user = get_current_user()
+    except Exception:
+        app.logger.exception("Could not restore the user session for Syllabus")
+        db.session.rollback()
+        user = None
+
     selected_branch = normalize_branch(request.args.get("branch")) or ""
     selected_semester_number = (
         parse_semester_number(request.args.get("semester"))
@@ -2679,17 +2710,29 @@ def syllabus():
     selection_complete = bool(
         selected_branch and selected_semester_number and selected_subject_code
     )
-    user = get_current_user() if selection_complete else None
     subjects = []
+    modules_by_subject = {}
+    syllabus_details_by_subject = {}
     if selection_complete:
-        subjects = Subject.query.filter_by(
-            branch_code=curriculum_branch_code(selected_branch),
-            semester=selected_semester_number,
-        ).order_by(Subject.code).all()
-        subjects = [
-            subject for subject in subjects
-            if base_subject_code(subject.code, subject.branch_code) == selected_subject_code
-        ]
+        try:
+            subjects = Subject.query.filter_by(
+                branch_code=curriculum_branch_code(selected_branch),
+                semester=selected_semester_number,
+            ).order_by(Subject.code).all()
+            subjects = [
+                subject for subject in subjects
+                if base_subject_code(subject.code, subject.branch_code)
+                == selected_subject_code
+            ]
+            for subject in subjects:
+                modules_by_subject[subject.id] = subject.modules.all()
+                syllabus_details_by_subject[subject.id] = subject.syllabus_detail
+        except Exception:
+            app.logger.exception("Could not load Syllabus subjects")
+            db.session.rollback()
+            subjects = []
+            modules_by_subject = {}
+            syllabus_details_by_subject = {}
 
     progress_by_subject = {}
     subject_code_display = {
@@ -2698,23 +2741,32 @@ def syllabus():
     }
     completed_modules = set()
     if user:
-        progress_rows = SyllabusProgress.query.filter_by(user_id=user.id).all()
-        completed_modules = {
-            (row.subject_code, row.module_number)
-            for row in progress_rows
-            if row.completed
-        }
-        for subject in subjects:
-            subject_progress = [
-                (subject.code, f"Module {module.module_number}") in completed_modules
-                for module in subject.modules
-            ]
-            progress_by_subject[subject.id] = {
-                "completed": sum(subject_progress),
-                "total": len(subject_progress),
-                "percent": round(sum(subject_progress) * 100 / len(subject_progress))
-                if subject_progress else 0,
+        try:
+            progress_rows = SyllabusProgress.query.filter_by(user_id=user.id).all()
+            completed_modules = {
+                (row.subject_code, row.module_number)
+                for row in progress_rows
+                if row.completed
             }
+            for subject in subjects:
+                subject_progress = [
+                    (subject.code, f"Module {module.module_number}")
+                    in completed_modules
+                    for module in modules_by_subject.get(subject.id, [])
+                ]
+                progress_by_subject[subject.id] = {
+                    "completed": sum(subject_progress),
+                    "total": len(subject_progress),
+                    "percent": round(
+                        sum(subject_progress) * 100 / len(subject_progress)
+                    )
+                    if subject_progress else 0,
+                }
+        except Exception:
+            app.logger.exception("Could not load Syllabus progress")
+            db.session.rollback()
+            completed_modules = set()
+            progress_by_subject = {}
 
     cacheable = (
         not has_authenticated_session()
@@ -2732,6 +2784,8 @@ def syllabus():
         subject_catalog=subject_catalog,
         subject_choices=subject_choices,
         subjects=subjects,
+        modules_by_subject=modules_by_subject,
+        syllabus_details_by_subject=syllabus_details_by_subject,
         subject_code_display=subject_code_display,
         completed_modules=completed_modules,
         progress_by_subject=progress_by_subject,
@@ -2981,7 +3035,12 @@ def community_rate_limit_response(user, publishing=False):
 @login_required
 def community():
     """Render the authenticated user's locked branch community feed."""
-    user = get_current_user()
+    try:
+        user = get_current_user()
+    except Exception:
+        app.logger.exception("Could not restore the user session for Community")
+        db.session.rollback()
+        return "Your session could not be verified. Please try again.", 503
     if not user:
         session.clear()
         return redirect(url_for("login"))
@@ -2989,26 +3048,36 @@ def community():
     if not branch_code:
         return redirect(url_for("onboarding"))
 
-    posts = (
-        CommunityPost.query.filter_by(branch_code=branch_code)
-        .order_by(CommunityPost.created_at.desc())
-        .limit(50)
-        .all()
-    )
+    try:
+        posts = (
+            CommunityPost.query.filter_by(branch_code=branch_code)
+            .order_by(CommunityPost.created_at.desc())
+            .limit(50)
+            .all()
+        )
+    except Exception:
+        app.logger.exception("Could not load Community posts")
+        db.session.rollback()
+        posts = []
+
     liked_post_ids = set()
     if posts:
-        liked_post_ids = {
-            like.post_id
-            for like in CommunityLike.query.join(
-                CommunityPost, CommunityLike.post_id == CommunityPost.id
-            )
-            .filter(
-                CommunityLike.user_id == user.id,
-                CommunityPost.branch_code == branch_code,
-                CommunityPost.id.in_([post.id for post in posts]),
-            )
-            .all()
-        }
+        try:
+            liked_post_ids = {
+                like.post_id
+                for like in CommunityLike.query.join(
+                    CommunityPost, CommunityLike.post_id == CommunityPost.id
+                )
+                .filter(
+                    CommunityLike.user_id == user.id,
+                    CommunityPost.branch_code == branch_code,
+                    CommunityPost.id.in_([post.id for post in posts]),
+                )
+                .all()
+            }
+        except Exception:
+            app.logger.exception("Could not load the user's Community likes")
+            db.session.rollback()
 
     try:
         for post in posts:
