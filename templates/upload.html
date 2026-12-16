@@ -134,7 +134,7 @@
 
             <div class="form-section-header">
                 <h3>PDF or DOCX document</h3>
-                <p>PDF and DOCX files up to 25 MB are stored in the private Supabase study-materials bucket.</p>
+                <p>PDF and DOCX files up to 50 MB upload directly to Google Drive. If direct upload is unavailable, server upload is limited to 4 MB.</p>
             </div>
             <div class="file-dropzone" id="dropzone">
                 <input type="file" id="pdfFileInput" name="file"
@@ -143,19 +143,25 @@
                 <div class="dropzone-content">
                     <span class="dropzone-icon">📄</span>
                     <h4>Drop a PDF or DOCX here or <span class="browse-link">browse files</span></h4>
-                    <p class="dropzone-hint">PDF and DOCX documents · Maximum 25 MB</p>
+                    <p class="dropzone-hint">PDF and DOCX documents · Maximum 50 MB</p>
                     <div id="fileSelectedDisplay" class="file-selected-info" hidden>
                         <span id="selectedFileName"></span>
                         <span id="selectedFileSize"></span>
                     </div>
                 </div>
             </div>
+            <div class="upload-progress" id="uploadProgress" hidden>
+                <div class="upload-progress-track">
+                    <div class="upload-progress-fill" id="uploadProgressFill"></div>
+                </div>
+                <span id="uploadProgressLabel" role="status" aria-live="polite">0%</span>
+            </div>
 
             <div class="contributor-notice-box">
                 <span>ℹ️</span>
                 <div>
                     <strong>Contributing as {{ user.full_name }}</strong>
-                    <p>Document text is extracted on this server during upload. AI tools only run when you request them.</p>
+                    <p>Large files upload directly from your browser. Study tools are available when extracted document text is present.</p>
                 </div>
             </div>
 
@@ -174,14 +180,25 @@
 <script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
 <script>
 document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("uploadForm");
     const dropzone = document.getElementById("dropzone");
     const fileInput = document.getElementById("pdfFileInput");
     const fileInfo = document.getElementById("fileSelectedDisplay");
     const resourceType = document.getElementById("resourceTypeSelect");
     const examYearField = document.getElementById("examYearField");
     const examYearSelect = document.getElementById("examYearSelect");
+    const submitButton = document.getElementById("submitBtn");
+    const progress = document.getElementById("uploadProgress");
+    const progressFill = document.getElementById("uploadProgressFill");
+    const progressLabel = document.getElementById("uploadProgressLabel");
+    const fallbackLimit = 4 * 1024 * 1024;
+    const maxFileSize = 50 * 1024 * 1024;
+    const initialButtonLabel = submitButton.textContent.trim();
+    let submitting = false;
+    let completedDriveUpload = null;
+
     dropzone.addEventListener("click", (event) => {
-        if (event.target !== fileInput) fileInput.click();
+        if (!submitting && event.target !== fileInput) fileInput.click();
     });
     dropzone.addEventListener("dragover", (event) => {
         event.preventDefault();
@@ -191,6 +208,7 @@ document.addEventListener("DOMContentLoaded", () => {
     dropzone.addEventListener("drop", (event) => {
         event.preventDefault();
         dropzone.classList.remove("dragover");
+        if (submitting) return;
         if (event.dataTransfer.files.length) {
             fileInput.files = event.dataTransfer.files;
             showFile();
@@ -210,20 +228,205 @@ document.addEventListener("DOMContentLoaded", () => {
         const file = fileInput.files[0];
         if (!file) {
             fileInfo.hidden = true;
+            completedDriveUpload = null;
             return;
         }
         const supportedFile = /\.(pdf|docx)$/i.test(file.name);
-        if (!supportedFile || file.size > 25 * 1024 * 1024) {
-            window.alert("Choose a PDF or DOCX file no larger than 25 MB.");
+        if (!supportedFile || file.size > maxFileSize) {
+            window.alert("Choose a PDF or DOCX file no larger than 50 MB.");
             fileInput.value = "";
             fileInfo.hidden = true;
+            completedDriveUpload = null;
             return;
         }
+        completedDriveUpload = null;
         document.getElementById("selectedFileName").textContent = file.name;
         document.getElementById("selectedFileSize").textContent =
             `(${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
         fileInfo.hidden = false;
     }
+
+    function setBusy(label) {
+        submitButton.disabled = true;
+        submitButton.textContent = label;
+        submitButton.setAttribute("aria-busy", "true");
+    }
+
+    function lockFormFields(locked) {
+        form.querySelectorAll("input, select, textarea").forEach((field) => {
+            field.disabled = locked;
+        });
+    }
+
+    function clearBusy() {
+        submitting = false;
+        lockFormFields(false);
+        submitButton.disabled = false;
+        submitButton.textContent = initialButtonLabel;
+        submitButton.removeAttribute("aria-busy");
+    }
+
+    function setProgress(percent, message) {
+        const value = Math.max(0, Math.min(100, Math.round(percent)));
+        progress.hidden = false;
+        progressFill.style.width = `${value}%`;
+        progress.setAttribute("role", "progressbar");
+        progress.setAttribute("aria-valuemin", "0");
+        progress.setAttribute("aria-valuemax", "100");
+        progress.setAttribute("aria-valuenow", String(value));
+        progressLabel.textContent = message || `${value}%`;
+    }
+
+    function uploadToDrive(file, accessToken, folderId) {
+        return new Promise((resolve, reject) => {
+            const boundary = `notevault_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+            const contentType = /\.pdf$/i.test(file.name)
+                ? "application/pdf"
+                : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            const body = new Blob([
+                `--${boundary}\r\n`,
+                "Content-Type: application/json; charset=UTF-8\r\n\r\n",
+                JSON.stringify({ name: file.name, parents: [folderId] }),
+                `\r\n--${boundary}\r\n`,
+                `Content-Type: ${contentType}\r\n\r\n`,
+                file,
+                `\r\n--${boundary}--`,
+            ], { type: `multipart/related; boundary=${boundary}` });
+
+            const xhr = new XMLHttpRequest();
+            xhr.open(
+                "POST",
+                "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
+            );
+            xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+            xhr.setRequestHeader(
+                "Content-Type",
+                `multipart/related; boundary=${boundary}`
+            );
+            xhr.upload.addEventListener("progress", (event) => {
+                if (!event.lengthComputable) return;
+                const percent = event.total ? event.loaded * 100 / event.total : 0;
+                setProgress(percent, `${Math.round(percent)}%`);
+            });
+            xhr.addEventListener("load", () => {
+                if (xhr.status < 200 || xhr.status >= 300) {
+                    reject(new Error("Google Drive rejected the upload."));
+                    return;
+                }
+                try {
+                    const result = JSON.parse(xhr.responseText);
+                    if (!result.id) throw new Error("Missing Drive file ID.");
+                    setProgress(100, "100%");
+                    resolve(result.id);
+                } catch (error) {
+                    reject(error);
+                }
+            });
+            xhr.addEventListener("error", () => reject(new Error("Network error during Drive upload.")));
+            xhr.addEventListener("abort", () => reject(new Error("Drive upload was cancelled.")));
+            xhr.send(body);
+        });
+    }
+
+    function postDriveMetadata(file, driveFileId, metadata) {
+        metadata.set("drive_file_id", driveFileId);
+        metadata.set("file_size", String(file.size));
+        setBusy("Saving note...");
+        setProgress(100, "Upload complete. Saving note...");
+        return fetch(form.action, { method: "POST", body: metadata })
+            .then(async (response) => {
+                if (response.redirected) {
+                    window.location.assign(response.url);
+                    return;
+                }
+                const page = new DOMParser().parseFromString(
+                    await response.text(),
+                    "text/html"
+                );
+                const alert = page.querySelector(".flash-container .alert");
+                if (alert) {
+                    throw new Error(alert.textContent.trim());
+                }
+                if (!response.ok) {
+                    throw new Error("NoteVault could not save the uploaded document.");
+                }
+                if (new URL(response.url).pathname !== new URL(form.action).pathname) {
+                    window.location.assign(response.url);
+                    return;
+                }
+                throw new Error("NoteVault could not save the uploaded document.");
+            });
+    }
+
+    function submitServerFallback(file, reason) {
+        if (file.size > fallbackLimit) {
+            clearBusy();
+            setProgress(0, "Direct upload unavailable.");
+            window.alert(
+                `${reason} This file is too large for the server fallback (maximum 4 MB). ` +
+                "Please try again when direct Google Drive upload is available."
+            );
+            return;
+        }
+        lockFormFields(false);
+        setBusy("Uploading...");
+        setProgress(0, "Using secure server fallback...");
+        HTMLFormElement.prototype.submit.call(form);
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (submitting) return;
+        const file = fileInput.files[0];
+        if (!file) {
+            window.alert("Please select a PDF or DOCX file.");
+            return;
+        }
+
+        submitting = true;
+        const metadata = new FormData(form);
+        metadata.delete("file");
+        lockFormFields(true);
+        setBusy("Preparing upload...");
+        try {
+            if (completedDriveUpload) {
+                await postDriveMetadata(file, completedDriveUpload, metadata);
+                return;
+            }
+            const tokenResponse = await fetch("/api/drive-upload-token", {
+                method: "POST",
+                headers: { Accept: "application/json" },
+            });
+            if (!tokenResponse.ok) {
+                submitServerFallback(file, "Direct Google Drive upload is unavailable.");
+                return;
+            }
+            const tokenData = await tokenResponse.json();
+            if (!tokenData.access_token || !tokenData.folder_id) {
+                submitServerFallback(file, "Direct Google Drive upload is unavailable.");
+                return;
+            }
+            setBusy("Uploading 0%...");
+            setProgress(0, "0%");
+            completedDriveUpload = await uploadToDrive(
+                file,
+                tokenData.access_token,
+                tokenData.folder_id
+            );
+            await postDriveMetadata(file, completedDriveUpload, metadata);
+        } catch (error) {
+            if (!completedDriveUpload) {
+                submitServerFallback(file, error.message || "Direct upload failed.");
+                return;
+            }
+            clearBusy();
+            setProgress(100, "Upload complete; note details need to be retried.");
+            window.alert(
+                `${error.message || "Could not save the note details."} ` +
+                "Your file is already in Google Drive. Submit again to retry saving its details."
+            );
+        }
+    });
 });
 </script>
 {% endblock %}

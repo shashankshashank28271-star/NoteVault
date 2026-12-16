@@ -12,7 +12,7 @@
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css', v='6') }}">
+          href="{{ url_for('static', filename='css/style.css', v='7') }}">
 
     {% block extra_css %}{% endblock %}
 </head>
@@ -213,23 +213,27 @@
         });
 
         document.addEventListener("submit", (event) => {
-            if (event.defaultPrevented) return;
             const form = event.target;
             if (!(form instanceof HTMLFormElement)) return;
+            if (form.id === "uploadForm" || form.method.toUpperCase() !== "POST") return;
 
             const actionPath = new URL(form.action, window.location.href).pathname.replace(/\/+$/, "");
-            let loadingLabel = "";
-            if (form.id === "uploadForm") loadingLabel = "Uploading...";
-            else if (form.matches("[data-signup-form]") || actionPath.endsWith("/signup")) {
+            let loadingLabel = "Submitting...";
+            if (form.matches("[data-signup-form]") || actionPath.endsWith("/signup")) {
                 loadingLabel = "Creating account...";
             } else if (actionPath.endsWith("/login")) loadingLabel = "Signing in...";
-            if (!loadingLabel) return;
 
             const button = event.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
             if (!button) return;
-            startProgress();
-            if (button instanceof HTMLInputElement) button.value = loadingLabel;
-            else button.textContent = loadingLabel;
+            if (!event.defaultPrevented) startProgress();
+            if (form.matches("[data-community-like]")) {
+                const label = button.querySelector("[data-like-label]");
+                if (label) label.textContent = loadingLabel;
+            } else if (button instanceof HTMLInputElement) {
+                button.value = loadingLabel;
+            } else {
+                button.textContent = loadingLabel;
+            }
             button.disabled = true;
             button.setAttribute("aria-busy", "true");
         });

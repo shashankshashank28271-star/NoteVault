@@ -170,6 +170,7 @@
     const submitAjaxForm = async (form) => {
         const feedback = form.querySelector(".community-feedback");
         const button = form.querySelector('button[type="submit"]');
+        const originalLabel = button.textContent;
         feedback.textContent = "";
         button.disabled = true;
         try {
@@ -183,6 +184,8 @@
             feedback.textContent = "Could not connect. Please try again.";
         } finally {
             button.disabled = false;
+            button.textContent = originalLabel;
+            button.removeAttribute("aria-busy");
         }
     };
 
@@ -248,6 +251,7 @@
                 .querySelector("[data-like-feedback]");
             const label = button.querySelector("[data-like-label]");
             const count = button.querySelector("[data-like-count]");
+            const originalLabel = label.textContent;
             button.disabled = true;
             feedback.textContent = "";
             try {
@@ -267,6 +271,8 @@
                 feedback.textContent = error.message;
             } finally {
                 button.disabled = false;
+                if (label.textContent === "Submitting...") label.textContent = originalLabel;
+                button.removeAttribute("aria-busy");
             }
         });
     });

@@ -29,15 +29,18 @@ from flask import (
     redirect,
     render_template,
     request,
+    Response,
     send_file,
     send_from_directory,
     session,
+    stream_with_context,
     url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
+from sqlalchemy.orm import load_only, selectinload
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from curriculum import (
@@ -50,6 +53,7 @@ from models import (
     Branch,
     CommunityLike,
     CommunityPost,
+    CommunityReply,
     CommunityReply,
     Module,
     Note,
@@ -98,9 +102,14 @@ from services.storage_service import (
     create_pdf_url,
     delete_community_image,
     delete_pdf,
+    delete_google_drive_file,
+    download_google_drive_file,
+    google_drive_upload_configuration,
     log_note_activity,
+    make_google_drive_file_public,
     upload_community_image,
     upload_file,
+    verify_google_drive_file,
     validate_document_signature,
 )
 
@@ -131,7 +140,7 @@ UPLOAD_FOLDER = (
     if IS_VERCEL
     else os.path.join(BASE_DIR, "uploads", "notes")
 )
-MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB max PDF limit
+MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB max document size
 SEMESTER_OPTIONS = [f"Sem {number}" for number in range(1, 9)]
 BRANCH_OPTIONS = ("CSE", "ISE", "ECE", "AIML", "ME", "CV", "EEE")
 RESOURCE_TYPES = ("Study Notes", "PYQ Paper", "Lab Manual")
@@ -703,6 +712,9 @@ def storage_error_reason(error):
 
 
 def resolve_note_pdf_url(note):
+    if note.file_path.startswith("drive:"):
+        file_id = note.file_path.removeprefix("drive:")
+        return f"https://drive.google.com/file/d/{file_id}/preview"
     if note.file_path.startswith("notes/"):
         signed_url = create_pdf_url(note.file_path)
         if note.file_url != signed_url:
@@ -710,6 +722,31 @@ def resolve_note_pdf_url(note):
             db.session.commit()
         return signed_url
     return url_for("preview_note_pdf", note_id=note.id, _external=True)
+
+
+def drive_note_response(note, as_attachment=False):
+    file_id = note.file_path.removeprefix("drive:")
+    drive_response = download_google_drive_file(file_id)
+    safe_name = secure_filename(note.original_filename) or "study-material"
+
+    def stream_document():
+        try:
+            for chunk in drive_response.iter_content(chunk_size=64 * 1024):
+                if chunk:
+                    yield chunk
+        finally:
+            drive_response.close()
+
+    response = Response(
+        stream_with_context(stream_document()),
+        mimetype=note.content_type,
+    )
+    response.headers["Content-Disposition"] = (
+        f'{"attachment" if as_attachment else "inline"}; filename="{safe_name}"'
+    )
+    response.headers["Content-Length"] = str(note.file_size)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def contributor_data():
@@ -1334,7 +1371,15 @@ def validate_signup_password(password):
 @app.route("/")
 def home():
     """Landing page."""
-    return render_template("index.html")
+    cacheable = not has_authenticated_session() and not session.get("_flashes")
+    response = app.make_response(render_template("index.html"))
+    if cacheable:
+        response.headers["Cache-Control"] = (
+            "public, s-maxage=120, stale-while-revalidate=600"
+        )
+    else:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1862,6 +1907,14 @@ def dashboard():
     try:
         recent_note_records = (
             Note.query.filter_by(is_verified=True)
+            .options(load_only(
+                Note.id,
+                Note.title,
+                Note.uploader_role,
+                Note.subject_code,
+                Note.module_number,
+                Note.page_count,
+            ))
             .order_by(Note.created_at.desc())
             .limit(6)
             .all()
@@ -1905,11 +1958,25 @@ def dashboard():
         recent_notes.append(note_data)
 
     my_notes = []
+    my_uploads_count = 0
     if user is not None and dashboard_user["id"] is not None:
         try:
+            my_uploads_count = Note.query.filter_by(
+                user_id=dashboard_user["id"]
+            ).count()
             my_notes = (
                 Note.query.filter_by(user_id=dashboard_user["id"])
+                .options(load_only(
+                    Note.id,
+                    Note.title,
+                    Note.uploader_role,
+                    Note.subject_code,
+                    Note.branch,
+                    Note.semester,
+                    Note.module_number,
+                ))
                 .order_by(Note.created_at.desc())
+                .limit(50)
                 .all()
             )
         except Exception as exc:
@@ -1920,7 +1987,6 @@ def dashboard():
             db.session.rollback()
             my_notes = []
     my_notes = list(my_notes or [])
-    my_uploads_count = len(my_notes)
     dashboard_user["notes_count"] = my_uploads_count
 
     try:
@@ -2033,7 +2099,19 @@ def find_notes():
             query = query.order_by(Note.upvotes.desc(), Note.created_at.desc())
         else:
             query = query.order_by(Note.created_at.desc())
-        notes = query.limit(200).all()
+        notes = query.options(load_only(
+            Note.id,
+            Note.title,
+            Note.description,
+            Note.resource_type,
+            Note.upvotes,
+            Note.subject_code,
+            Note.module_number,
+            Note.branch,
+            Note.semester,
+            Note.exam_year,
+            Note.downloads,
+        )).limit(50).all()
     except Exception:
         app.logger.exception("Could not load notes for Find Notes")
         db.session.rollback()
@@ -2057,7 +2135,14 @@ def find_notes():
     try:
         for candidate in (
             Note.query.filter(Note.is_verified.is_(True), Note.upvotes > 0)
+            .options(load_only(
+                Note.id,
+                Note.subject_code,
+                Note.module_number,
+                Note.upvotes,
+            ))
             .order_by(Note.upvotes.desc(), Note.created_at.desc(), Note.id.asc())
+            .limit(50)
             .all()
         ):
             top_upvotes.setdefault(
@@ -2086,6 +2171,21 @@ def find_notes():
         keyword=keyword,
         sort_by=sort_by,
     )
+
+
+@app.route("/api/drive-upload-token", methods=["POST"])
+@login_required
+def drive_upload_token():
+    if not get_current_user():
+        return jsonify({"error": "Please sign in to upload a document."}), 401
+    try:
+        access_token, folder_id = google_drive_upload_configuration()
+    except Exception:
+        app.logger.exception("Could not prepare Google Drive upload credentials")
+        return jsonify({"error": "Direct Google Drive upload is unavailable."}), 503
+    response = jsonify({"access_token": access_token, "folder_id": folder_id})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/upload", methods=["GET", "POST"])
@@ -2207,41 +2307,76 @@ def upload_note():
                 flash("The uploaded note metadata must match the open request.", "error")
                 return redirect(url_for("upload_note", request_id=requested_id))
 
-        if "file" not in request.files:
-            flash("Please select a PDF or DOCX file to upload.", "error")
-            return render_upload_form()
-
-        uploaded_file = request.files["file"]
-
-        is_valid, error_msg, metadata = validate_upload_file(uploaded_file)
-        if not is_valid:
-            flash(error_msg, "error")
-            return render_upload_form(), 400
-
-        safe_original = secure_filename(metadata["original_filename"])
-        if not safe_original:
-            safe_original = f"note_{uuid.uuid4().hex}{os.path.splitext(metadata['original_filename'])[1].lower()}"
-
+        drive_file_id = request.form.get("drive_file_id", "").strip()
         object_path = None
         remote_record_inserted = False
-        uploaded_file.seek(0)
-        file_bytes = uploaded_file.read()
-        try:
-            cached_content = find_cached_content(metadata["file_hash"])
-            object_path, file_url = upload_file(
-                file_bytes,
-                safe_original,
-                metadata["content_type"],
-            )
-        except Exception as e:
-            app.logger.exception("Could not prepare uploaded document storage")
-            flash(
-                "Could not prepare the document in Supabase: "
-                f"{storage_error_reason(e)}. Please try again.",
-                "error",
-            )
-            return render_upload_form()
+        if drive_file_id:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{10,200}", drive_file_id):
+                flash("The Google Drive upload could not be verified.", "error")
+                return render_upload_form(), 400
+            try:
+                file_size = request.form.get("file_size", type=int)
+                if not file_size or file_size > MAX_FILE_SIZE_BYTES:
+                    raise ValueError("The uploaded document exceeds the 50 MB limit.")
+                metadata = verify_google_drive_file(drive_file_id, file_size)
+                drive_urls = make_google_drive_file_public(drive_file_id)
+                metadata.update(drive_urls)
+                metadata["file_url"] = drive_urls["view_url"]
+                metadata.update({
+                    "file_hash": hashlib.sha256(drive_file_id.encode("utf-8")).hexdigest(),
+                    "page_count": 0,
+                    "extracted_text": "",
+                })
+                object_path = metadata["file_path"]
+                file_url = metadata["view_url"]
+                cached_content = {"summary_text": None, "flashcards_json": None}
+            except Exception:
+                app.logger.exception("Could not verify the uploaded Google Drive document")
+                flash(
+                    "The document uploaded to Google Drive could not be verified. "
+                    "Please select it again and retry.",
+                    "error",
+                )
+                return render_upload_form(), 400
+        else:
+            if "file" not in request.files:
+                flash("Please select a PDF or DOCX file to upload.", "error")
+                return render_upload_form()
 
+            uploaded_file = request.files["file"]
+            is_valid, error_msg, metadata = validate_upload_file(uploaded_file)
+            if not is_valid:
+                flash(error_msg, "error")
+                return render_upload_form(), 400
+
+            safe_original = secure_filename(metadata["original_filename"])
+            if not safe_original:
+                safe_original = (
+                    f"note_{uuid.uuid4().hex}"
+                    f"{os.path.splitext(metadata['original_filename'])[1].lower()}"
+                )
+            metadata["original_filename"] = safe_original
+            uploaded_file.seek(0)
+            file_bytes = uploaded_file.read()
+            try:
+                cached_content = find_cached_content(metadata["file_hash"])
+                drive_metadata = upload_file(
+                    file_bytes,
+                    safe_original,
+                    metadata["content_type"],
+                )
+                object_path = drive_metadata["file_path"]
+                file_url = drive_metadata["view_url"]
+            except Exception as error:
+                app.logger.exception("Could not prepare uploaded document storage")
+                flash(
+                    "Could not prepare the document in Google Drive: "
+                    f"{storage_error_reason(error)}. Please try again.",
+                    "error",
+                )
+                return render_upload_form()
+
+        safe_original = metadata["original_filename"]
         try:
             note = Note(
                 title=title,
@@ -2289,7 +2424,12 @@ def upload_note():
                     remove_note_record(note.id)
                 except Exception:
                     app.logger.exception("Could not remove a failed Supabase note record")
-            if object_path:
+            if object_path and object_path.startswith("drive:"):
+                try:
+                    delete_google_drive_file(object_path.removeprefix("drive:"))
+                except Exception:
+                    app.logger.exception("Could not remove a failed Google Drive upload")
+            elif object_path:
                 try:
                     delete_pdf(object_path)
                 except Exception:
@@ -2377,11 +2517,18 @@ def view_note(note_id):
 @app.route("/notes/preview/<int:note_id>")
 @login_required
 def preview_note_pdf(note_id):
-    """Redirect to a signed Supabase URL or serve a legacy local document."""
+    """Serve a stored document or a legacy local document."""
     note = db.session.get(Note, note_id)
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         abort(404)
+
+    if note.file_path.startswith("drive:"):
+        try:
+            return drive_note_response(note)
+        except Exception:
+            app.logger.exception("Could not stream Google Drive note %s", note.id)
+            abort(502)
 
     if note.file_path.startswith("notes/"):
         try:
@@ -2405,11 +2552,25 @@ def preview_note_pdf(note_id):
 @app.route("/notes/download/<int:note_id>")
 @login_required
 def download_note(note_id):
-    """Count and download a document from Supabase or legacy local storage."""
+    """Count and download a stored document."""
     note = db.session.get(Note, note_id)
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         abort(404)
+
+    if note.file_path.startswith("drive:"):
+        note.downloads += 1
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Could not count a note download")
+            abort(500)
+        try:
+            return drive_note_response(note, as_attachment=True)
+        except Exception:
+            app.logger.exception("Could not download Google Drive note %s", note.id)
+            abort(502)
 
     if note.file_path.startswith("notes/"):
         try:
@@ -2791,8 +2952,9 @@ def syllabus():
         progress_by_subject=progress_by_subject,
     ))
     if cacheable:
-        response.headers["Cache-Control"] = "public, max-age=300"
-        response.vary.add("Cookie")
+        response.headers["Cache-Control"] = (
+            "public, s-maxage=120, stale-while-revalidate=600"
+        )
     else:
         response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -3051,6 +3213,32 @@ def community():
     try:
         posts = (
             CommunityPost.query.filter_by(branch_code=branch_code)
+            .options(
+                load_only(
+                    CommunityPost.id,
+                    CommunityPost.user_id,
+                    CommunityPost.branch_code,
+                    CommunityPost.content,
+                    CommunityPost.image_path,
+                    CommunityPost.created_at,
+                ),
+                selectinload(CommunityPost.author).load_only(
+                    User.id, User.full_name, User.semester
+                ),
+                selectinload(CommunityPost.replies)
+                .load_only(
+                    CommunityReply.id,
+                    CommunityReply.post_id,
+                    CommunityReply.user_id,
+                    CommunityReply.content,
+                    CommunityReply.created_at,
+                )
+                .selectinload(CommunityReply.author)
+                .load_only(User.id, User.full_name, User.semester),
+                selectinload(CommunityPost.likes).load_only(
+                    CommunityLike.id, CommunityLike.post_id, CommunityLike.user_id
+                ),
+            )
             .order_by(CommunityPost.created_at.desc())
             .limit(50)
             .all()

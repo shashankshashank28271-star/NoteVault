@@ -2715,10 +2715,11 @@ input[type="reset"]:active,
         min-height: 44px;
     }
 
-    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]),
-    select,
-    textarea {
-        font-size: 16px;
+    body input,
+    body select,
+    body textarea {
+        font-size: 16px !important;
+        font-size: max(16px, 1em) !important;
     }
 
     .navbar .nav-actions {
@@ -2882,4 +2883,45 @@ input[type="reset"]:active,
         scroll-behavior: auto !important;
         transition-duration: 0.01ms !important;
     }
+}
+
+a,
+button {
+    touch-action: manipulation;
+}
+
+input,
+select,
+textarea {
+    font-size: 16px;
+}
+
+.upload-progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 14px 0;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.upload-progress[hidden] {
+    display: none;
+}
+
+.upload-progress-track {
+    flex: 1;
+    height: 10px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #eeeaf5;
+}
+
+.upload-progress-fill {
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--purple);
+    transition: width 0.15s ease;
 }
