@@ -1,3 +1,6 @@
+# Initial curriculum records used to populate the syllabus database.
+# Changes here can affect first-run syllabus and academic selection data.
+
 """
 RRCE 2025 Scheme (Academic Year 2026-27) Official Curriculum Seed Engine
 Extracted directly from official Rajarajeshwari College of Engineering (RRCE)
@@ -8,9 +11,11 @@ Autonomous Scheme of Teaching and Examinations documents:
 
 from models.models import db, Branch, Subject, Module, SyllabusDetail
 
+# CONTROLS: Stores the branches data value for this module.
 BRANCHES_DATA = [
     {"code": "CSE", "name": "Computer Science & Engineering"},
     {"code": "AIML", "name": "Artificial Intelligence & Machine Learning"},
+    {"code": "DS", "name": "Data Science"},
     {"code": "ISE", "name": "Information Science & Engineering"},
     {"code": "ECE", "name": "Electronics & Communication Engineering"},
     {"code": "EEE", "name": "Electrical & Electronics Engineering"},
@@ -18,6 +23,7 @@ BRANCHES_DATA = [
     {"code": "CE", "name": "Civil Engineering"},
 ]
 
+# CONTROLS: Stores the cie theory standard value for this module.
 CIE_THEORY_STANDARD = (
     "Continuous Internal Evaluation (CIE) — 50 Marks:\n"
     "• Theory Internal Assessment (IA): 3 IA tests conducted for 50 marks each. "
@@ -26,6 +32,7 @@ CIE_THEORY_STANDARD = (
     "Total CIE = 50 Marks (Minimum passing marks: 20/50)."
 )
 
+# CONTROLS: Stores the cie integrated standard value for this module.
 CIE_INTEGRATED_STANDARD = (
     "Continuous Internal Evaluation (CIE) — 50 Marks (Integrated Course):\n"
     "• Theory Component: 3 IA tests (50 marks each); average of best two scaled down to 25 marks.\n"
@@ -33,12 +40,14 @@ CIE_INTEGRATED_STANDARD = (
     "Total CIE = 50 Marks (Minimum passing marks: 20/50)."
 )
 
+# CONTROLS: Stores the cie ncmc standard value for this module.
 CIE_NCMC_STANDARD = (
     "Continuous Internal Evaluation (CIE) — 100 Marks (Non-Credit Mandatory Course):\n"
     "• Evaluated based on weekly activities, presentations, or objective tests for 100 marks.\n"
     "Grading: Pass / Not Pass (PP/NP) — Minimum passing marks: 40/100."
 )
 
+# CONTROLS: Stores the see standard value for this module.
 SEE_STANDARD = (
     "Semester End Examination (SEE) — 50 Marks:\n"
     "• Duration: 3 Hours. Total paper marks = 100 Marks, scaled down to 50 Marks.\n"
@@ -47,12 +56,14 @@ SEE_STANDARD = (
     "Minimum passing marks: 18/50 in SEE, with a minimum aggregate (CIE + SEE) of 40/100."
 )
 
+# CONTROLS: Stores the see lab standard value for this module.
 SEE_LAB_STANDARD = (
     "Semester End Examination (SEE) — 50 Marks (Practical / Graphics / Lab):\n"
     "• Evaluated jointly by one Internal Examiner and one External Examiner for 100 marks, scaled down to 50 marks.\n"
     "Minimum passing marks: 18/50."
 )
 
+# CONTROLS: Stores the see ncmc standard value for this module.
 SEE_NCMC_STANDARD = (
     "Semester End Examination (SEE): None (Evaluated 100% through Continuous Internal Evaluation)."
 )
@@ -62,6 +73,7 @@ SEE_NCMC_STANDARD = (
 # ==============================================================================
 
 # 1. CSE & ISE (Physics Group - Semester 1)
+# CONTROLS: Stores the cse ise sem1 value for this module.
 CSE_ISE_SEM1 = [
     {
         "code": "B25MCS101",
@@ -446,6 +458,7 @@ CSE_ISE_SEM1 = [
 ]
 
 # 2. EEE (Physics Group - Semester 1)
+# CONTROLS: Stores the eee sem1 value for this module.
 EEE_SEM1 = [
     {
         "code": "B25MEE101",
@@ -622,6 +635,7 @@ EEE_SEM1 = [
 ]
 
 # 3. AIML & CSD (Chemistry Group - Semester 1)
+# CONTROLS: Stores the aiml sem1 value for this module.
 AIML_SEM1 = [
     CSE_ISE_SEM1[0],  # B25MCS101 Calculus & Linear Algebra
     {
@@ -859,6 +873,7 @@ AIML_SEM1 = [
 ]
 
 # 4. ECE (Chemistry Group - Semester 1)
+# CONTROLS: Stores the ece sem1 value for this module.
 ECE_SEM1 = [
     EEE_SEM1[0],  # B25MEE101 Differential Calculus & Linear Algebra
     {
@@ -917,6 +932,7 @@ ECE_SEM1 = [
 ]
 
 # 5. ME / R&A (Chemistry Group - Semester 1)
+# CONTROLS: Stores the me sem1 value for this module.
 ME_SEM1 = [
     {
         "code": "B25MME101",
@@ -1001,6 +1017,7 @@ ME_SEM1 = [
 ]
 
 # 6. Civil Engineering (CV / CE) (Chemistry Group - Semester 1)
+# CONTROLS: Stores the ce sem1 value for this module.
 CE_SEM1 = [
     ME_SEM1[0],  # B25MME101 Multivariable Calculus
     {
@@ -1085,16 +1102,19 @@ CE_SEM1 = [
 ]
 
 
+# CONTROLS: Adds the initial branch, subject, and module records to the database.
 def seed_curriculum_data():
     """Seed official RRCE 2025 Scheme (Academic Year 2026-27) Semester 1 data."""
     # 1. Seed Branches
     for b in BRANCHES_DATA:
+        # CONTROLS: Stores the existing value for the seed curriculum data workflow.
         existing = db.session.get(Branch, b["code"])
         if not existing:
             db.session.add(Branch(code=b["code"], name=b["name"], is_active=True))
     db.session.commit()
 
     # Branch to course list mapping for Semester 1
+    # CONTROLS: Stores the branch map value for the seed curriculum data workflow.
     branch_map = {
         "CSE": CSE_ISE_SEM1,
         "ISE": CSE_ISE_SEM1,
@@ -1103,13 +1123,17 @@ def seed_curriculum_data():
         "ECE": ECE_SEM1,
         "ME": ME_SEM1,
         "CE": CE_SEM1,
+        "DS": [],
     }
 
     for b_code, course_list in branch_map.items():
         for c in course_list:
+            # CONTROLS: Stores the unique sub code value for the seed curriculum data workflow.
             unique_sub_code = f"{c['code']}-{b_code}"
+            # CONTROLS: Stores the subject value for the seed curriculum data workflow.
             subject = Subject.query.filter_by(code=unique_sub_code).first()
             if not subject:
+                # CONTROLS: Stores the subject value for the seed curriculum data workflow.
                 subject = Subject(
                     code=unique_sub_code,
                     name=c["name"],
@@ -1123,6 +1147,7 @@ def seed_curriculum_data():
 
             # Seed 5 modules
             for m in c["modules"]:
+                # CONTROLS: Stores the existing mod value for the seed curriculum data workflow.
                 existing_mod = Module.query.filter_by(
                     subject_id=subject.id,
                     module_number=m["module_number"],

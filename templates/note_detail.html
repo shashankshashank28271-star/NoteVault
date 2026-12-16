@@ -1,9 +1,14 @@
+{# Study note reading, download, rating, and study-tool page. #}
+{# Changes here can affect opening and studying an individual note. #}
+
 {% extends "base.html" %}
 
 {% block title %}{{ note.title }} | NoteVault{% endblock %}
 
 {% block content %}
+<!-- CONTROLS: Note reading panel on the note detail page. -->
 <section class="reader-page">
+    <!-- CONTROLS: Note reading panel on the note detail page. -->
     <header class="reader-heading">
         <div>
             <a class="reader-back-link" href="{{ url_for('find_notes') }}">← Back to materials</a>
@@ -11,14 +16,16 @@
                 <span class="resource-badge {{ note.resource_type|lower|replace(' ', '-') }}">{{ note.resource_type }}</span>
                 {% if note.exam_year %}<span class="exam-year-badge">{{ note.exam_year }} exam</span>{% endif %}
             </div>
-            <h1>{{ note.title }}</h1>
+            <h1 class="type-page-title">{{ note.title }}</h1>
             <p>{{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}</p>
         </div>
-        <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn">Download file</a>
+        <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn type-button">Download file</a>
     </header>
 
     <div class="reader-grid">
+        <!-- CONTROLS: Note reading panel on the note detail page. -->
         <section class="reader-pdf-panel">
+            <!-- CONTROLS: Note reading panel on the note detail page. -->
             <div class="reader-panel-heading">
                 <h2>Study material</h2>
                 <span>
@@ -29,12 +36,14 @@
             {% if pdf_url and note.content_type == "application/pdf" %}
                 <iframe class="reader-pdf-frame" src="{{ pdf_url }}" title="{{ note.title }} PDF"></iframe>
             {% elif note.content_type != "application/pdf" %}
+                <!-- CONTROLS: Empty-state message on the note detail page. -->
                 <div class="empty-state-box">
                     <h3>DOCX document</h3>
                     <p>Download the Word document to read it. Its extracted text is available to the study tools.</p>
                     <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn">Download DOCX</a>
                 </div>
             {% else %}
+                <!-- CONTROLS: Empty-state message on the note detail page. -->
                 <div class="empty-state-box">
                     <h3>PDF unavailable</h3>
                     <p>The document link could not be created. Please try again later.</p>
@@ -42,8 +51,11 @@
             {% endif %}
         </section>
 
+        <!-- CONTROLS: Note reading panel on the note detail page. -->
         <aside class="reader-tools-panel">
+            <!-- CONTROLS: Note reading panel on the note detail page. -->
             <section class="reader-tool-card">
+                <!-- CONTROLS: Note reading panel on the note detail page. -->
                 <div class="reader-panel-heading">
                     <h2>Community</h2>
                 </div>
@@ -60,6 +72,7 @@
                     <strong>Rate this material</strong>
                     {% if current_user.id != note.user_id %}
                         <div class="star-rating-buttons" id="starButtons">
+                            {# ITERATES: Shows each score from range(1, 6) on the note detail page. #}
                             {% for score in range(1, 6) %}
                                 <button type="button" class="star-btn {% if user_rating >= score %}active{% endif %}"
                                         data-score="{{ score }}" aria-label="{{ score }} stars">★</button>
@@ -72,7 +85,9 @@
                 </div>
             </section>
 
+            <!-- CONTROLS: Note reading panel on the note detail page. -->
             <section class="reader-tool-card scratchpad-card">
+                <!-- CONTROLS: Note reading panel on the note detail page. -->
                 <div class="reader-panel-heading">
                     <div>
                         <h2>My Revision Scratchpad</h2>
@@ -87,7 +102,9 @@
                 </div>
             </section>
 
+            <!-- CONTROLS: Note reading panel on the note detail page. -->
             <section class="reader-tool-card ai-tool-card">
+                <!-- CONTROLS: Note reading panel on the note detail page. -->
                 <div class="reader-panel-heading">
                     <div>
                         <h2>Study tools</h2>

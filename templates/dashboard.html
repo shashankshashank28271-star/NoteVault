@@ -1,46 +1,62 @@
+{# Student dashboard, uploads, syllabus progress, and contributors. #}
+{# Changes here can affect the main signed-in landing page. #}
+
 {% extends "base.html" %}
+{% from "_media.html" import site_image with context %}
 
 {% block title %}Dashboard | NoteVault{% endblock %}
 
 {% block content %}
 
+{# STORES: The user role value used by the dashboard page template. #}
 {% set user_role = user.role|default('student', true) %}
+{# STORES: The user name value used by the dashboard page template. #}
 {% set user_name = user.full_name|default('Student', true) %}
+{# STORES: The user email value used by the dashboard page template. #}
 {% set user_email = user.email|default('', true) %}
+{# STORES: The user branch value used by the dashboard page template. #}
 {% set user_branch = user.branch_code|default(user.branch|default('', true), true) %}
+{# STORES: The user semester value used by the dashboard page template. #}
 {% set user_semester = user.semester|default(0, true) %}
+{# STORES: The my notes value used by the dashboard page template. #}
 {% set my_notes = my_notes|default([], true) %}
+{# STORES: The recent notes value used by the dashboard page template. #}
 {% set recent_notes = recent_notes|default([], true) %}
+{# STORES: The top contributors value used by the dashboard page template. #}
 {% set top_contributors = top_contributors|default([], true) %}
+{# STORES: The syllabus progress value used by the dashboard page template. #}
 {% set syllabus_progress = syllabus_progress|default({}, true) %}
 
+<!-- CONTROLS: Dashboard panel on the dashboard page. -->
 <section class="dashboard">
 
     <div class="dashboard-header">
         <div>
-            <span class="dashboard-tag">
+            <span class="dashboard-tag type-badge">
                 {% if user_role == 'teacher' %}FACULTY DASHBOARD{% else %}STUDENT DASHBOARD{% endif %}
             </span>
-            <h1>Hello, {{ user_name }}! 👋</h1>
+            <h1 class="type-page-title">Hello, {{ user_name }}! 👋</h1>
             <p>Welcome to your personal NoteVault workspace for RRCE 2026–2027.</p>
         </div>
 
-        <div style="display: flex; gap: 12px; align-items: center;">
-            <a href="{{ url_for('upload_note') }}" class="primary-btn" style="padding: 10px 18px; font-size: 14px;">+ Upload Note</a>
+        <div class="dashboard-header-actions">
+            <a href="{{ url_for('upload_note') }}" class="primary-btn type-button dashboard-upload-link">+ Upload Note</a>
             <a href="{{ url_for('logout') }}" class="logout-btn">Logout ↗</a>
         </div>
     </div>
 
+    <!-- CONTROLS: Profile card on the dashboard page. -->
     <div class="profile-card">
         <div class="profile-avatar">
-            {% if user_role == 'teacher' %}👨‍🏫{% else %}🎓{% endif %}
+            {{ site_image("default_avatar", "", "media-avatar-image", user_name[:1]|upper) }}
         </div>
-        <div style="flex-grow: 1;">
+        <!-- CONTROLS: Profile card on the dashboard page. -->
+        <div class="profile-card-content">
             <h2>{{ user_name }}</h2>
             <p>{{ user_email }}</p>
             <span>
                 <strong>{{ user_branch }}</strong> · Semester {{ user_semester }} ·
-                <span style="text-transform: capitalize; color: var(--purple); font-weight: 700;">{{ user_role }}</span>
+                <span class="profile-role">{{ user_role }}</span>
             </span>
         </div>
         <div class="profile-metric">
@@ -50,14 +66,16 @@
     </div>
 
     <div class="dashboard-overview-grid">
+        <!-- CONTROLS: Dashboard panel on the dashboard page. -->
         <section class="dashboard-panel">
+            <!-- CONTROLS: Dashboard panel on the dashboard page. -->
             <div class="dashboard-panel-heading">
                 <h2>Syllabus progress</h2>
                 <span>{{ syllabus_progress.completed|default(0, true) }}/{{ syllabus_progress.total|default(0, true) }} modules</span>
             </div>
             <div class="overall-progress-track" role="progressbar"
                  aria-valuenow="{{ syllabus_progress.percent|default(0, true) }}" aria-valuemin="0" aria-valuemax="100">
-                <span style="width: {{ syllabus_progress.percent|default(0, true) }}%"></span>
+                <span style="--progress-width: {{ syllabus_progress.percent|default(0, true) }}%"></span>
             </div>
             <p>
                 {% if syllabus_progress.total|default(0, true) %}
@@ -69,7 +87,9 @@
             <a href="{{ url_for('syllabus') }}" class="text-action">Continue syllabus tracking →</a>
         </section>
 
+        <!-- CONTROLS: Dashboard panel on the dashboard page. -->
         <section class="dashboard-panel">
+            <!-- CONTROLS: Dashboard panel on the dashboard page. -->
             <div class="dashboard-panel-heading">
                 <h2>Top RRCE Contributors</h2>
                 <a href="{{ url_for('note_requests') }}" class="text-action">Note requests →</a>
@@ -84,7 +104,7 @@
         </section>
     </div>
 
-    <h2 class="dashboard-title">Your Academic Hub</h2>
+    <h2 class="dashboard-title type-card-title">Your Academic Hub</h2>
 
     <div class="dashboard-grid">
 
@@ -120,15 +140,21 @@
 
     </div>
 
+    <!-- CONTROLS: Dashboard panel on the dashboard page. -->
     <section class="dashboard-panel my-uploaded-notes-panel">
+        <!-- CONTROLS: Dashboard panel on the dashboard page. -->
         <div class="dashboard-panel-heading">
             <h2>My Uploaded Notes</h2>
             <span>{{ my_notes|length }} notes</span>
         </div>
         {% if my_notes %}
+            <!-- CONTROLS: Div content on the dashboard page. -->
             <div class="notes-feed-grid">
+                {# ITERATES: Shows each note from my_notes on the dashboard page. #}
                 {% for note in my_notes %}
+                    <!-- CONTROLS: Study note card on the dashboard page. -->
                     <div class="note-feed-card">
+                        <!-- CONTROLS: Upload form or file controls on the dashboard page. -->
                         <div class="note-card-badge {{ note.uploader_role|default('student', true) }}">
                             {{ '⭐ Faculty Note' if note.uploader_role|default('student', true) == 'teacher' else '🎓 Student Note' }}
                         </div>
@@ -138,8 +164,9 @@
                         </p>
                         <div class="dashboard-note-actions">
                             <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}" class="note-action-btn">View Note</a>
+                            <!-- CONTROLS: Dashboard panel on the dashboard page. -->
                             <form method="POST" action="{{ url_for('delete_note', note_id=note.id|default(0, true)) }}"
-                                  style="display:inline;"
+                                  class="dashboard-note-delete-form"
                                   onsubmit="return confirm('Delete this note from NoteVault?');">
                                 <button type="submit" class="delete-note-button">Delete</button>
                             </form>
@@ -154,16 +181,20 @@
     </section>
 
     <!-- Recent Community Notes -->
-    <div style="margin-top: 50px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-            <h2 class="dashboard-title" style="margin-bottom: 0;">Recently Shared Notes</h2>
-            <a href="{{ url_for('find_notes') }}" style="color: var(--purple); font-weight: 700; font-size: 14px;">Browse All →</a>
+    <div class="dashboard-recent-section">
+        <div class="dashboard-recent-heading">
+            <h2 class="dashboard-title dashboard-recent-title type-card-title">Recently Shared Notes</h2>
+            <a href="{{ url_for('find_notes') }}" class="dashboard-browse-link">Browse All →</a>
         </div>
 
         {% if recent_notes %}
+            <!-- CONTROLS: Div content on the dashboard page. -->
             <div class="notes-feed-grid">
+                {# ITERATES: Shows each note from recent_notes on the dashboard page. #}
                 {% for note in recent_notes %}
+                    <!-- CONTROLS: Study note card on the dashboard page. -->
                     <div class="note-feed-card">
+                        <!-- CONTROLS: Upload form or file controls on the dashboard page. -->
                         <div class="note-card-badge {{ note.uploader_role|default('student', true) }}">
                             {{ '⭐ Faculty Note' if note.uploader_role|default('student', true) == 'teacher' else '🎓 Student Note' }}
                         </div>
@@ -171,6 +202,7 @@
                         <p class="note-feed-meta">
                             {{ note.subject_code|default('', true) }} · {{ note.module_number|default('', true) }}
                         </p>
+                        <!-- CONTROLS: Study note card on the dashboard page. -->
                         <div class="note-feed-footer">
                             <span class="note-rating">⭐ {{ note.average_rating|default(0, true) }} ({{ note.rating_count|default(0, true) }})</span>
                             {% if note.page_count|default(0, true) %}<span class="note-pages">{{ note.page_count }} pages</span>{% endif %}
@@ -181,11 +213,12 @@
                 {% endfor %}
             </div>
         {% else %}
+            <!-- CONTROLS: Empty-state message on the dashboard page. -->
             <div class="empty-state-box">
-                <span style="font-size: 40px;">📂</span>
+                {{ site_image("empty_notes_illustration", "Study materials illustration", "dashboard-empty-illustration", "📚") }}
                 <h3>No notes uploaded yet</h3>
                 <p>Be the first in your branch to share notes and help fellow students!</p>
-                <a href="{{ url_for('upload_note') }}" class="primary-btn" style="margin-top: 15px;">+ Upload First Note</a>
+                <a href="{{ url_for('upload_note') }}" class="primary-btn dashboard-empty-action">+ Upload First Note</a>
             </div>
         {% endif %}
     </div>

@@ -3,7 +3,7 @@
   "functions": {
     "app.py": {
       "maxDuration": 60,
-      "excludeFiles": "{tests/**,uploads/**,instance/**,.venv/**}"
+      "excludeFiles": "{tests/**,instance/**,.venv/**}"
     }
   },
   "headers": [

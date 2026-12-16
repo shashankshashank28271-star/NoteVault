@@ -1,9 +1,11 @@
+# Flask application entry point for NoteVault pages, routes, and APIs.
+# Changes here can affect accounts, notes, uploads, the dashboard, syllabus, and community features.
+
 """
 NoteVault — Academic Notes Sharing Platform (RRCE)
 Flask application for academic resources, syllabus tracking, and community contributions.
 """
 
-import hashlib
 import json
 import os
 import re
@@ -29,11 +31,8 @@ from flask import (
     redirect,
     render_template,
     request,
-    Response,
     send_file,
-    send_from_directory,
     session,
-    stream_with_context,
     url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -49,6 +48,7 @@ from curriculum import (
     seed_curriculum_data,
     subject_catalog_data,
 )
+from branding import SITE_IMAGES
 from models import (
     Branch,
     CommunityLike,
@@ -84,6 +84,7 @@ from services.auth_service import (
 )
 from services.note_repository import (
     get_note_record,
+    get_notes_for_uploader,
     insert_note_record,
     remove_note_record,
     set_note_active,
@@ -98,54 +99,60 @@ from services.moderation_service import (
     validate_community_content,
 )
 from services.storage_service import (
+    MAX_UPLOAD_SIZE_BYTES,
     create_community_image_url,
+    create_note_upload_url,
     create_pdf_url,
     delete_community_image,
     delete_pdf,
-    delete_google_drive_file,
-    download_google_drive_file,
-    google_drive_upload_configuration,
+    download_pdf,
     log_note_activity,
-    make_google_drive_file_public,
     upload_community_image,
-    upload_file,
-    verify_google_drive_file,
-    validate_document_signature,
 )
+from services.ai_service import extract_document_text
 
 # ==================================================
 # 1. APPLICATION SETUP & CONFIGURATION
 # ==================================================
 
 load_dotenv()
+# CONTROLS: Stores the absolute project folder path for this module.
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+# CONTROLS: Stores the is vercel value for this module.
 IS_VERCEL = bool(os.environ.get("VERCEL"))
+# CONTROLS: Stores the secret key value for this module.
 SECRET_KEY = (
     os.environ.get("NOTEVAULT_SECRET_KEY")
     or os.environ.get("SECRET_KEY")
     or "notevault-prod-static-key-2026"
 )
+# CONTROLS: Stores the configured database connection for this module.
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
+    # CONTROLS: Stores the configured database connection for this module.
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 if DATABASE_URL and DATABASE_URL.startswith("postgresql://"):
+    # CONTROLS: Stores the configured database connection for this module.
     DATABASE_URL = DATABASE_URL.replace(
         "postgresql://",
         "postgresql+psycopg://",
         1,
     )
+# CONTROLS: Stores the instance dir value for this module.
 INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
-UPLOAD_FOLDER = (
-    "/tmp/uploads"
-    if IS_VERCEL
-    else os.path.join(BASE_DIR, "uploads", "notes")
-)
-MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB max document size
+# CONTROLS: Stores the max file size bytes value for this module.
+MAX_FILE_SIZE_BYTES = MAX_UPLOAD_SIZE_BYTES
+# CONTROLS: Stores the semester options value for this module.
 SEMESTER_OPTIONS = [f"Sem {number}" for number in range(1, 9)]
-BRANCH_OPTIONS = ("CSE", "ISE", "ECE", "AIML", "ME", "CV", "EEE")
+# CONTROLS: Stores the branch options value for this module.
+BRANCH_OPTIONS = ("CSE", "ISE", "ECE", "AIML", "DS", "ME", "CV", "EEE")
+# CONTROLS: Stores the resource types value for this module.
 RESOURCE_TYPES = ("Study Notes", "PYQ Paper", "Lab Manual")
+# CONTROLS: Stores the academic year options value for this module.
 ACADEMIC_YEAR_OPTIONS = ("1st Year", "2nd Year", "3rd Year", "4th Year")
+# CONTROLS: Stores the password special characters value for this module.
 PASSWORD_SPECIAL_CHARACTERS = '!@#$%^&*(),.?":{}|<>_-+='
+# CONTROLS: Stores the community branches value for this module.
 COMMUNITY_BRANCHES = tuple(
     {
         "code": "CV" if branch["code"] == "CE" else branch["code"],
@@ -153,22 +160,28 @@ COMMUNITY_BRANCHES = tuple(
     }
     for branch in BRANCHES_DATA
 )
+# CONTROLS: Stores the community branch codes value for this module.
 COMMUNITY_BRANCH_CODES = {branch["code"] for branch in COMMUNITY_BRANCHES}
 
 
+# CONTROLS: Converts branch input to a supported community branch code.
 def normalize_community_branch(value):
+    # CONTROLS: Stores the selected academic branch code for the normalize community branch workflow.
     branch_code = str(value or "").strip().upper()
     if branch_code == "CE":
+        # CONTROLS: Stores the selected academic branch code for the normalize community branch workflow.
         branch_code = "CV"
     return branch_code if branch_code in COMMUNITY_BRANCH_CODES else None
 
 
 if not IS_VERCEL:
     os.makedirs(INSTANCE_DIR, exist_ok=True)
-    os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+# CONTROLS: Stores the Flask application instance for this module.
 app = Flask(__name__)
+# CONTROLS: Stores the secret key value for this module.
 app.secret_key = SECRET_KEY
+# CONTROLS: Stores the sqlite database uri value for this module.
 sqlite_database_uri = (
     "sqlite:////tmp/notevault.db"
     if IS_VERCEL
@@ -178,7 +191,6 @@ app.config.update(
     SECRET_KEY=SECRET_KEY,
     SQLALCHEMY_DATABASE_URI=DATABASE_URL or sqlite_database_uri,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
-    UPLOAD_FOLDER=UPLOAD_FOLDER,
     MAX_CONTENT_LENGTH=MAX_FILE_SIZE_BYTES,
     SESSION_PERMANENT=True,
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
@@ -190,24 +202,32 @@ app.config.update(
 
 db.init_app(app)
 
+# CONTROLS: Stores the rate limit lock value for this module.
 _RATE_LIMIT_LOCK = Lock()
+# CONTROLS: Stores the rate limit buckets value for this module.
 _RATE_LIMIT_BUCKETS = {}
+# CONTROLS: Stores the rate limit last prune value for this module.
 _RATE_LIMIT_LAST_PRUNE = 0.0
 
 
+# CONTROLS: Return seconds until retry is allowed, or None when under the limit.
 def consume_rate_limit(scope, identity, limit, window_seconds):
     """Return seconds until retry is allowed, or None when under the limit."""
     if app.testing:
         return None
 
     global _RATE_LIMIT_LAST_PRUNE
+    # CONTROLS: Stores the now value for the consume rate limit workflow.
     now = monotonic()
+    # CONTROLS: Stores the key value for the consume rate limit workflow.
     key = (str(scope), str(identity))
     with _RATE_LIMIT_LOCK:
+        # CONTROLS: Stores the bucket value for the consume rate limit workflow.
         bucket = _RATE_LIMIT_BUCKETS.setdefault(
             key,
             {"timestamps": deque(), "window": window_seconds},
         )
+        # CONTROLS: Stores the timestamps value for the consume rate limit workflow.
         timestamps = bucket["timestamps"]
         while timestamps and now - timestamps[0] >= window_seconds:
             timestamps.popleft()
@@ -217,16 +237,19 @@ def consume_rate_limit(scope, identity, limit, window_seconds):
         timestamps.append(now)
         if now - _RATE_LIMIT_LAST_PRUNE >= 60:
             for bucket_key, stored in list(_RATE_LIMIT_BUCKETS.items()):
+                # CONTROLS: Stores the stored times value for the consume rate limit workflow.
                 stored_times = stored["timestamps"]
                 while stored_times and now - stored_times[0] >= stored["window"]:
                     stored_times.popleft()
                 if not stored_times:
                     _RATE_LIMIT_BUCKETS.pop(bucket_key, None)
+            # CONTROLS: Stores the rate limit last prune value for the consume rate limit workflow.
             _RATE_LIMIT_LAST_PRUNE = now
 
     return None
 
 
+# CONTROLS: Reads the request IP address used for rate-limit checks.
 def request_client_ip():
     return request.remote_addr or (
         request.access_route[0] if request.access_route else "unknown"
@@ -234,8 +257,10 @@ def request_client_ip():
 
 
 @app.after_request
+# CONTROLS: Adds browser cache headers to static files.
 def cache_static_assets(response):
     if request.endpoint == "static":
+        # CONTROLS: Stores the cache control value for the cache static assets workflow.
         response.headers["Cache-Control"] = "public, max-age=3600"
     return response
 
@@ -245,15 +270,18 @@ def cache_static_assets(response):
 # ==================================================
 
 
+# CONTROLS: Upgrade the existing SQLite database without dropping user data.
 def migrate_existing_schema():
     """Upgrade the existing SQLite database without dropping user data."""
     if not app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:"):
         return
+    # CONTROLS: Stores the database path value for the migrate existing schema workflow.
     database_path = os.path.join(INSTANCE_DIR, "notevault.db")
     with sqlite3.connect(database_path, timeout=30) as connection:
         connection.execute("PRAGMA foreign_keys = OFF")
         connection.execute("BEGIN IMMEDIATE")
         try:
+            # CONTROLS: Stores the user columns value for the migrate existing schema workflow.
             user_columns = {
                 row[1] for row in connection.execute("PRAGMA table_info(users)")
             }
@@ -270,16 +298,23 @@ def migrate_existing_schema():
                     "ON users (auth_user_id)"
                 )
 
+            # CONTROLS: Stores the user columns value for the migrate existing schema workflow.
             user_columns = {
                 row[1] for row in connection.execute("PRAGMA table_info(users)")
             }
             if "points" in user_columns:
                 connection.execute("ALTER TABLE users DROP COLUMN points")
 
+
+            # CONTROLS: Stores the note info value for the migrate existing schema workflow.
             note_info = list(connection.execute("PRAGMA table_info(notes)"))
+            # CONTROLS: Stores the note columns value for the migrate existing schema workflow.
             note_columns = {row[1] for row in note_info}
+            # CONTROLS: Stores the module id info value for the migrate existing schema workflow.
             module_id_info = next((row for row in note_info if row[1] == "module_id"), None)
+            # CONTROLS: Stores the module id is required value for the migrate existing schema workflow.
             module_id_is_required = bool(module_id_info and module_id_info[3])
+            # CONTROLS: Stores the required columns value for the migrate existing schema workflow.
             required_columns = {
                 "semester",
                 "branch",
@@ -334,6 +369,7 @@ def migrate_existing_schema():
                 """
             )
 
+            # CONTROLS: Stores the computed values value for the migrate existing schema workflow.
             computed_values = {
                 "semester": (
                     "COALESCE((SELECT 'Sem ' || s.semester FROM modules m "
@@ -366,6 +402,7 @@ def migrate_existing_schema():
                 "upvotes": "0",
                 "downloads": "0",
             }
+            # CONTROLS: Stores the destination columns value for the migrate existing schema workflow.
             destination_columns = (
                 "id", "title", "description", "module_id", "user_id", "uploader_role",
                 "semester", "branch", "subject_code", "module_number", "resource_type",
@@ -373,6 +410,7 @@ def migrate_existing_schema():
                 "content_type",
                 "file_hash", "page_count", "upvotes", "downloads", "is_verified", "created_at",
             )
+            # CONTROLS: Stores the source expressions value for the migrate existing schema workflow.
             source_expressions = []
             for column in destination_columns:
                 if column == "module_id" and module_id_is_required:
@@ -412,15 +450,19 @@ def migrate_existing_schema():
             connection.execute("PRAGMA foreign_keys = ON")
 
 
+
 with app.app_context():
     db.create_all()
     migrate_existing_schema()
-    if Branch.query.count() == 0:
-        app.logger.info("Database empty. Seeding RRCE 2026-2027 curriculum...")
+    # CONTROLS: Stores the seeded branch codes value for this module.
+    seeded_branch_codes = {branch.code for branch in Branch.query.all()}
+    if not {branch["code"] for branch in BRANCHES_DATA}.issubset(seeded_branch_codes):
+        app.logger.info("Seeding missing curriculum branches and subjects...")
         seed_curriculum_data()
 
 
 @app.cli.command("init-db")
+# CONTROLS: CLI helper to recreate and seed the database.
 def init_db_command():
     """CLI helper to recreate and seed the database."""
     db.drop_all()
@@ -433,88 +475,12 @@ def init_db_command():
 # 3. PDF VALIDATION HELPER
 # ==================================================
 
-def validate_upload_file(file_storage):
-    """Validate a PDF or DOCX upload and extract its plain text locally."""
-    if not file_storage or not file_storage.filename:
-        return False, "No file was selected for upload.", None
-
-    filename = secure_filename(file_storage.filename.strip())
-    if not filename:
-        return False, "The selected filename is invalid.", None
-    _, extension = os.path.splitext(filename)
-    extension = extension.lower()
-    if extension not in {".pdf", ".docx"}:
-        return False, "Invalid file format. Only PDF and DOCX documents are permitted.", None
-
-    file_bytes = file_storage.read()
-    file_size = len(file_bytes)
-    file_storage.seek(0)
-
-    if file_size == 0:
-        return False, "The selected file is empty (0 bytes).", None
-
-    if file_size > MAX_FILE_SIZE_BYTES:
-        max_mb = MAX_FILE_SIZE_BYTES // (1024 * 1024)
-        return False, f"File exceeds the maximum allowed size of {max_mb} MB.", None
-
-    try:
-        validate_document_signature(filename, file_bytes)
-    except ValueError as error:
-        return False, str(error), None
-
-    sha256_hash = hashlib.sha256(file_bytes).hexdigest()
-    try:
-        if extension == ".pdf":
-            import pymupdf as fitz
-            from pypdf import PdfReader
-
-            with fitz.open(stream=file_bytes, filetype="pdf") as document:
-                if document.is_encrypted:
-                    return False, "Password-protected PDFs cannot be uploaded.", None
-                page_count = document.page_count
-                if page_count < 1:
-                    return False, "The PDF file contains no pages.", None
-                document.load_page(0).get_text("text")
-            reader = PdfReader(BytesIO(file_bytes), strict=False)
-            if reader.is_encrypted:
-                return False, "Password-protected PDFs cannot be uploaded.", None
-            extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages)
-            content_type = "application/pdf"
-        else:
-            from docx import Document
-
-            document = Document(BytesIO(file_bytes))
-            text_parts = [paragraph.text for paragraph in document.paragraphs]
-            text_parts.extend(
-                cell.text
-                for table in document.tables
-                for row in table.rows
-                for cell in row.cells
-            )
-            extracted_text = "\n".join(part for part in text_parts if part.strip())
-            page_count = 0
-            content_type = (
-                "application/vnd.openxmlformats-officedocument."
-                "wordprocessingml.document"
-            )
-    except Exception:
-        kind = "PDF" if extension == ".pdf" else "DOCX"
-        return False, f"{kind} verification failed: The file is corrupted or unreadable.", None
-
-    return True, None, {
-        "page_count": page_count,
-        "file_size": file_size,
-        "file_hash": sha256_hash,
-        "original_filename": filename,
-        "content_type": content_type,
-        "extracted_text": extracted_text,
-    }
-
 
 # ==================================================
 # 4. AUTHENTICATION & HELPERS
 # ==================================================
 
+# CONTROLS: Returns the student account associated with the current browser session.
 def get_current_user():
     """Build the current user from the signed session, migrating legacy sessions once."""
     if getattr(g, "_current_user_loaded", False):
@@ -522,14 +488,19 @@ def get_current_user():
 
     if not session.get("user_id"):
         restore_auth_session_from_cookie()
+    # CONTROLS: Stores the student account identifier for the get current user workflow.
     user_id = session.get("user_id")
+    # CONTROLS: Stores the account email address for the get current user workflow.
     email = str(session.get("email") or "").strip().lower()
 
+    # CONTROLS: Stores the local user id value for the get current user workflow.
     local_user_id = session.get("local_user_id")
 
     if user_id and email and not local_user_id:
+        # CONTROLS: Stores the signed-in identity details for the get current user workflow.
         identity = auth_identity_from_cookie()
         if identity and identity["user_id"] == str(user_id):
+            # CONTROLS: Stores the local user id value for the get current user workflow.
             local_user_id = identity.get("local_user_id")
             for key in (
                 "full_name",
@@ -540,13 +511,18 @@ def get_current_user():
                 "academic_year",
             ):
                 if key not in session and identity.get(key) is not None:
+                    # CONTROLS: Stores the stored value value for the get current user workflow.
                     session[key] = identity[key]
             if local_user_id:
+                # CONTROLS: Stores the local user id value for the get current user workflow.
                 session["local_user_id"] = local_user_id
 
     if user_id and email and local_user_id:
+        # CONTROLS: Stores the selected academic branch code for the get current user workflow.
         branch_code = normalize_community_branch(session.get("branch"))
+        # CONTROLS: Stores the semester value for the get current user workflow.
         semester = parse_semester_number(session.get("semester")) or 1
+        # CONTROLS: Stores the user value for the get current user workflow.
         user = SimpleNamespace(
             id=int(local_user_id),
             auth_user_id=None if str(user_id).isdecimal() else str(user_id),
@@ -561,8 +537,10 @@ def get_current_user():
         )
     elif user_id and email:
         # Older signed identities predate local_user_id; resolve and persist it once.
+        # CONTROLS: Stores the user value for the get current user workflow.
         user = _resolve_local_user(user_id, email)
         if user:
+            # CONTROLS: Stores the legacy profile value for the get current user workflow.
             legacy_profile = {
                 key: session.get(key)
                 for key in (
@@ -581,9 +559,12 @@ def get_current_user():
             )
             for key, value in legacy_profile.items():
                 if value is not None:
+                    # CONTROLS: Stores the stored value value for the get current user workflow.
                     session[key] = value
     else:
+        # CONTROLS: Stores the signed-in identity details for the get current user workflow.
         identity = signed_identity_from_cookies()
+        # CONTROLS: Stores the user value for the get current user workflow.
         user = (
             _resolve_local_user(identity["user_id"], identity["email"])
             if identity
@@ -592,11 +573,14 @@ def get_current_user():
         if user and identity:
             set_authenticated_session(user, identity["email"])
 
+    # CONTROLS: Stores the current user value for the get current user workflow.
     g._current_user = user
+    # CONTROLS: Stores the current user loaded value for the get current user workflow.
     g._current_user_loaded = True
     return user
 
 
+# CONTROLS: Check the signed Flask session without resolving the local user record.
 def has_authenticated_session():
     """Check the signed Flask session without resolving the local user record."""
     if not session.get("user_id"):
@@ -608,10 +592,12 @@ def has_authenticated_session():
     )
 
 
+# CONTROLS: Resolves local user for the current NoteVault workflow.
 def _resolve_local_user(user_id, email):
     if isinstance(user_id, int) or (
         isinstance(user_id, str) and user_id.isdecimal()
     ):
+        # CONTROLS: Stores the user value for the resolve local user workflow.
         user = db.session.get(User, int(user_id))
         if user and (not email or user.email.strip().lower() == email):
             return user
@@ -619,9 +605,11 @@ def _resolve_local_user(user_id, email):
 
     if not isinstance(user_id, str) or not user_id or not email:
         return None
+    # CONTROLS: Stores the user value for the resolve local user workflow.
     user = User.query.filter_by(auth_user_id=user_id).first()
     if user and user.email.strip().lower() == email:
         return user
+    # CONTROLS: Stores the user value for the resolve local user workflow.
     user = User.query.filter_by(email=email).first()
     if user and (
         not user.auth_user_id or user.auth_user_id == user_id
@@ -630,7 +618,9 @@ def _resolve_local_user(user_id, email):
     return None
 
 
+# CONTROLS: Checks whether pending onboarding session is true for the current request.
 def has_pending_onboarding_session():
+    # CONTROLS: Stores the student account identifier for the has pending onboarding session workflow.
     user_id = session.get("user_id")
     return bool(
         isinstance(user_id, str)
@@ -643,27 +633,39 @@ def has_pending_onboarding_session():
     )
 
 
+# CONTROLS: Reads the semester number from a form or profile value.
 def parse_semester_number(raw_value):
+    # CONTROLS: Stores the match value for the parse semester number workflow.
     match = re.fullmatch(r"(?:SEM(?:ESTER)?\s*)?([1-8])", str(raw_value or "").strip(), re.I)
     return int(match.group(1)) if match else None
 
 
+
+# CONTROLS: Formats a semester value for display on the website.
 def semester_label(raw_value):
+    # CONTROLS: Stores the number value for the semester label workflow.
     number = parse_semester_number(raw_value)
     return f"Sem {number}" if number else None
 
 
+# CONTROLS: Converts branch input to the code used by the curriculum.
 def normalize_branch(raw_value):
+    # CONTROLS: Stores the branch value for the normalize branch workflow.
     branch = str(raw_value or "").strip().upper()
     return branch if branch in BRANCH_OPTIONS else None
 
 
+
+# CONTROLS: Maps a community branch to the curriculum branch code.
 def curriculum_branch_code(branch):
     return "CE" if branch == "CV" else branch
 
 
+# CONTROLS: Normalizes a subject code for curriculum lookups.
 def base_subject_code(code, branch_code=None):
+    # CONTROLS: Stores the code value for the base subject code workflow.
     code = str(code or "").strip().upper()
+    # CONTROLS: Stores the suffixes value for the base subject code workflow.
     suffixes = {branch_code, "CE" if branch_code == "CV" else branch_code}
     for suffix in suffixes:
         if suffix and code.endswith(f"-{suffix}"):
@@ -671,17 +673,26 @@ def base_subject_code(code, branch_code=None):
     return code
 
 
+
+# CONTROLS: Builds the subject choices used by academic forms.
 def curriculum_subject_catalog():
     """Return curriculum subject choices for the branch/semester selectors."""
     return subject_catalog_data()
 
 
+
+# CONTROLS: Returns subject choices for the selected branch and semester.
 def subject_choices_for(catalog, branch=None, semester=None):
+    # CONTROLS: Stores the branches value for the subject choices for workflow.
     branches = (branch,) if branch else BRANCH_OPTIONS
+    # CONTROLS: Stores the choices value for the subject choices for workflow.
     choices = []
+    # CONTROLS: Stores the seen codes value for the subject choices for workflow.
     seen_codes = set()
     for branch_code in branches:
+        # CONTROLS: Stores the branch catalog value for the subject choices for workflow.
         branch_catalog = catalog.get(branch_code, {})
+        # CONTROLS: Stores the semesters value for the subject choices for workflow.
         semesters = (semester,) if semester else SEMESTER_OPTIONS
         for semester_label_value in semesters:
             for subject in branch_catalog.get(semester_label_value, []):
@@ -691,66 +702,52 @@ def subject_choices_for(catalog, branch=None, semester=None):
     return choices
 
 
+
+# CONTROLS: Converts a submitted resource type to a supported value.
 def normalize_resource_type(raw_value):
+    # CONTROLS: Stores the value value for the normalize resource type workflow.
     value = str(raw_value or "").strip()
+    # CONTROLS: Stores the legacy map value for the normalize resource type workflow.
     legacy_map = {
         "notes": "Study Notes",
         "pyq": "PYQ Paper",
         "important_questions": "Study Notes",
     }
+    # CONTROLS: Stores the value value for the normalize resource type workflow.
     value = legacy_map.get(value.lower(), value)
     return value if value in RESOURCE_TYPES else None
 
 
+
+# CONTROLS: Prepares a safe storage error message without exposing configured secrets.
 def storage_error_reason(error):
+    # CONTROLS: Stores the reason value for the storage error reason workflow.
     reason = str(error).strip() or type(error).__name__
     for variable in ("SUPABASE_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
+        # CONTROLS: Stores the secret value for the storage error reason workflow.
         secret = os.getenv(variable)
         if secret:
+            # CONTROLS: Stores the reason value for the storage error reason workflow.
             reason = reason.replace(secret, "[redacted]")
     return " ".join(reason.split())[:300]
 
 
+
+# CONTROLS: Creates and caches a fresh signed URL for viewing a stored note.
 def resolve_note_pdf_url(note):
-    if note.file_path.startswith("drive:"):
-        file_id = note.file_path.removeprefix("drive:")
-        return f"https://drive.google.com/file/d/{file_id}/preview"
-    if note.file_path.startswith("notes/"):
-        signed_url = create_pdf_url(note.file_path)
-        if note.file_url != signed_url:
-            note.file_url = signed_url
-            db.session.commit()
-        return signed_url
-    return url_for("preview_note_pdf", note_id=note.id, _external=True)
+    # CONTROLS: Stores the temporary Supabase upload URL for the resolve note pdf url workflow.
+    signed_url = create_pdf_url(note.file_path)
+    if note.file_url != signed_url:
+        # CONTROLS: Stores the file url value for the resolve note pdf url workflow.
+        note.file_url = signed_url
+        db.session.commit()
+    return signed_url
 
 
-def drive_note_response(note, as_attachment=False):
-    file_id = note.file_path.removeprefix("drive:")
-    drive_response = download_google_drive_file(file_id)
-    safe_name = secure_filename(note.original_filename) or "study-material"
-
-    def stream_document():
-        try:
-            for chunk in drive_response.iter_content(chunk_size=64 * 1024):
-                if chunk:
-                    yield chunk
-        finally:
-            drive_response.close()
-
-    response = Response(
-        stream_with_context(stream_document()),
-        mimetype=note.content_type,
-    )
-    response.headers["Content-Disposition"] = (
-        f'{"attachment" if as_attachment else "inline"}; filename="{safe_name}"'
-    )
-    response.headers["Content-Length"] = str(note.file_size)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    return response
-
-
+# CONTROLS: Loads the current contributor ranking for the Dashboard.
 def contributor_data():
     try:
+        # CONTROLS: Stores the ranked list of note contributors for the contributor data workflow.
         contributors = get_top_contributors()
         if not isinstance(contributors, list):
             raise TypeError("Top contributors query did not return a list")
@@ -760,9 +757,11 @@ def contributor_data():
         return [], "Top contributors are temporarily unavailable."
 
 
+# CONTROLS: Enforce authentication on protected routes.
 def login_required(f):
     """Enforce authentication on protected routes."""
     @wraps(f)
+    # CONTROLS: Checks authentication before allowing access to a protected page.
     def decorated_function(*args, **kwargs):
         if not session.get("user_id"):
             restore_auth_session_from_cookie()
@@ -778,21 +777,27 @@ def login_required(f):
 
 
 @app.context_processor
+# CONTROLS: Make current_user and is_authenticated available across all templates.
 def inject_user_context():
     """Make current_user and is_authenticated available across all templates."""
+    # CONTROLS: Stores the user value for the inject user context workflow.
     user = g._current_user if getattr(g, "_current_user_loaded", False) else None
     return {
         "current_user": user,
         "is_authenticated": has_authenticated_session(),
+        "images": SITE_IMAGES,
     }
 
 
 @app.template_filter("relative_time")
+# CONTROLS: Formats a timestamp as a relative age such as minutes or days ago.
 def relative_time(value):
     if not value:
         return ""
     if value.tzinfo is None:
+        # CONTROLS: Stores the value value for the relative time workflow.
         value = value.replace(tzinfo=timezone.utc)
+    # CONTROLS: Stores the elapsed value for the relative time workflow.
     elapsed = max(0, int((datetime.now(timezone.utc) - value).total_seconds()))
     if elapsed < 60:
         return f"{elapsed}s ago"
@@ -808,26 +813,34 @@ def relative_time(value):
 
 
 @app.template_filter("community_branch")
+# CONTROLS: Returns the readable name for a community branch.
 def community_branch_label(branch_code):
     if branch_code in {"CV", "CE"}:
         return "Civil"
     return branch_code or "Branch"
 
 
+
 @app.template_filter("initials")
+# CONTROLS: Creates the initials shown when a student has no avatar image.
 def user_initials(full_name):
     return "".join(
         name[0] for name in str(full_name or "").split()[:2]
     ).upper() or "?"
 
 
+
+# CONTROLS: Reads a requested value from a Supabase authentication response.
 def auth_response_value(response, key):
     if isinstance(response, dict):
         return response.get(key)
     return getattr(response, key, None)
 
 
+
+# CONTROLS: Converts an authentication error into a safe message for the user.
 def auth_error_message(error):
+    # CONTROLS: Stores the message value for the auth error message workflow.
     message = str(error).strip() or type(error).__name__
     for variable in (
         "NOTEVAULT_SECRET_KEY",
@@ -835,15 +848,19 @@ def auth_error_message(error):
         "SUPABASE_ANON_KEY",
         "SUPABASE_KEY",
     ):
+        # CONTROLS: Stores the secret value for the auth error message workflow.
         secret = os.getenv(variable)
         if secret:
+            # CONTROLS: Stores the message value for the auth error message workflow.
             message = message.replace(secret, "[redacted]")
+    # CONTROLS: Stores the message value for the auth error message workflow.
     message = re.sub(
         r"(?i)\b(access_token|refresh_token|code_verifier|auth_code|token_hash)"
         r"([=:]\s*)[^\s&,\"']+",
         r"\1\2[redacted]",
         message,
     )
+    # CONTROLS: Stores the message value for the auth error message workflow.
     message = re.sub(
         r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
         "[redacted-token]",
@@ -852,12 +869,18 @@ def auth_error_message(error):
     return " ".join(message.split())[:500]
 
 
+# CONTROLS: Handles local user from profile for the current NoteVault workflow.
 def _local_user_from_profile(profile, supabase_user_id, email):
+    # CONTROLS: Stores the student display name for the local user from profile workflow.
     full_name = str(profile.get("full_name") or "").strip()
+    # CONTROLS: Stores the selected academic branch code for the local user from profile workflow.
     branch_code = str(profile.get("branch") or "").strip().upper()
     if branch_code == "CV":
+        # CONTROLS: Stores the selected academic branch code for the local user from profile workflow.
         branch_code = "CE"
+    # CONTROLS: Stores the semester value for the local user from profile workflow.
     semester = parse_semester_number(profile.get("semester"))
+    # CONTROLS: Stores the academic year value for the local user from profile workflow.
     academic_year = academic_year_for_semester(semester) if semester else None
     if (
         not full_name
@@ -868,10 +891,13 @@ def _local_user_from_profile(profile, supabase_user_id, email):
     ):
         raise ValueError("The saved profile is missing valid onboarding information.")
 
+    # CONTROLS: Stores the user value for the local user from profile workflow.
     user = User.query.filter_by(auth_user_id=supabase_user_id).first()
     if not user:
+        # CONTROLS: Stores the user value for the local user from profile workflow.
         user = User.query.filter_by(email=email).first()
     if not user:
+        # CONTROLS: Stores the user value for the local user from profile workflow.
         user = User(
             full_name=full_name,
             email=email,
@@ -880,37 +906,56 @@ def _local_user_from_profile(profile, supabase_user_id, email):
         )
         db.session.add(user)
 
+    # CONTROLS: Stores the Supabase account identifier for the local user from profile workflow.
     user.auth_user_id = supabase_user_id
+    # CONTROLS: Stores the account email address for the local user from profile workflow.
     user.email = email
+    # CONTROLS: Stores the student display name for the local user from profile workflow.
     user.full_name = full_name
+    # CONTROLS: Stores the selected academic branch code for the local user from profile workflow.
     user.branch_code = branch_code
+    # CONTROLS: Stores the semester value for the local user from profile workflow.
     user.semester = semester
+    # CONTROLS: Stores the academic year value for the local user from profile workflow.
     user.academic_year = academic_year
     db.session.commit()
     return user
 
 
+# CONTROLS: Saves the signed-in user details in the browser session.
 def set_authenticated_session(
     user,
     email,
     supabase_user_id=None,
 ):
     session.clear()
+    # CONTROLS: Stores the authenticated id value for the set authenticated session workflow.
     authenticated_id = supabase_user_id or user.auth_user_id
+    # CONTROLS: Stores the student account identifier for the set authenticated session workflow.
     session["user_id"] = str(authenticated_id) if authenticated_id else user.id
+    # CONTROLS: Stores the account email address for the set authenticated session workflow.
     session["email"] = str(email).strip().lower()[:120]
+    # CONTROLS: Stores the student display name for the set authenticated session workflow.
     session["full_name"] = str(user.full_name or "").strip()[:100]
+    # CONTROLS: Stores the selected academic branch code for the set authenticated session workflow.
     branch_code = normalize_community_branch(user.branch_code)
+    # CONTROLS: Stores the branch value for the set authenticated session workflow.
     session["branch"] = branch_code
+    # CONTROLS: Stores the local user id value for the set authenticated session workflow.
     session["local_user_id"] = int(user.id)
     if user.role and user.role != "student":
+        # CONTROLS: Stores the role value for the set authenticated session workflow.
         session["role"] = user.role
+    # CONTROLS: Stores the semester value for the set authenticated session workflow.
     session["semester"] = user.semester
     if user.academic_year:
+        # CONTROLS: Stores the academic year value for the set authenticated session workflow.
         session["academic_year"] = user.academic_year
+    # CONTROLS: Stores the permanent value for the set authenticated session workflow.
     session.permanent = True
 
 
+# CONTROLS: Saves the Supabase account and profile details in the browser session.
 def set_auth_session(
     response,
     user_id,
@@ -925,23 +970,35 @@ def set_auth_session(
     academic_year=None,
 ):
     session.clear()
+    # CONTROLS: Stores the permanent value for the set auth session workflow.
     session.permanent = True
+    # CONTROLS: Stores the student account identifier for the set auth session workflow.
     session["user_id"] = str(user_id)
+    # CONTROLS: Stores the account email address for the set auth session workflow.
     session["email"] = str(email or "").strip().lower()[:120]
+    # CONTROLS: Stores the student display name for the set auth session workflow.
     session["full_name"] = str(full_name or "").strip()[:100]
+    # CONTROLS: Stores the branch value for the set auth session workflow.
     session["branch"] = branch
     if role and role != "student":
+        # CONTROLS: Stores the role value for the set auth session workflow.
         session["role"] = role
     if semester is not None:
+        # CONTROLS: Stores the semester value for the set auth session workflow.
         session["semester"] = semester
     if section is not None:
+        # CONTROLS: Stores the section value for the set auth session workflow.
         session["section"] = section
     if local_user_id is not None:
+        # CONTROLS: Stores the local user id value for the set auth session workflow.
         session["local_user_id"] = int(local_user_id)
     if academic_year is not None:
+        # CONTROLS: Stores the academic year value for the set auth session workflow.
         session["academic_year"] = academic_year
     if onboarding_complete:
+        # CONTROLS: Stores the onboarding complete value for the set auth session workflow.
         session["onboarding_complete"] = True
+    # CONTROLS: Stores the payload value for the set auth session workflow.
     payload = {
         "uid": str(user_id),
         "email": session["email"],
@@ -949,16 +1006,22 @@ def set_auth_session(
         "branch": branch,
     }
     if semester is not None:
+        # CONTROLS: Stores the semester value for the set auth session workflow.
         payload["semester"] = semester
     if section is not None:
+        # CONTROLS: Stores the section value for the set auth session workflow.
         payload["section"] = section
     if local_user_id is not None:
+        # CONTROLS: Stores the lid value for the set auth session workflow.
         payload["lid"] = int(local_user_id)
     if role and role != "student":
+        # CONTROLS: Stores the r value for the set auth session workflow.
         payload["r"] = role
     if academic_year is not None:
+        # CONTROLS: Stores the ay value for the set auth session workflow.
         payload["ay"] = academic_year
     if onboarding_complete:
+        # CONTROLS: Stores the onboarding complete value for the set auth session workflow.
         payload["onboarding_complete"] = True
     response.set_cookie(
         "nv_auth",
@@ -972,6 +1035,7 @@ def set_auth_session(
     return response
 
 
+# CONTROLS: Checks whether the student profile has the required academic details.
 def profile_has_completed_onboarding(profile):
     return bool(
         profile
@@ -980,15 +1044,21 @@ def profile_has_completed_onboarding(profile):
     )
 
 
+# CONTROLS: Saves completed profile details and sends the student to the correct page.
 def completed_profile_redirect(user_id, email, profile, fallback_full_name=""):
+    # CONTROLS: Stores the profile value for the completed profile redirect workflow.
     profile = dict(profile)
+    # CONTROLS: Stores the student display name for the completed profile redirect workflow.
     profile["full_name"] = (
         str(profile.get("full_name") or "").strip()
         or str(fallback_full_name or "").strip()
         or str(email).split("@", 1)[0]
     )
+    # CONTROLS: Stores the user value for the completed profile redirect workflow.
     user = _local_user_from_profile(profile, str(user_id), email)
+    # CONTROLS: Stores the semester value for the completed profile redirect workflow.
     semester = parse_semester_number(profile.get("semester"))
+    # CONTROLS: Stores the section value for the completed profile redirect workflow.
     section = str(profile.get("section") or "").strip()
     return set_auth_session(
         redirect(url_for("dashboard")),
@@ -1005,11 +1075,14 @@ def completed_profile_redirect(user_id, email, profile, fallback_full_name=""):
     )
 
 
+# CONTROLS: Handles auth identity from cookie for the current NoteVault workflow.
 def auth_identity_from_cookie():
+    # CONTROLS: Stores the cookie value value for the auth identity from cookie workflow.
     cookie_value = request.cookies.get("nv_auth")
     if not cookie_value:
         return None
     try:
+        # CONTROLS: Stores the payload value for the auth identity from cookie workflow.
         payload = URLSafeTimedSerializer(SECRET_KEY).loads(
             cookie_value,
             max_age=604800,
@@ -1018,15 +1091,25 @@ def auth_identity_from_cookie():
         return None
     if not isinstance(payload, dict):
         return None
+    # CONTROLS: Stores the student account identifier for the auth identity from cookie workflow.
     user_id = payload.get("uid")
+    # CONTROLS: Stores the account email address for the auth identity from cookie workflow.
     email = payload.get("email")
+    # CONTROLS: Stores the student display name for the auth identity from cookie workflow.
     full_name = payload.get("name")
+    # CONTROLS: Stores the branch value for the auth identity from cookie workflow.
     branch = payload.get("branch")
+    # CONTROLS: Stores the semester value for the auth identity from cookie workflow.
     semester = payload.get("semester")
+    # CONTROLS: Stores the section value for the auth identity from cookie workflow.
     section = payload.get("section")
+    # CONTROLS: Stores the onboarding complete value for the auth identity from cookie workflow.
     onboarding_complete = payload.get("onboarding_complete")
+    # CONTROLS: Stores the local user id value for the auth identity from cookie workflow.
     local_user_id = payload.get("lid")
+    # CONTROLS: Stores the role value for the auth identity from cookie workflow.
     role = payload.get("r", "student")
+    # CONTROLS: Stores the academic year value for the auth identity from cookie workflow.
     academic_year = payload.get("ay")
     if (
         not isinstance(user_id, str)
@@ -1069,6 +1152,7 @@ def auth_identity_from_cookie():
         )
     ):
         return None
+    # CONTROLS: Stores the signed-in identity details for the auth identity from cookie workflow.
     identity = {
         "user_id": user_id,
         "email": email,
@@ -1076,31 +1160,45 @@ def auth_identity_from_cookie():
         "branch": branch,
     }
     if semester is not None:
+        # CONTROLS: Stores the semester value for the auth identity from cookie workflow.
         identity["semester"] = semester
     if section is not None:
+        # CONTROLS: Stores the section value for the auth identity from cookie workflow.
         identity["section"] = section
     if onboarding_complete is not None:
+        # CONTROLS: Stores the onboarding complete value for the auth identity from cookie workflow.
         identity["onboarding_complete"] = onboarding_complete
     if local_user_id is not None:
+        # CONTROLS: Stores the local user id value for the auth identity from cookie workflow.
         identity["local_user_id"] = local_user_id
     if "r" in payload:
+        # CONTROLS: Stores the role value for the auth identity from cookie workflow.
         identity["role"] = role
     if academic_year is not None:
+        # CONTROLS: Stores the academic year value for the auth identity from cookie workflow.
         identity["academic_year"] = academic_year
     return identity
 
 
+
+# CONTROLS: Restores a signed-in session from its secure browser cookie.
 def restore_auth_session_from_cookie():
     if session.get("user_id"):
         return False
+    # CONTROLS: Stores the signed-in identity details for the restore auth session from cookie workflow.
     identity = auth_identity_from_cookie()
     if not identity:
         return False
     session.clear()
+    # CONTROLS: Stores the permanent value for the restore auth session from cookie workflow.
     session.permanent = True
+    # CONTROLS: Stores the student account identifier for the restore auth session from cookie workflow.
     session["user_id"] = identity["user_id"]
+    # CONTROLS: Stores the account email address for the restore auth session from cookie workflow.
     session["email"] = identity["email"]
+    # CONTROLS: Stores the student display name for the restore auth session from cookie workflow.
     session["full_name"] = identity["full_name"]
+    # CONTROLS: Stores the branch value for the restore auth session from cookie workflow.
     session["branch"] = identity["branch"]
     for key in (
         "semester",
@@ -1111,10 +1209,12 @@ def restore_auth_session_from_cookie():
         "academic_year",
     ):
         if key in identity:
+            # CONTROLS: Stores the stored value value for the restore auth session from cookie workflow.
             session[key] = identity[key]
     return True
 
 
+# CONTROLS: Stores the temporary session used while academic setup is unfinished.
 def set_pending_onboarding_session(
     supabase_user_id,
     email,
@@ -1123,13 +1223,19 @@ def set_pending_onboarding_session(
 ):
     store_auth_session(supabase_user_id, auth_session)
     session.clear()
+    # CONTROLS: Stores the student account identifier for the set pending onboarding session workflow.
     session["user_id"] = str(supabase_user_id)
+    # CONTROLS: Stores the account email address for the set pending onboarding session workflow.
     session["email"] = email
+    # CONTROLS: Stores the student display name for the set pending onboarding session workflow.
     session["full_name"] = (full_name or "").strip()[:100]
+    # CONTROLS: Stores the permanent value for the set pending onboarding session workflow.
     session.permanent = True
 
 
+# CONTROLS: Returns the pending Supabase authentication session identifier.
 def pending_auth_session_id(supabase_user_id):
+    # CONTROLS: Stores the auth session value for the pending auth session id workflow.
     auth_session = (
         SupabaseAuthSession.query
         .filter_by(supabase_user_id=str(supabase_user_id))
@@ -1139,6 +1245,7 @@ def pending_auth_session_id(supabase_user_id):
     return auth_session.session_id if auth_session else None
 
 
+# CONTROLS: Creates a short-lived token for continuing profile setup.
 def onboarding_session_token(supabase_user_id, email, auth_session_id):
     if not supabase_user_id or not email:
         return ""
@@ -1152,10 +1259,13 @@ def onboarding_session_token(supabase_user_id, email, auth_session_id):
     })
 
 
+
+# CONTROLS: Restores the pending account and profile setup details.
 def restore_onboarding_session(token, fallback_user_id, fallback_email):
     if not token:
         return None
     try:
+        # CONTROLS: Stores the payload value for the restore onboarding session workflow.
         payload = URLSafeTimedSerializer(
             app.config["SECRET_KEY"],
             salt="notevault-onboarding",
@@ -1165,12 +1275,14 @@ def restore_onboarding_session(token, fallback_user_id, fallback_email):
 
     if not isinstance(payload, dict):
         return None
+    # CONTROLS: Stores the required values value for the restore onboarding session workflow.
     required_values = (
         payload.get("user_id"),
         payload.get("email"),
     )
     if not all(isinstance(value, str) and value for value in required_values):
         return None
+    # CONTROLS: Stores the auth session id value for the restore onboarding session workflow.
     auth_session_id = payload.get("auth_session_id")
     if auth_session_id is not None and not isinstance(auth_session_id, str):
         return None
@@ -1186,13 +1298,16 @@ def restore_onboarding_session(token, fallback_user_id, fallback_email):
     }
 
 
+# CONTROLS: Stores signed identity details in secure browser cookies.
 def set_signed_identity_cookies(response, user_id, email, full_name):
+    # CONTROLS: Stores the signed-in identity details for the set signed identity cookies workflow.
     identity = {
         "nv_uid": str(user_id),
         "nv_email": str(email).strip().lower(),
         "nv_name": str(full_name or "").strip()[:100],
     }
     for cookie_name, value in identity.items():
+        # CONTROLS: Stores the signed session-cookie serializer for the set signed identity cookies workflow.
         serializer = URLSafeTimedSerializer(
             app.config["SECRET_KEY"],
             salt=f"notevault-{cookie_name}",
@@ -1209,6 +1324,7 @@ def set_signed_identity_cookies(response, user_id, email, full_name):
     return response
 
 
+# CONTROLS: Stores the temporary OAuth verifier needed to finish sign-in.
 def set_pkce_verifier_cookie(response, code_verifier):
     response.set_cookie(
         "nv_pkce",
@@ -1222,6 +1338,7 @@ def set_pkce_verifier_cookie(response, code_verifier):
     return response
 
 
+# CONTROLS: Removes the temporary OAuth verifier cookie.
 def clear_pkce_verifier_cookie(response):
     response.delete_cookie(
         "nv_pkce",
@@ -1233,21 +1350,26 @@ def clear_pkce_verifier_cookie(response):
     return response
 
 
+# CONTROLS: Reads and verifies signed identity details from browser cookies.
 def signed_identity_from_cookies():
+    # CONTROLS: Stores the signed-in identity details for the signed identity from cookies workflow.
     identity = {}
     for cookie_name, field_name in (
         ("nv_uid", "user_id"),
         ("nv_email", "email"),
         ("nv_name", "full_name"),
     ):
+        # CONTROLS: Stores the cookie value value for the signed identity from cookies workflow.
         cookie_value = request.cookies.get(cookie_name)
         if not cookie_value:
             return None
+        # CONTROLS: Stores the signed session-cookie serializer for the signed identity from cookies workflow.
         serializer = URLSafeTimedSerializer(
             app.config["SECRET_KEY"],
             salt=f"notevault-{cookie_name}",
         )
         try:
+            # CONTROLS: Stores the stored value value for the signed identity from cookies workflow.
             identity[field_name] = serializer.loads(
                 cookie_value,
                 max_age=int(app.permanent_session_lifetime.total_seconds()),
@@ -1255,8 +1377,11 @@ def signed_identity_from_cookies():
         except BadSignature:
             return None
 
+    # CONTROLS: Stores the student account identifier for the signed identity from cookies workflow.
     user_id = identity["user_id"]
+    # CONTROLS: Stores the account email address for the signed identity from cookies workflow.
     email = identity["email"]
+    # CONTROLS: Stores the student display name for the signed identity from cookies workflow.
     full_name = identity["full_name"]
     if (
         not isinstance(user_id, str)
@@ -1272,14 +1397,21 @@ def signed_identity_from_cookies():
     return identity
 
 
+
+# CONTROLS: Restores the user identity needed to continue onboarding.
 def restore_pending_identity(user_id, email, full_name=""):
     session.clear()
+    # CONTROLS: Stores the student account identifier for the restore pending identity workflow.
     session["user_id"] = str(user_id)
+    # CONTROLS: Stores the account email address for the restore pending identity workflow.
     session["email"] = str(email).strip().lower()
+    # CONTROLS: Stores the student display name for the restore pending identity workflow.
     session["full_name"] = str(full_name or "")[:100]
+    # CONTROLS: Stores the permanent value for the restore pending identity workflow.
     session.permanent = True
 
 
+# CONTROLS: Removes the signed identity cookies from the browser.
 def clear_signed_identity_cookies(response):
     for cookie_name in ("nv_uid", "nv_email", "nv_name"):
         response.delete_cookie(
@@ -1292,6 +1424,7 @@ def clear_signed_identity_cookies(response):
     return response
 
 
+# CONTROLS: Removes the authentication cookie from the browser.
 def clear_auth_cookie(response):
     response.delete_cookie(
         "nv_auth",
@@ -1303,21 +1436,28 @@ def clear_auth_cookie(response):
     return response
 
 
+# CONTROLS: Completes Supabase sign-in and stores the resulting user session.
 def complete_supabase_auth(auth_user, auth_session):
+    # CONTROLS: Stores the student account identifier for the complete supabase auth workflow.
     user_id = auth_response_value(auth_user, "id")
+    # CONTROLS: Stores the account email address for the complete supabase auth workflow.
     email = str(auth_response_value(auth_user, "email") or "").strip().lower()
     if not user_id or not email or len(email) > 120:
         raise ValueError("Supabase did not return a valid user identity.")
 
+    # CONTROLS: Stores the user metadata value for the complete supabase auth workflow.
     user_metadata = auth_response_value(auth_user, "user_metadata") or {}
+    # CONTROLS: Stores the profile value for the complete supabase auth workflow.
     profile = get_user_profile(user_id, email)
     if profile_has_completed_onboarding(profile):
+        # CONTROLS: Stores the student display name for the complete supabase auth workflow.
         full_name = (
             profile.get("full_name")
             or user_metadata.get("full_name")
             or user_metadata.get("name")
             or str(email).split("@", 1)[0]
         )
+        # CONTROLS: Stores the response value for the complete supabase auth workflow.
         response = completed_profile_redirect(
             user_id,
             email,
@@ -1331,6 +1471,8 @@ def complete_supabase_auth(auth_user, auth_session):
             full_name,
         )
 
+
+    # CONTROLS: Stores the student display name for the complete supabase auth workflow.
     full_name = (
         user_metadata.get("full_name")
         or user_metadata.get("name")
@@ -1351,7 +1493,9 @@ def complete_supabase_auth(auth_user, auth_session):
     )
 
 
+# CONTROLS: Checks that a new password meets the account-registration rules.
 def validate_signup_password(password):
+    # CONTROLS: Stores the errors value for the validate signup password workflow.
     errors = []
     if len(password) < 8:
         errors.append("at least 8 characters")
@@ -1368,20 +1512,37 @@ def validate_signup_password(password):
 # 5. PUBLIC & AUTHENTICATION ROUTES
 # ==================================================
 
+# CONTROLS: Flask endpoint / for the home feature.
 @app.route("/")
 def home():
     """Landing page."""
+    # CONTROLS: Stores the cacheable value for the home workflow.
     cacheable = not has_authenticated_session() and not session.get("_flashes")
+    # CONTROLS: Stores the response value for the home workflow.
     response = app.make_response(render_template("index.html"))
     if cacheable:
+        # CONTROLS: Stores the cache control value for the home workflow.
         response.headers["Cache-Control"] = (
             "public, s-maxage=120, stale-while-revalidate=600"
         )
     else:
+        # CONTROLS: Stores the cache control value for the home workflow.
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
+
+# CONTROLS: Flask endpoint /manifest.json for the web manifest feature.
+@app.route("/manifest.json")
+def web_manifest():
+    # CONTROLS: Stores the response value for the web manifest workflow.
+    response = app.make_response(render_template("manifest.json"))
+    # CONTROLS: Stores the mimetype value for the web manifest workflow.
+    response.mimetype = "application/manifest+json"
+    return response
+
+
+# CONTROLS: Flask endpoint /login for the login feature.
 @app.route("/login", methods=["GET", "POST"])
 def login():
     """Sign in with a confirmed Supabase email/password account."""
@@ -1391,6 +1552,7 @@ def login():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
+        # CONTROLS: Stores the retry after value for the login workflow.
         retry_after = consume_rate_limit("auth", request_client_ip(), 10, 60)
         if retry_after:
             flash("Too many sign-in attempts. Please wait and try again.", "error")
@@ -1398,7 +1560,9 @@ def login():
                 "Retry-After": str(retry_after)
             }
 
+        # CONTROLS: Stores the account email address for the login workflow.
         email = request.form.get("email", "").strip().lower()
+        # CONTROLS: Stores the password value for the login workflow.
         password = request.form.get("password", "")
 
         if not email or not password:
@@ -1406,9 +1570,11 @@ def login():
             return render_template("login.html", auth_view="signin")
 
         if app.config.get("AUTH_TEST_LOCAL_LOGIN"):
+            # CONTROLS: Stores the local user value for the login workflow.
             local_user = User.query.filter_by(email=email).first()
             if local_user:
                 if check_password_hash(local_user.password_hash, password):
+                    # CONTROLS: Stores the response value for the login workflow.
                     response = set_auth_session(
                         redirect(url_for("dashboard")),
                         local_user.id,
@@ -1425,17 +1591,21 @@ def login():
                 return render_template("login.html", auth_view="signin")
 
         try:
+            # CONTROLS: Stores the auth response value for the login workflow.
             auth_response = sign_in_with_password(email, password)
         except Exception as error:
             app.logger.exception("Supabase email sign-in failed")
             flash(auth_error_message(error), "error")
             return render_template("login.html", auth_view="signin")
 
+        # CONTROLS: Stores the auth user value for the login workflow.
         auth_user = auth_response_value(auth_response, "user")
+        # CONTROLS: Stores the auth session value for the login workflow.
         auth_session = auth_response_value(auth_response, "session")
         if not auth_user or not auth_session:
             flash("Please verify your email address before signing in.", "error")
             return render_template("login.html", auth_view="signin")
+        # CONTROLS: Stores the confirmed at value for the login workflow.
         confirmed_at = (
             auth_response_value(auth_user, "email_confirmed_at")
             or auth_response_value(auth_user, "confirmed_at")
@@ -1457,6 +1627,7 @@ def login():
     )
 
 
+# CONTROLS: Flask endpoint /signup for the signup feature.
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
     """Create an email/password account through Supabase Auth."""
@@ -1466,6 +1637,7 @@ def signup():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
+        # CONTROLS: Stores the retry after value for the signup workflow.
         retry_after = consume_rate_limit("auth", request_client_ip(), 10, 60)
         if retry_after:
             flash("Too many sign-up attempts. Please wait and try again.", "error")
@@ -1473,13 +1645,17 @@ def signup():
                 "Retry-After": str(retry_after)
             }
 
+        # CONTROLS: Stores the account email address for the signup workflow.
         email = request.form.get("email", "").strip().lower()
+        # CONTROLS: Stores the password value for the signup workflow.
         password = request.form.get("password", "")
+        # CONTROLS: Stores the confirm password value for the signup workflow.
         confirm_password = request.form.get("confirm_password", "")
 
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 120:
             flash("Enter a valid email address.", "error")
             return render_template("login.html", auth_view="signup")
+        # CONTROLS: Stores the password errors value for the signup workflow.
         password_errors = validate_signup_password(password)
         if password_errors:
             flash(
@@ -1491,6 +1667,7 @@ def signup():
             flash("The password fields do not match.", "error")
             return render_template("login.html", auth_view="signup")
 
+        # CONTROLS: Stores the callback url value for the signup workflow.
         callback_url = url_for("auth_callback", _external=True)
         try:
             sign_up_with_password(email, password, callback_url)
@@ -1512,12 +1689,14 @@ def signup():
     return render_template("login.html", auth_view="signup")
 
 
+# CONTROLS: Flask endpoint /register for the register feature.
 @app.route("/register", methods=["GET", "POST"])
 def register():
     """Keep the former registration URL as an alias for the new sign-up view."""
     return signup()
 
 
+# CONTROLS: Flask endpoint /auth/google for the auth google feature.
 @app.route("/auth/google")
 def auth_google():
     if has_authenticated_session():
@@ -1525,18 +1704,24 @@ def auth_google():
     if has_pending_onboarding_session():
         return redirect(url_for("onboarding"))
     try:
+        # CONTROLS: Stores the callback url value for the auth google workflow.
         callback_url = url_for("auth_callback", _external=True)
+        # CONTROLS: Stores the google oauth pending value for the auth google workflow.
         session["google_oauth_pending"] = True
+        # CONTROLS: Stores the permanent value for the auth google workflow.
         session.permanent = True
+        # CONTROLS: Stores the response value for the auth google workflow.
         response = start_google_oauth(
             callback_url,
             query_params={"prompt": "select_account"},
         )
         if not session.get("pkce_code_verifier"):
             raise RuntimeError("Supabase did not create an OAuth code verifier.")
+        # CONTROLS: Stores the oauth url value for the auth google workflow.
         oauth_url = auth_response_value(response, "url")
         if not oauth_url:
             raise RuntimeError("Supabase did not return a Google OAuth URL.")
+        # CONTROLS: Stores the code verifier value for the auth google workflow.
         code_verifier = session.pop("pkce_code_verifier")
         return set_pkce_verifier_cookie(
             redirect(oauth_url),
@@ -1550,28 +1735,39 @@ def auth_google():
         return clear_pkce_verifier_cookie(redirect(url_for("login")))
 
 
+# CONTROLS: Flask endpoint /auth/callback for the auth callback feature.
 @app.route("/auth/callback", methods=["GET", "POST"])
 def auth_callback():
+    # CONTROLS: Stores the permanent value for the auth callback workflow.
     session.permanent = True
     if request.method == "POST":
         if not session.get("google_oauth_pending"):
             flash("Google sign-in was not started in this browser session.", "error")
             return clear_pkce_verifier_cookie(redirect(url_for("login")))
+        # CONTROLS: Stores the payload value for the auth callback workflow.
         payload = request.get_json(silent=True) or {}
+        # CONTROLS: Stores the access token value for the auth callback workflow.
         access_token = payload.get("access_token")
+        # CONTROLS: Stores the refresh token value for the auth callback workflow.
         refresh_token = payload.get("refresh_token")
         if not access_token or not refresh_token:
             flash("Google did not return a complete sign-in session.", "error")
             return clear_pkce_verifier_cookie(redirect(url_for("login")))
         try:
+            # CONTROLS: Stores the auth response value for the auth callback workflow.
             auth_response = get_user_from_access_token(access_token)
+            # CONTROLS: Stores the auth user value for the auth callback workflow.
             auth_user = auth_response_value(auth_response, "user")
             if not auth_user:
                 raise ValueError("Supabase did not return a user for this sign-in.")
+            # CONTROLS: Stores the expires at value for the auth callback workflow.
             expires_at = payload.get("expires_at")
             if not expires_at:
+                # CONTROLS: Stores the expires in value for the auth callback workflow.
                 expires_in = int(payload.get("expires_in") or 3600)
+                # CONTROLS: Stores the expires at value for the auth callback workflow.
                 expires_at = int(datetime.now(timezone.utc).timestamp()) + expires_in
+            # CONTROLS: Stores the auth session value for the auth callback workflow.
             auth_session = {
                 "access_token": access_token,
                 "refresh_token": refresh_token,
@@ -1593,18 +1789,22 @@ def auth_callback():
     if request.args.get("error"):
         session.pop("google_oauth_pending", None)
         session.pop("pkce_code_verifier", None)
+        # CONTROLS: Stores the error message value for the auth callback workflow.
         error_message = (
             request.args.get("error_description")
             or request.args.get("error")
         )
         flash(auth_error_message(RuntimeError(error_message)), "error")
         return clear_pkce_verifier_cookie(redirect(url_for("login")))
+    # CONTROLS: Stores the code value for the auth callback workflow.
     code = request.args.get("code", "").strip()
+    # CONTROLS: Stores the token hash value for the auth callback workflow.
     token_hash = request.args.get("token_hash", "").strip()
     if not code and not token_hash:
         return render_template("auth_callback.html")
     try:
         if code:
+            # CONTROLS: Stores the auth response value for the auth callback workflow.
             auth_response = exchange_oauth_code(
                 code,
                 code_verifier=(
@@ -1614,12 +1814,16 @@ def auth_callback():
             )
             session.pop("google_oauth_pending", None)
         else:
+            # CONTROLS: Stores the token type value for the auth callback workflow.
             token_type = request.args.get("type", "email").strip().lower()
             if token_type not in {"email", "signup"}:
                 flash("This confirmation link type is not supported.", "error")
                 return clear_pkce_verifier_cookie(redirect(url_for("login")))
+            # CONTROLS: Stores the auth response value for the auth callback workflow.
             auth_response = verify_email_token(token_hash, token_type)
+        # CONTROLS: Stores the auth user value for the auth callback workflow.
         auth_user = auth_response_value(auth_response, "user")
+        # CONTROLS: Stores the auth session value for the auth callback workflow.
         auth_session = auth_response_value(auth_response, "session")
         if not auth_user:
             raise ValueError("Supabase did not return a user for this sign-in.")
@@ -1637,16 +1841,21 @@ def auth_callback():
         return clear_pkce_verifier_cookie(redirect(url_for("login")))
 
 
+# CONTROLS: Flask endpoint /onboarding for the onboarding feature.
 @app.route("/onboarding", methods=["GET", "POST"])
 def onboarding():
+    # CONTROLS: Stores the form user id value for the onboarding workflow.
     form_user_id = request.form.get("user_id", "").strip() if request.method == "POST" else ""
+    # CONTROLS: Stores the form email value for the onboarding workflow.
     form_email = request.form.get("email", "").strip().lower() if request.method == "POST" else ""
+    # CONTROLS: Stores the continuation value for the onboarding workflow.
     continuation = None
 
     if request.method == "GET":
         if not session.get("user_id"):
             restore_auth_session_from_cookie()
         if not session.get("user_id"):
+            # CONTROLS: Stores the signed-in identity details for the onboarding workflow.
             identity = signed_identity_from_cookies()
             if identity:
                 restore_pending_identity(
@@ -1655,10 +1864,13 @@ def onboarding():
                     identity["full_name"],
                 )
 
+        # CONTROLS: Stores the profile user id value for the onboarding workflow.
         profile_user_id = session.get("user_id")
+        # CONTROLS: Stores the profile email value for the onboarding workflow.
         profile_email = str(session.get("email") or "").strip().lower()
         if profile_user_id and profile_email:
             try:
+                # CONTROLS: Stores the existing profile value for the onboarding workflow.
                 existing_profile = get_user_profile(
                     profile_user_id,
                     profile_email,
@@ -1677,6 +1889,7 @@ def onboarding():
                 )
 
     if request.method == "POST":
+        # CONTROLS: Stores the continuation value for the onboarding workflow.
         continuation = restore_onboarding_session(
             request.form.get("onboarding_session_token"),
             form_user_id,
@@ -1686,6 +1899,7 @@ def onboarding():
     if not has_pending_onboarding_session():
         if has_authenticated_session():
             return redirect(url_for("dashboard"))
+        # CONTROLS: Stores the fallback identity value for the onboarding workflow.
         fallback_identity = (
             auth_identity_from_cookie()
             or signed_identity_from_cookies()
@@ -1702,7 +1916,9 @@ def onboarding():
                 continuation["email"],
             )
 
+    # CONTROLS: Stores the supabase user id value for the onboarding workflow.
     supabase_user_id = session.get("user_id")
+    # CONTROLS: Stores the account email address for the onboarding workflow.
     email = str(session.get("email") or "").strip().lower()
     if not supabase_user_id or not email or not has_pending_onboarding_session():
         flash("Please sign in to complete your profile.", "error")
@@ -1715,7 +1931,9 @@ def onboarding():
         flash("The submitted profile details do not match this sign-in.", "error")
         return redirect(url_for("login"))
 
+    # CONTROLS: Stores the permanent value for the onboarding workflow.
     session.permanent = True
+    # CONTROLS: Stores the auth session id value for the onboarding workflow.
     auth_session_id = (
         continuation.get("auth_session_id")
         if continuation
@@ -1738,6 +1956,7 @@ def onboarding():
         )
 
     try:
+        # CONTROLS: Stores the existing profile value for the onboarding workflow.
         existing_profile = get_user_profile(
             supabase_user_id,
             email,
@@ -1754,12 +1973,19 @@ def onboarding():
         app.logger.exception("Supabase user_profiles lookup failed during onboarding")
         return "Could not verify your saved profile with Supabase.", 503
 
+
     if request.method == "POST":
+        # CONTROLS: Stores the student display name for the onboarding workflow.
         full_name = request.form.get("full_name", "").strip()
+        # CONTROLS: Stores the branch value for the onboarding workflow.
         branch = request.form.get("branch", "").strip().upper()
+        # CONTROLS: Stores the semester value for the onboarding workflow.
         semester = parse_semester_number(request.form.get("semester"))
+        # CONTROLS: Stores the section value for the onboarding workflow.
         section = request.form.get("section", "").strip()
+        # CONTROLS: Stores the academic year value for the onboarding workflow.
         academic_year = academic_year_for_semester(semester) if semester else None
+        # CONTROLS: Stores the valid branches value for the onboarding workflow.
         valid_branches = {branch_info["code"] for branch_info in BRANCHES_DATA}
         if (
             not full_name
@@ -1784,6 +2010,8 @@ def onboarding():
                 ),
             ), 400
 
+
+        # CONTROLS: Stores the profile value for the onboarding workflow.
         profile = {
             "user_id": supabase_user_id,
             "email": email,
@@ -1796,6 +2024,7 @@ def onboarding():
         }
         try:
             save_user_profile(profile)
+            # CONTROLS: Stores the user value for the onboarding workflow.
             user = _local_user_from_profile(profile, supabase_user_id, email)
             delete_auth_session(auth_session_id)
         except Exception:
@@ -1817,6 +2046,8 @@ def onboarding():
                 ),
             ), 503
 
+
+        # CONTROLS: Stores the response value for the onboarding workflow.
         response = set_auth_session(
             redirect(url_for("dashboard")),
             supabase_user_id,
@@ -1836,9 +2067,11 @@ def onboarding():
     return redirect(url_for("dashboard"))
 
 
+# CONTROLS: Flask endpoint /logout for the logout feature.
 @app.route("/logout")
 def logout():
     """Logout current user."""
+    # CONTROLS: Stores the auth session id value for the logout workflow.
     auth_session_id = (
         pending_auth_session_id(session.get("user_id"))
         if has_pending_onboarding_session()
@@ -1857,35 +2090,43 @@ def logout():
     )
 
 
+
 # ==================================================
 # 6. DASHBOARD, FIND NOTES & UPLOAD ROUTES
 # ==================================================
 
+
+# CONTROLS: Flask endpoint /dashboard for the dashboard feature.
 @app.route("/dashboard")
 @login_required
 def dashboard():
     """User Dashboard."""
     try:
+        # CONTROLS: Stores the user value for the dashboard workflow.
         user = get_current_user()
     except Exception:
         app.logger.exception("Could not load the dashboard user")
         db.session.rollback()
+        # CONTROLS: Stores the user value for the dashboard workflow.
         user = None
 
     if user is None and not (session.get("user_id") and session.get("email")):
         return redirect(url_for("login"))
 
+    # CONTROLS: Handles user value for the current NoteVault workflow.
     def user_value(name, default=None):
         if isinstance(user, dict):
             return user.get(name, default)
         return getattr(user, name, default) if user is not None else default
 
+    # CONTROLS: Stores the selected academic branch code for the dashboard workflow.
     branch_code = (
         user_value("branch_code")
         or user_value("branch")
         or session.get("branch")
         or ""
     )
+    # CONTROLS: Stores the dashboard user value for the dashboard workflow.
     dashboard_user = {
         "id": user_value("id", session.get("user_id")),
         "full_name": (
@@ -1903,8 +2144,10 @@ def dashboard():
         "notes_count": user_value("notes_count") or 0,
     }
 
+    # CONTROLS: Stores the recent notes value for the dashboard workflow.
     recent_notes = []
     try:
+        # CONTROLS: Stores the recent note records value for the dashboard workflow.
         recent_note_records = (
             Note.query.filter_by(is_verified=True)
             .options(load_only(
@@ -1925,10 +2168,14 @@ def dashboard():
             type(exc).__name__,
         )
         db.session.rollback()
+        # CONTROLS: Stores the recent note records value for the dashboard workflow.
         recent_note_records = []
+    # CONTROLS: Stores the recent note records value for the dashboard workflow.
     recent_note_records = list(recent_note_records or [])
 
+
     for note in recent_note_records:
+        # CONTROLS: Stores the note data value for the dashboard workflow.
         note_data = {
             "id": getattr(note, "id", None),
             "title": getattr(note, "title", "") or "",
@@ -1938,6 +2185,7 @@ def dashboard():
             "page_count": getattr(note, "page_count", 0) or 0,
         }
         try:
+            # CONTROLS: Stores the average rating value for the dashboard workflow.
             note_data["average_rating"] = note.average_rating or 0
         except Exception as exc:
             app.logger.exception(
@@ -1945,8 +2193,10 @@ def dashboard():
                 type(exc).__name__,
             )
             db.session.rollback()
+            # CONTROLS: Stores the average rating value for the dashboard workflow.
             note_data["average_rating"] = 0
         try:
+            # CONTROLS: Stores the rating count value for the dashboard workflow.
             note_data["rating_count"] = note.rating_count or 0
         except Exception as exc:
             app.logger.exception(
@@ -1954,16 +2204,21 @@ def dashboard():
                 type(exc).__name__,
             )
             db.session.rollback()
+            # CONTROLS: Stores the rating count value for the dashboard workflow.
             note_data["rating_count"] = 0
         recent_notes.append(note_data)
 
+    # CONTROLS: Stores the my notes value for the dashboard workflow.
     my_notes = []
+    # CONTROLS: Stores the my uploads count value for the dashboard workflow.
     my_uploads_count = 0
     if user is not None and dashboard_user["id"] is not None:
         try:
+            # CONTROLS: Stores the my uploads count value for the dashboard workflow.
             my_uploads_count = Note.query.filter_by(
                 user_id=dashboard_user["id"]
             ).count()
+            # CONTROLS: Stores the my notes value for the dashboard workflow.
             my_notes = (
                 Note.query.filter_by(user_id=dashboard_user["id"])
                 .options(load_only(
@@ -1985,23 +2240,31 @@ def dashboard():
                 type(exc).__name__,
             )
             db.session.rollback()
+            # CONTROLS: Stores the my notes value for the dashboard workflow.
             my_notes = []
+    # CONTROLS: Stores the my notes value for the dashboard workflow.
     my_notes = list(my_notes or [])
+    # CONTROLS: Stores the notes count value for the dashboard workflow.
     dashboard_user["notes_count"] = my_uploads_count
 
     try:
+        # CONTROLS: Stores the values for the top contributors value, the contributor error value for the dashboard workflow.
         top_contributors, contributor_error = contributor_data()
     except Exception as exc:
         app.logger.exception(
             "Could not load dashboard leaderboard (%s)",
             type(exc).__name__,
         )
+        # CONTROLS: Stores the top contributors value for the dashboard workflow.
         top_contributors = []
+        # CONTROLS: Stores the contributor error value for the dashboard workflow.
         contributor_error = "Top contributors are temporarily unavailable."
 
+    # CONTROLS: Stores the syllabus progress value for the dashboard workflow.
     syllabus_progress = {"completed": 0, "total": 0, "percent": 0}
     if user is not None and not isinstance(user, dict):
         try:
+            # CONTROLS: Stores the syllabus progress value for the dashboard workflow.
             syllabus_progress = syllabus_completion_for_user(user)
         except Exception as exc:
             app.logger.exception(
@@ -2022,18 +2285,26 @@ def dashboard():
     )
 
 
+# CONTROLS: Handles syllabus completion for user for the current NoteVault workflow.
 def syllabus_completion_for_user(user):
+    # CONTROLS: Stores the subjects query value for the syllabus completion for user workflow.
     subjects_query = Subject.query
     if user.branch_code:
+        # CONTROLS: Stores the subjects query value for the syllabus completion for user workflow.
         subjects_query = subjects_query.filter_by(
             branch_code=curriculum_branch_code(user.branch_code)
         )
+    # CONTROLS: Stores the subjects value for the syllabus completion for user workflow.
     subjects = subjects_query.all()
+    # CONTROLS: Stores the total modules value for the syllabus completion for user workflow.
     total_modules = sum(subject.modules.count() for subject in subjects)
     if total_modules == 0:
         return {"completed": 0, "total": 0, "percent": 0}
 
+
+    # CONTROLS: Stores the subject codes value for the syllabus completion for user workflow.
     subject_codes = [subject.code for subject in subjects]
+    # CONTROLS: Stores the completed value for the syllabus completion for user workflow.
     completed = SyllabusProgress.query.filter(
         SyllabusProgress.user_id == user.id,
         SyllabusProgress.subject_code.in_(subject_codes),
@@ -2046,49 +2317,92 @@ def syllabus_completion_for_user(user):
     }
 
 
+# CONTROLS: Flask endpoint /find-notes, /notes for the find notes feature.
 @app.route("/find-notes")
 @app.route("/notes", endpoint="notes_catalog")
 @login_required
 def find_notes():
     """Search and filter the verified RRCE notes catalog."""
     try:
+        # CONTROLS: Stores the user value for the find notes workflow.
         user = get_current_user()
     except Exception:
         app.logger.exception("Could not restore the user session for Find Notes")
         db.session.rollback()
         return "Your session could not be verified. Please try again.", 503
+    # CONTROLS: Stores the selected academic branch for the find notes workflow.
     selected_branch = normalize_branch(request.args.get("branch")) or ""
+    # CONTROLS: Stores the selected academic semester for the find notes workflow.
     selected_semester = semester_label(request.args.get("semester")) or ""
+    # CONTROLS: Stores the available branch and subject choices for the find notes workflow.
     subject_catalog = curriculum_subject_catalog()
+    # CONTROLS: Stores the subject choices value for the find notes workflow.
     subject_choices = subject_choices_for(
         subject_catalog, selected_branch or None, selected_semester or None
     )
+    # CONTROLS: Stores the selected subject code value for the find notes workflow.
     selected_subject_code = request.args.get("subject_code", "").strip().upper()
     if selected_subject_code not in {subject["code"] for subject in subject_choices}:
+        # CONTROLS: Stores the selected subject code value for the find notes workflow.
         selected_subject_code = ""
+    # CONTROLS: Stores the selected module value for the find notes workflow.
     selected_module = request.args.get("module_number", "").strip()
     if selected_module not in [f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"]:
+        # CONTROLS: Stores the selected module value for the find notes workflow.
         selected_module = ""
+    # CONTROLS: Stores the selected resource value for the find notes workflow.
     selected_resource = normalize_resource_type(request.args.get("resource_type")) or ""
+    # CONTROLS: Stores the keyword value for the find notes workflow.
     keyword = request.args.get("q", "").strip()[:100]
+    # CONTROLS: Stores the sort by value for the find notes workflow.
     sort_by = request.args.get("sort", "").strip().lower()
     if sort_by not in ("newest", "upvotes"):
+        # CONTROLS: Stores the sort by value for the find notes workflow.
         sort_by = ""
+    # CONTROLS: Stores the uploader filter value for the find notes workflow.
+    uploader_filter = request.args.get("uploader", "").strip()
+    # CONTROLS: Stores the uploader name value for the find notes workflow.
+    uploader_name = ""
+    # CONTROLS: Stores the uploader note ids value for the find notes workflow.
+    uploader_note_ids = None
+    if uploader_filter:
+        try:
+            # CONTROLS: Stores the uploader notes value for the find notes workflow.
+            uploader_notes = get_notes_for_uploader(uploader_filter)
+            # CONTROLS: Stores the uploader name value for the find notes workflow.
+            uploader_name = uploader_notes["name"]
+            # CONTROLS: Stores the uploader note ids value for the find notes workflow.
+            uploader_note_ids = uploader_notes["note_ids"]
+        except Exception:
+            app.logger.exception("Could not load notes for the selected contributor")
+            return "Could not load this contributor's notes. Please try again.", 503
+
 
     try:
+        # CONTROLS: Stores the query value for the find notes workflow.
         query = Note.query.filter_by(is_verified=True)
+        if uploader_note_ids is not None:
+            # CONTROLS: Stores the query value for the find notes workflow.
+            query = query.filter(Note.id.in_(uploader_note_ids))
         if selected_branch:
+            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter_by(branch=selected_branch)
         if selected_semester:
+            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter_by(semester=selected_semester)
         if selected_subject_code:
+            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter_by(subject_code=selected_subject_code)
         if selected_module:
+            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter_by(module_number=selected_module)
         if selected_resource:
+            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter_by(resource_type=selected_resource)
         if keyword:
+            # CONTROLS: Stores the term value for the find notes workflow.
             term = f"%{keyword}%"
+            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter(
                 or_(
                     Note.title.ilike(term),
@@ -2096,10 +2410,13 @@ def find_notes():
                 )
             )
         if sort_by == "upvotes":
+            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.order_by(Note.upvotes.desc(), Note.created_at.desc())
         else:
+            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.order_by(Note.created_at.desc())
-        notes = query.options(load_only(
+        # CONTROLS: Stores the query value for the find notes workflow.
+        query = query.options(load_only(
             Note.id,
             Note.title,
             Note.description,
@@ -2111,15 +2428,20 @@ def find_notes():
             Note.semester,
             Note.exam_year,
             Note.downloads,
-        )).limit(50).all()
+        ))
+        # CONTROLS: Stores the notes value for the find notes workflow.
+        notes = query.all() if uploader_note_ids is not None else query.limit(50).all()
     except Exception:
         app.logger.exception("Could not load notes for Find Notes")
         db.session.rollback()
+        # CONTROLS: Stores the notes value for the find notes workflow.
         notes = []
 
+    # CONTROLS: Stores the my upvotes value for the find notes workflow.
     my_upvotes = set()
     if notes and user:
         try:
+            # CONTROLS: Stores the my upvotes value for the find notes workflow.
             my_upvotes = {
                 row.note_id
                 for row in Upvote.query.filter(
@@ -2131,6 +2453,7 @@ def find_notes():
             app.logger.exception("Could not load the user's note votes")
             db.session.rollback()
 
+    # CONTROLS: Stores the top upvotes value for the find notes workflow.
     top_upvotes = {}
     try:
         for candidate in (
@@ -2152,8 +2475,19 @@ def find_notes():
         app.logger.exception("Could not load top-upvoted notes")
         db.session.rollback()
 
+    # CONTROLS: Stores the clear uploader url value for the find notes workflow.
+    clear_uploader_url = url_for(
+        "notes_catalog",
+        branch=selected_branch or None,
+        semester=selected_semester or None,
+        subject_code=selected_subject_code or None,
+        module_number=selected_module or None,
+        resource_type=selected_resource or None,
+        q=keyword or None,
+        sort=sort_by or None,
+    )
     return render_template(
-        "find_notes.html",
+        "notes.html",
         notes=notes,
         top_upvotes=top_upvotes,
         my_upvotes=my_upvotes,
@@ -2170,29 +2504,62 @@ def find_notes():
         selected_resource=selected_resource,
         keyword=keyword,
         sort_by=sort_by,
+        uploader_filter=uploader_filter,
+        uploader_name=uploader_name,
+        clear_uploader_url=clear_uploader_url,
     )
 
 
-@app.route("/api/drive-upload-token", methods=["POST"])
+# CONTROLS: Flask endpoint /api/upload-url for the upload url feature.
+@app.route("/api/upload-url", methods=["POST"])
 @login_required
-def drive_upload_token():
+def upload_url():
     if not get_current_user():
         return jsonify({"error": "Please sign in to upload a document."}), 401
+    # CONTROLS: Stores the payload value for the upload url workflow.
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Invalid upload URL request."}), 400
+    # CONTROLS: Stores the file name value for the upload url workflow.
+    file_name = payload.get("file_name")
+    # CONTROLS: Stores the document size in bytes for the upload url workflow.
+    file_size = payload.get("file_size")
+    if not isinstance(file_name, str):
+        return jsonify({"error": "A filename is required."}), 400
+    if type(file_size) is not int:
+        return jsonify({"error": "Invalid uploaded document size."}), 400
+    # CONTROLS: Stores the extension value for the upload url workflow.
+    extension = os.path.splitext(secure_filename(file_name.strip()))[1].lower()
+    if extension not in {".pdf", ".docx"}:
+        return jsonify({"error": "Only PDF and DOCX documents can be uploaded."}), 400
+    if file_size < 1:
+        return jsonify({"error": "The uploaded document size is invalid."}), 400
+    if file_size > MAX_FILE_SIZE_BYTES:
+        return jsonify({
+            "error": "The uploaded document exceeds the 20 MB size limit."
+        }), 400
     try:
-        access_token, folder_id = google_drive_upload_configuration()
-    except Exception:
-        app.logger.exception("Could not prepare Google Drive upload credentials")
-        return jsonify({"error": "Direct Google Drive upload is unavailable."}), 503
-    response = jsonify({"access_token": access_token, "folder_id": folder_id})
+        # CONTROLS: Stores the upload details value for the upload url workflow.
+        upload_details = create_note_upload_url(file_name, file_size)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except Exception as error:
+        app.logger.exception("Could not create a Supabase signed upload URL")
+        return jsonify({"error": str(error)}), 502
+    # CONTROLS: Stores the response value for the upload url workflow.
+    response = jsonify(upload_details)
+    # CONTROLS: Stores the cache control value for the upload url workflow.
     response.headers["Cache-Control"] = "no-store"
     return response
 
 
+# CONTROLS: Flask endpoint /upload for the upload note feature.
 @app.route("/upload", methods=["GET", "POST"])
 @login_required
 def upload_note():
-    """Validate and store a PDF or DOCX plus locally extracted plain text."""
+    """Validate a Supabase document and save its metadata and extracted text."""
     try:
+        # CONTROLS: Stores the current user value for the upload note workflow.
         current_user = get_current_user()
     except Exception:
         app.logger.exception("Could not restore the user session for Upload")
@@ -2202,16 +2569,21 @@ def upload_note():
         session.clear()
         return redirect(url_for("login"))
 
+    # CONTROLS: Stores the request data value for the upload note workflow.
     request_data = None
+    # CONTROLS: Stores the requested id value for the upload note workflow.
     requested_id = request.args.get("request_id", type=int)
     if requested_id:
+        # CONTROLS: Stores the request data value for the upload note workflow.
         request_data = db.session.get(NoteRequest, requested_id)
         if not request_data or request_data.status != "open":
             flash("That note request is no longer open.", "error")
             return redirect(url_for("note_requests"))
 
+    # CONTROLS: Stores the available branch and subject choices for the upload note workflow.
     subject_catalog = curriculum_subject_catalog()
 
+    # CONTROLS: Handles render upload form for the current NoteVault workflow.
     def render_upload_form():
         return render_template(
             "upload.html",
@@ -2219,12 +2591,12 @@ def upload_note():
             branch_options=BRANCH_OPTIONS,
             semester_options=SEMESTER_OPTIONS,
             resource_types=RESOURCE_TYPES,
-            module_options=[f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"],
             subject_catalog=subject_catalog,
             request_data=request_data,
         )
 
     if request.method == "POST":
+        # CONTROLS: Stores the retry after value for the upload note workflow.
         retry_after = consume_rate_limit("upload", request_client_ip(), 10, 60)
         if retry_after:
             flash("Too many uploads. Please wait a minute and try again.", "error")
@@ -2232,18 +2604,30 @@ def upload_note():
                 "Retry-After": str(retry_after)
             }
 
+        # CONTROLS: Stores the title value for the upload note workflow.
         title = request.form.get("title", "").strip()
+        # CONTROLS: Stores the description value for the upload note workflow.
         description = request.form.get("description", "").strip()
+        # CONTROLS: Stores the selected academic branch code for the upload note workflow.
         branch_code = normalize_branch(request.form.get("branch"))
+        # CONTROLS: Stores the semester value value for the upload note workflow.
         semester_value = semester_label(request.form.get("semester"))
+        # CONTROLS: Stores the semester number value for the upload note workflow.
         semester_number = parse_semester_number(semester_value)
+        # CONTROLS: Stores the subject code value for the upload note workflow.
         subject_code = request.form.get("subject_code", "").strip().upper()
+        # CONTROLS: Stores the module value value for the upload note workflow.
         module_value = request.form.get("module_number", "").strip()
+        # CONTROLS: Stores the resource type value for the upload note workflow.
         resource_type = normalize_resource_type(request.form.get("resource_type", "Study Notes"))
+        # CONTROLS: Stores the exam year value for the upload note workflow.
         exam_year = request.form.get("exam_year", "").strip()
+        # CONTROLS: Stores the requested id value for the upload note workflow.
         requested_id = request.form.get("request_id", type=int)
         if requested_id:
+            # CONTROLS: Stores the request data value for the upload note workflow.
             request_data = db.session.get(NoteRequest, requested_id)
+
 
         if not all([title, branch_code, semester_value, resource_type]):
             flash("Please fill in all required academic selection fields.", "error")
@@ -2253,46 +2637,73 @@ def upload_note():
             flash("Note title must be 200 characters or fewer.", "error")
             return render_upload_form()
 
+        # CONTROLS: Stores the allowed subject codes value for the upload note workflow.
         allowed_subject_codes = {
             subject["code"]
-            for subject in subject_choices_for(
-                subject_catalog, branch_code, semester_value
-            )
+            for subject in subject_choices_for(subject_catalog, branch_code, semester_value)
         }
         if subject_code not in allowed_subject_codes:
             flash("Select a subject from the chosen branch and semester.", "error")
             return render_upload_form()
 
-        allowed_modules = [f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"]
+        # CONTROLS: Stores the selected subject data value for the upload note workflow.
+        selected_subject_data = next(
+            (
+                subject
+                for subject in subject_choices_for(
+                    subject_catalog, branch_code, semester_value
+                )
+                if subject["code"] == subject_code
+            ),
+            None,
+        )
+        # CONTROLS: Stores the allowed modules value for the upload note workflow.
+        allowed_modules = [
+            f"Module {module['number']}"
+            for module in (selected_subject_data or {}).get("modules", [])
+        ] + ["Full Syllabus"]
         if module_value not in allowed_modules:
             flash("Select a valid module.", "error")
             return render_upload_form()
 
         if resource_type != "PYQ Paper":
+            # CONTROLS: Stores the exam year value for the upload note workflow.
             exam_year = None
         elif exam_year and exam_year not in {"2026", "2025", "2024", "2023", "2022"}:
             flash("Select a valid exam year.", "error")
             return render_upload_form()
 
+        # CONTROLS: Stores the curriculum branch value for the upload note workflow.
         curriculum_branch = curriculum_branch_code(branch_code)
+        # CONTROLS: Stores the subject value for the upload note workflow.
         subject = None
         if semester_number:
             for candidate in Subject.query.filter_by(
                 branch_code=curriculum_branch, semester=semester_number
             ).all():
                 if base_subject_code(candidate.code, candidate.branch_code) == subject_code:
+                    # CONTROLS: Stores the subject value for the upload note workflow.
                     subject = candidate
                     break
         if not subject:
             flash("The selected subject is unavailable in the curriculum.", "error")
             return render_upload_form()
 
+
+        # CONTROLS: Stores the module value for the upload note workflow.
         module = None
-        if subject and module_value.startswith("Module "):
+        # CONTROLS: Stores the module match value for the upload note workflow.
+        module_match = re.fullmatch(r"Module ([1-5])", module_value)
+        if subject and module_match:
+            # CONTROLS: Stores the module value for the upload note workflow.
             module = Module.query.filter_by(
                 subject_id=subject.id,
-                module_number=int(module_value.split(" ", 1)[1]),
+                module_number=int(module_match.group(1)),
             ).first()
+            if not module:
+                flash("The selected module is unavailable in the curriculum.", "error")
+                return render_upload_form()
+
 
         if requested_id:
             if not request_data or request_data.status != "open":
@@ -2307,77 +2718,47 @@ def upload_note():
                 flash("The uploaded note metadata must match the open request.", "error")
                 return redirect(url_for("upload_note", request_id=requested_id))
 
-        drive_file_id = request.form.get("drive_file_id", "").strip()
-        object_path = None
+
+        # CONTROLS: Stores the document location in Supabase Storage for the upload note workflow.
+        storage_path = request.form.get("storage_path", "").strip()
+        if not re.fullmatch(r"notes/[0-9a-f]{32}\.(?:pdf|docx)", storage_path):
+            flash("Upload the PDF or DOCX document before saving its details.", "error")
+            return render_upload_form(), 400
+        if Note.query.filter_by(file_path=storage_path).first():
+            flash("That uploaded document has already been saved.", "error")
+            return render_upload_form(), 409
+
+        # CONTROLS: Stores the object path value for the upload note workflow.
+        object_path = storage_path
+        # CONTROLS: Stores the remote record inserted value for the upload note workflow.
         remote_record_inserted = False
-        if drive_file_id:
-            if not re.fullmatch(r"[A-Za-z0-9_-]{10,200}", drive_file_id):
-                flash("The Google Drive upload could not be verified.", "error")
-                return render_upload_form(), 400
+        try:
+            # CONTROLS: Stores the metadata value for the upload note workflow.
+            metadata = extract_document_text(
+                storage_path,
+                os.path.basename(storage_path),
+            )
+            # CONTROLS: Stores the cached content value for the upload note workflow.
+            cached_content = find_cached_content(metadata["file_hash"])
+            # CONTROLS: Stores the file url value for the upload note workflow.
+            file_url = create_pdf_url(storage_path)
+        except Exception as error:
+            app.logger.exception("Could not read uploaded document from Supabase")
             try:
-                file_size = request.form.get("file_size", type=int)
-                if not file_size or file_size > MAX_FILE_SIZE_BYTES:
-                    raise ValueError("The uploaded document exceeds the 50 MB limit.")
-                metadata = verify_google_drive_file(drive_file_id, file_size)
-                drive_urls = make_google_drive_file_public(drive_file_id)
-                metadata.update(drive_urls)
-                metadata["file_url"] = drive_urls["view_url"]
-                metadata.update({
-                    "file_hash": hashlib.sha256(drive_file_id.encode("utf-8")).hexdigest(),
-                    "page_count": 0,
-                    "extracted_text": "",
-                })
-                object_path = metadata["file_path"]
-                file_url = metadata["view_url"]
-                cached_content = {"summary_text": None, "flashcards_json": None}
+                delete_pdf(storage_path)
             except Exception:
-                app.logger.exception("Could not verify the uploaded Google Drive document")
-                flash(
-                    "The document uploaded to Google Drive could not be verified. "
-                    "Please select it again and retry.",
-                    "error",
-                )
-                return render_upload_form(), 400
-        else:
-            if "file" not in request.files:
-                flash("Please select a PDF or DOCX file to upload.", "error")
-                return render_upload_form()
+                app.logger.exception("Could not remove an invalid Supabase upload")
+            flash(
+                "Could not verify the document in Supabase Storage: "
+                f"{storage_error_reason(error)}. Please upload it again.",
+                "error",
+            )
+            return render_upload_form(), 400
 
-            uploaded_file = request.files["file"]
-            is_valid, error_msg, metadata = validate_upload_file(uploaded_file)
-            if not is_valid:
-                flash(error_msg, "error")
-                return render_upload_form(), 400
-
-            safe_original = secure_filename(metadata["original_filename"])
-            if not safe_original:
-                safe_original = (
-                    f"note_{uuid.uuid4().hex}"
-                    f"{os.path.splitext(metadata['original_filename'])[1].lower()}"
-                )
-            metadata["original_filename"] = safe_original
-            uploaded_file.seek(0)
-            file_bytes = uploaded_file.read()
-            try:
-                cached_content = find_cached_content(metadata["file_hash"])
-                drive_metadata = upload_file(
-                    file_bytes,
-                    safe_original,
-                    metadata["content_type"],
-                )
-                object_path = drive_metadata["file_path"]
-                file_url = drive_metadata["view_url"]
-            except Exception as error:
-                app.logger.exception("Could not prepare uploaded document storage")
-                flash(
-                    "Could not prepare the document in Google Drive: "
-                    f"{storage_error_reason(error)}. Please try again.",
-                    "error",
-                )
-                return render_upload_form()
-
+        # CONTROLS: Stores the safe original value for the upload note workflow.
         safe_original = metadata["original_filename"]
         try:
+            # CONTROLS: Stores the note value for the upload note workflow.
             note = Note(
                 title=title,
                 description=description,
@@ -2408,9 +2789,12 @@ def upload_note():
                 metadata["extracted_text"],
                 cached_content,
             )
+            # CONTROLS: Stores the remote record inserted value for the upload note workflow.
             remote_record_inserted = True
             if request_data:
+                # CONTROLS: Stores the status value for the upload note workflow.
                 request_data.status = "fulfilled"
+                # CONTROLS: Stores the fulfilled note id value for the upload note workflow.
                 request_data.fulfilled_note_id = note.id
             db.session.commit()
             log_note_activity("UPLOADED", note, current_user)
@@ -2424,12 +2808,7 @@ def upload_note():
                     remove_note_record(note.id)
                 except Exception:
                     app.logger.exception("Could not remove a failed Supabase note record")
-            if object_path and object_path.startswith("drive:"):
-                try:
-                    delete_google_drive_file(object_path.removeprefix("drive:"))
-                except Exception:
-                    app.logger.exception("Could not remove a failed Google Drive upload")
-            elif object_path:
+            if object_path:
                 try:
                     delete_pdf(object_path)
                 except Exception:
@@ -2443,25 +2822,34 @@ def upload_note():
     return render_upload_form()
 
 
+
+# CONTROLS: Flask endpoint /notes/<int:note_id>/delete for the delete note feature.
 @app.route("/notes/<int:note_id>/delete", methods=["POST"])
 @login_required
 def delete_note(note_id):
+    # CONTROLS: Stores the current user value for the delete note workflow.
     current_user = get_current_user()
     if not current_user:
         session.clear()
         return redirect(url_for("login"))
 
+    # CONTROLS: Stores the note value for the delete note workflow.
     note = db.get_or_404(Note, note_id)
     if note.user_id != current_user.id:
         flash("You can only delete your own notes.", "error")
         return redirect(url_for("dashboard"))
 
+    # CONTROLS: Stores the remote deactivated value for the delete note workflow.
     remote_deactivated = False
+    # CONTROLS: Stores the document location in Supabase Storage for the delete note workflow.
+    storage_path = note.file_path
     try:
         set_note_active(note.id, False)
+        # CONTROLS: Stores the remote deactivated value for the delete note workflow.
         remote_deactivated = True
         log_note_activity("DELETED", note, current_user)
         for request_data in note.requests_fulfilled:
+            # CONTROLS: Stores the fulfilled note id value for the delete note workflow.
             request_data.fulfilled_note_id = None
         db.session.delete(note)
         db.session.commit()
@@ -2476,7 +2864,14 @@ def delete_note(note_id):
         flash("Could not remove this note. Please try again.", "error")
         return redirect(url_for("dashboard"))
 
-    flash("Note deleted from website (logged in Supabase).", "success")
+
+    try:
+        delete_pdf(storage_path)
+    except Exception:
+        app.logger.exception("Could not remove note file %s from Supabase Storage", note_id)
+        flash("The note was deleted, but its stored file could not be removed.", "error")
+        return redirect(url_for("dashboard"))
+    flash("Note and stored file deleted successfully.", "success")
     return redirect(url_for("dashboard"))
 
 
@@ -2484,25 +2879,34 @@ def delete_note(note_id):
 # 7. VIEWER, DOWNLOAD & RATINGS ROUTES
 # ==================================================
 
+# CONTROLS: Flask endpoint /notes/view/<int:note_id>, /notes/<int:note_id>/view for the view note feature.
 @app.route("/notes/view/<int:note_id>")
 @app.route("/notes/<int:note_id>/view")
 @login_required
 def view_note(note_id):
     """Split-screen PDF reader and the current user's private revision scratchpad."""
+    # CONTROLS: Stores the note value for the view note workflow.
     note = db.session.get(Note, note_id)
+    # CONTROLS: Stores the user value for the view note workflow.
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         abort(404)
 
+    # CONTROLS: Stores the existing rating value for the view note workflow.
     existing_rating = Rating.query.filter_by(note_id=note.id, user_id=user.id).first()
+    # CONTROLS: Stores the scratchpad value for the view note workflow.
     scratchpad = PersonalNote.query.filter_by(user_id=user.id, note_id=note.id).first()
+    # CONTROLS: Stores the has upvoted value for the view note workflow.
     has_upvoted = Upvote.query.filter_by(user_id=user.id, note_id=note.id).first() is not None
     try:
+        # CONTROLS: Stores the pdf url value for the view note workflow.
         pdf_url = resolve_note_pdf_url(note)
     except Exception:
         app.logger.exception("Could not create a document URL for note %s", note.id)
         flash("The document could not be opened from storage. Please try again later.", "error")
+        # CONTROLS: Stores the pdf url value for the view note workflow.
         pdf_url = ""
+
 
     return render_template(
         "note_detail.html",
@@ -2514,83 +2918,52 @@ def view_note(note_id):
     )
 
 
+
+# CONTROLS: Flask endpoint /notes/preview/<int:note_id> for the preview note pdf feature.
 @app.route("/notes/preview/<int:note_id>")
 @login_required
 def preview_note_pdf(note_id):
-    """Serve a stored document or a legacy local document."""
+    """Redirect to a short-lived URL for the private Supabase document."""
+    # CONTROLS: Stores the note value for the preview note pdf workflow.
     note = db.session.get(Note, note_id)
+    # CONTROLS: Stores the user value for the preview note pdf workflow.
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         abort(404)
 
-    if note.file_path.startswith("drive:"):
-        try:
-            return drive_note_response(note)
-        except Exception:
-            app.logger.exception("Could not stream Google Drive note %s", note.id)
-            abort(502)
-
-    if note.file_path.startswith("notes/"):
-        try:
-            return redirect(resolve_note_pdf_url(note))
-        except Exception:
-            app.logger.exception("Could not create a preview URL for note %s", note.id)
-            abort(503)
-
-    full_path = os.path.join(app.config["UPLOAD_FOLDER"], note.file_path)
-    if not os.path.isfile(full_path):
+    if not note.file_path.startswith("notes/"):
         abort(404)
-
-    return send_from_directory(
-        app.config["UPLOAD_FOLDER"],
-        note.file_path,
-        mimetype=note.content_type,
-        as_attachment=False,
-    )
+    try:
+        return redirect(resolve_note_pdf_url(note))
+    except Exception:
+        app.logger.exception("Could not create a preview URL for note %s", note.id)
+        abort(503)
 
 
+# CONTROLS: Flask endpoint /notes/download/<int:note_id> for the download note feature.
 @app.route("/notes/download/<int:note_id>")
 @login_required
 def download_note(note_id):
     """Count and download a stored document."""
+    # CONTROLS: Stores the note value for the download note workflow.
     note = db.session.get(Note, note_id)
+    # CONTROLS: Stores the user value for the download note workflow.
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         abort(404)
 
-    if note.file_path.startswith("drive:"):
-        note.downloads += 1
-        try:
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
-            app.logger.exception("Could not count a note download")
-            abort(500)
-        try:
-            return drive_note_response(note, as_attachment=True)
-        except Exception:
-            app.logger.exception("Could not download Google Drive note %s", note.id)
-            abort(502)
 
-    if note.file_path.startswith("notes/"):
-        try:
-            import requests
+    if not note.file_path.startswith("notes/"):
+        abort(404)
+    try:
+        # CONTROLS: Stores the file content value for the download note workflow.
+        file_content = download_pdf(note.file_path)
+    except Exception:
+        app.logger.exception("Could not download note %s from Supabase Storage", note.id)
+        abort(502)
 
-            response = requests.get(resolve_note_pdf_url(note), timeout=30)
-            response.raise_for_status()
-        except requests.RequestException as exc:
-            status_code = getattr(getattr(exc, "response", None), "status_code", None)
-            reason = f"HTTP {status_code}" if status_code else type(exc).__name__
-            app.logger.error("Could not download note %s from Supabase (%s).", note.id, reason)
-            abort(502)
-        pdf_content = response.content
-    else:
-        full_path = os.path.join(app.config["UPLOAD_FOLDER"], note.file_path)
-        if not os.path.isfile(full_path):
-            abort(404)
-        with open(full_path, "rb") as pdf_file:
-            pdf_content = pdf_file.read()
 
+    # CONTROLS: Updates the downloads value for the download note workflow.
     note.downloads += 1
     try:
         db.session.commit()
@@ -2599,33 +2972,28 @@ def download_note(note_id):
         app.logger.exception("Could not count a note download")
         abort(500)
 
-    if note.file_path.startswith("notes/"):
-        return send_file(
-            BytesIO(pdf_content),
-            mimetype=note.content_type,
-            as_attachment=True,
-            download_name=note.original_filename,
-        )
-
-    return send_from_directory(
-        app.config["UPLOAD_FOLDER"],
-        note.file_path,
+    return send_file(
+        BytesIO(file_content),
+        mimetype=note.content_type,
         as_attachment=True,
         download_name=note.original_filename,
-        mimetype=note.content_type,
     )
 
 
+# CONTROLS: Flask endpoint /notes/<int:note_id>/upvote for the upvote note feature.
 @app.route("/notes/<int:note_id>/upvote", methods=["POST"])
 @login_required
 def upvote_note(note_id):
+    # CONTROLS: Stores the note value for the upvote note workflow.
     note = db.session.get(Note, note_id)
+    # CONTROLS: Stores the user value for the upvote note workflow.
     user = get_current_user()
     if not note or not note.is_verified:
         return jsonify({"error": "Note not found."}), 404
     if not user:
         return jsonify({"error": "Authentication required."}), 401
 
+    # CONTROLS: Stores the upvote value for the upvote note workflow.
     upvote = Upvote.query.filter_by(user_id=user.id, note_id=note.id).first()
     if upvote:
         db.session.delete(upvote)
@@ -2633,6 +3001,7 @@ def upvote_note(note_id):
         db.session.add(Upvote(user_id=user.id, note_id=note.id))
     try:
         db.session.flush()
+        # CONTROLS: Stores the upvotes value for the upvote note workflow.
         note.upvotes = Upvote.query.filter_by(note_id=note.id).count()
         db.session.commit()
     except IntegrityError:
@@ -2649,25 +3018,34 @@ def upvote_note(note_id):
     })
 
 
+# CONTROLS: Flask endpoint /notes/<int:note_id>/scratchpad for the save scratchpad feature.
 @app.route("/notes/<int:note_id>/scratchpad", methods=["POST"])
 @login_required
 def save_scratchpad(note_id):
+    # CONTROLS: Stores the note value for the save scratchpad workflow.
     note = db.session.get(Note, note_id)
+    # CONTROLS: Stores the user value for the save scratchpad workflow.
     user = get_current_user()
     if not note or not note.is_verified:
         return jsonify({"error": "Note not found."}), 404
     if not user:
         return jsonify({"error": "Authentication required."}), 401
 
+
+    # CONTROLS: Stores the payload value for the save scratchpad workflow.
     payload = request.get_json(silent=True) or request.form
+    # CONTROLS: Stores the content value for the save scratchpad workflow.
     content = str(payload.get("content", ""))
     if len(content) > 50000:
         return jsonify({"error": "Scratchpad notes must be 50,000 characters or fewer."}), 400
 
+    # CONTROLS: Stores the personal note value for the save scratchpad workflow.
     personal_note = PersonalNote.query.filter_by(user_id=user.id, note_id=note.id).first()
     if personal_note:
+        # CONTROLS: Stores the content value for the save scratchpad workflow.
         personal_note.content = content
     else:
+        # CONTROLS: Stores the personal note value for the save scratchpad workflow.
         personal_note = PersonalNote(user_id=user.id, note_id=note.id, content=content)
         db.session.add(personal_note)
     try:
@@ -2679,13 +3057,18 @@ def save_scratchpad(note_id):
     return jsonify({"success": True, "saved_at": personal_note.updated_at.isoformat()})
 
 
+# CONTROLS: Loads ai note for the current NoteVault workflow.
 def load_ai_note(note_id):
+    # CONTROLS: Stores the note value for the load ai note workflow.
     note = db.session.get(Note, note_id)
+    # CONTROLS: Stores the user value for the load ai note workflow.
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         return None, None, (jsonify({"error": "Note not found."}), 404)
 
+
     try:
+        # CONTROLS: Stores the record value for the load ai note workflow.
         record = get_note_record(note.id)
     except Exception:
         app.logger.exception("Could not load note %s from Supabase", note.id)
@@ -2706,17 +3089,22 @@ def load_ai_note(note_id):
     return note, record, None
 
 
+
+# CONTROLS: Flask endpoint /api/notes/<int:note_id>/summary for the api note summary feature.
 @app.route("/api/notes/<int:note_id>/summary", methods=["POST"])
 @login_required
 def api_note_summary(note_id):
     from services.ai_service import AIServiceUnavailable, generate_summary
 
+
+    # CONTROLS: Stores the values for the note value, the record value, the error response value for the api note summary workflow.
     note, record, error_response = load_ai_note(note_id)
     if error_response:
         return error_response
     if record.get("summary_text"):
         return jsonify({"summary": record["summary_text"], "cached": True})
     try:
+        # CONTROLS: Stores the summary value for the api note summary workflow.
         summary = generate_summary(record["extracted_text"])
         update_cached_content(record["file_hash"], "summary_text", summary)
     except AIServiceUnavailable as exc:
@@ -2727,24 +3115,30 @@ def api_note_summary(note_id):
     return jsonify({"summary": summary, "cached": False})
 
 
+
+# CONTROLS: Flask endpoint /api/notes/<int:note_id>/flashcards for the api note flashcards feature.
 @app.route("/api/notes/<int:note_id>/flashcards", methods=["POST"])
 @login_required
 def api_note_flashcards(note_id):
     from services.ai_service import AIServiceUnavailable, generate_flashcards
 
+    # CONTROLS: Stores the values for the note value, the record value, the error response value for the api note flashcards workflow.
     note, record, error_response = load_ai_note(note_id)
     if error_response:
         return error_response
     if record.get("flashcards_json"):
+        # CONTROLS: Stores the flashcards value for the api note flashcards workflow.
         flashcards = record["flashcards_json"]
         if isinstance(flashcards, str):
             try:
+                # CONTROLS: Stores the flashcards value for the api note flashcards workflow.
                 flashcards = json.loads(flashcards)
             except json.JSONDecodeError:
                 app.logger.exception("Stored flashcards for note %s are invalid JSON", note.id)
                 return jsonify({"error": "Saved flashcards are invalid. Please retry."}), 500
         return jsonify({"flashcards": flashcards, "cached": True})
     try:
+        # CONTROLS: Stores the flashcards value for the api note flashcards workflow.
         flashcards = generate_flashcards(record["extracted_text"])
         update_cached_content(record["file_hash"], "flashcards_json", flashcards)
     except AIServiceUnavailable as exc:
@@ -2755,18 +3149,24 @@ def api_note_flashcards(note_id):
     return jsonify({"flashcards": flashcards, "cached": False})
 
 
+# CONTROLS: Flask endpoint /api/notes/<int:note_id>/ask for the api note ask feature.
 @app.route("/api/notes/<int:note_id>/ask", methods=["POST"])
 @login_required
 def api_note_ask(note_id):
     from services.ai_service import AIServiceUnavailable, answer_question
 
+
+    # CONTROLS: Stores the values for the note value, the record value, the error response value for the api note ask workflow.
     note, record, error_response = load_ai_note(note_id)
     if error_response:
         return error_response
+    # CONTROLS: Stores the payload value for the api note ask workflow.
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({"error": "A JSON request body is required."}), 400
+    # CONTROLS: Stores the question value for the api note ask workflow.
     question = payload.get("question")
+    # CONTROLS: Stores the history value for the api note ask workflow.
     history = payload.get("history", [])
     if not isinstance(question, str) or not question.strip():
         return jsonify({"error": "Enter a question about this document."}), 400
@@ -2778,6 +3178,7 @@ def api_note_ask(note_id):
     ):
         return jsonify({"error": "Chat history must contain user and assistant messages."}), 400
     try:
+        # CONTROLS: Stores the answer value for the api note ask workflow.
         answer = answer_question(record["extracted_text"], question, history)
     except AIServiceUnavailable as exc:
         return jsonify({"error": str(exc)}), 503
@@ -2787,25 +3188,31 @@ def api_note_ask(note_id):
     return jsonify({"answer": answer})
 
 
+# CONTROLS: Flask endpoint /notes/rate/<int:note_id> for the rate note feature.
 @app.route("/notes/rate/<int:note_id>", methods=["POST"])
 @login_required
 def rate_note(note_id):
     """Submit or update a 1-5 star rating for a note."""
+    # CONTROLS: Stores the note value for the rate note workflow.
     note = db.session.get(Note, note_id)
     if not note or not note.is_verified:
         return jsonify({"success": False, "error": "Note not found."}), 404
 
+    # CONTROLS: Stores the user value for the rate note workflow.
     user = get_current_user()
     if not user:
         return jsonify({"success": False, "error": "Authentication required."}), 401
 
+    # CONTROLS: Stores the json body value for the rate note workflow.
     json_body = request.get_json(silent=True) or {}
+    # CONTROLS: Stores the raw score value for the rate note workflow.
     raw_score = request.form.get("score") if "score" in request.form else json_body.get("score")
 
     if raw_score is None or str(raw_score).strip() == "":
         return jsonify({"success": False, "error": "Rating score is required."}), 400
 
     try:
+        # CONTROLS: Stores the score value for the rate note workflow.
         score = int(raw_score)
     except (ValueError, TypeError):
         return jsonify({"success": False, "error": "Invalid score value."}), 400
@@ -2816,10 +3223,13 @@ def rate_note(note_id):
     if note.user_id == user.id:
         return jsonify({"success": False, "error": "You cannot rate your own uploaded notes."}), 400
 
+    # CONTROLS: Stores the rating value for the rate note workflow.
     rating = Rating.query.filter_by(note_id=note.id, user_id=user.id).first()
     if rating:
+        # CONTROLS: Stores the score value for the rate note workflow.
         rating.score = score
     else:
+        # CONTROLS: Stores the rating value for the rate note workflow.
         rating = Rating(note_id=note.id, user_id=user.id, score=score)
         db.session.add(rating)
 
@@ -2837,84 +3247,113 @@ def rate_note(note_id):
         return jsonify({"success": False, "error": "Failed to record rating."}), 500
 
 
+
 # ==================================================
 # 8. SYLLABUS EXPLORER & PROFILE ROUTES
 # ==================================================
 
+# CONTROLS: Flask endpoint /syllabus for the syllabus feature.
 @app.route("/syllabus")
 def syllabus():
     """Browse curriculum and track per-user module completion."""
     try:
+        # CONTROLS: Stores the user value for the syllabus workflow.
         user = get_current_user()
     except Exception:
         app.logger.exception("Could not restore the user session for Syllabus")
         db.session.rollback()
+        # CONTROLS: Stores the user value for the syllabus workflow.
         user = None
 
+    # CONTROLS: Stores the selected academic branch for the syllabus workflow.
     selected_branch = normalize_branch(request.args.get("branch")) or ""
+    # CONTROLS: Stores the selected semester number value for the syllabus workflow.
     selected_semester_number = (
         parse_semester_number(request.args.get("semester"))
         if selected_branch else None
     )
+    # CONTROLS: Stores the selected academic semester for the syllabus workflow.
     selected_semester = (
         f"Sem {selected_semester_number}" if selected_semester_number else ""
     )
+    # CONTROLS: Stores the available branch and subject choices for the syllabus workflow.
     subject_catalog = curriculum_subject_catalog()
+    # CONTROLS: Stores the subject choices value for the syllabus workflow.
     subject_choices = (
         subject_choices_for(subject_catalog, selected_branch, selected_semester)
         if selected_branch and selected_semester else []
     )
+    # CONTROLS: Stores the selected subject code value for the syllabus workflow.
     selected_subject_code = request.args.get("subject_code", "").strip().upper()
     if selected_subject_code not in {subject["code"] for subject in subject_choices}:
+        # CONTROLS: Stores the selected subject code value for the syllabus workflow.
         selected_subject_code = ""
 
+    # CONTROLS: Stores the selection complete value for the syllabus workflow.
     selection_complete = bool(
         selected_branch and selected_semester_number and selected_subject_code
     )
+    # CONTROLS: Stores the subjects value for the syllabus workflow.
     subjects = []
+    # CONTROLS: Stores the modules by subject value for the syllabus workflow.
     modules_by_subject = {}
+    # CONTROLS: Stores the syllabus details by subject value for the syllabus workflow.
     syllabus_details_by_subject = {}
     if selection_complete:
         try:
+            # CONTROLS: Stores the subjects value for the syllabus workflow.
             subjects = Subject.query.filter_by(
                 branch_code=curriculum_branch_code(selected_branch),
                 semester=selected_semester_number,
             ).order_by(Subject.code).all()
+            # CONTROLS: Stores the subjects value for the syllabus workflow.
             subjects = [
                 subject for subject in subjects
                 if base_subject_code(subject.code, subject.branch_code)
                 == selected_subject_code
             ]
             for subject in subjects:
+                # CONTROLS: Stores the stored value value for the syllabus workflow.
                 modules_by_subject[subject.id] = subject.modules.all()
+                # CONTROLS: Stores the stored value value for the syllabus workflow.
                 syllabus_details_by_subject[subject.id] = subject.syllabus_detail
         except Exception:
             app.logger.exception("Could not load Syllabus subjects")
             db.session.rollback()
+            # CONTROLS: Stores the subjects value for the syllabus workflow.
             subjects = []
+            # CONTROLS: Stores the modules by subject value for the syllabus workflow.
             modules_by_subject = {}
+            # CONTROLS: Stores the syllabus details by subject value for the syllabus workflow.
             syllabus_details_by_subject = {}
 
+    # CONTROLS: Stores the progress by subject value for the syllabus workflow.
     progress_by_subject = {}
+    # CONTROLS: Stores the subject code display value for the syllabus workflow.
     subject_code_display = {
         subject.id: base_subject_code(subject.code, subject.branch_code)
         for subject in subjects
     }
+    # CONTROLS: Stores the completed modules value for the syllabus workflow.
     completed_modules = set()
     if user:
         try:
+            # CONTROLS: Stores the progress rows value for the syllabus workflow.
             progress_rows = SyllabusProgress.query.filter_by(user_id=user.id).all()
+            # CONTROLS: Stores the completed modules value for the syllabus workflow.
             completed_modules = {
                 (row.subject_code, row.module_number)
                 for row in progress_rows
                 if row.completed
             }
             for subject in subjects:
+                # CONTROLS: Stores the subject progress value for the syllabus workflow.
                 subject_progress = [
                     (subject.code, f"Module {module.module_number}")
                     in completed_modules
                     for module in modules_by_subject.get(subject.id, [])
                 ]
+                # CONTROLS: Stores the stored value value for the syllabus workflow.
                 progress_by_subject[subject.id] = {
                     "completed": sum(subject_progress),
                     "total": len(subject_progress),
@@ -2926,14 +3365,18 @@ def syllabus():
         except Exception:
             app.logger.exception("Could not load Syllabus progress")
             db.session.rollback()
+            # CONTROLS: Stores the completed modules value for the syllabus workflow.
             completed_modules = set()
+            # CONTROLS: Stores the progress by subject value for the syllabus workflow.
             progress_by_subject = {}
 
+    # CONTROLS: Stores the cacheable value for the syllabus workflow.
     cacheable = (
         not has_authenticated_session()
         and not session.get("_flashes")
         and not user
     )
+    # CONTROLS: Stores the response value for the syllabus workflow.
     response = app.make_response(render_template(
         "syllabus.html",
         selected_branch=selected_branch,
@@ -2952,25 +3395,34 @@ def syllabus():
         progress_by_subject=progress_by_subject,
     ))
     if cacheable:
+        # CONTROLS: Stores the cache control value for the syllabus workflow.
         response.headers["Cache-Control"] = (
             "public, s-maxage=120, stale-while-revalidate=600"
         )
     else:
+        # CONTROLS: Stores the cache control value for the syllabus workflow.
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
+# CONTROLS: Flask endpoint /syllabus/toggle for the toggle syllabus progress feature.
 @app.route("/syllabus/toggle", methods=["POST"])
 @login_required
 def toggle_syllabus_progress():
+    # CONTROLS: Stores the user value for the toggle syllabus progress workflow.
     user = get_current_user()
     if not user:
         return jsonify({"error": "Authentication required."}), 401
 
+    # CONTROLS: Stores the payload value for the toggle syllabus progress workflow.
     payload = request.get_json(silent=True) or request.form
+    # CONTROLS: Stores the subject code value for the toggle syllabus progress workflow.
     subject_code = str(payload.get("subject_code", "")).strip().upper()
+    # CONTROLS: Stores the module number value for the toggle syllabus progress workflow.
     module_number = str(payload.get("module_number", "")).strip()
+    # CONTROLS: Stores the subject value for the toggle syllabus progress workflow.
     subject = Subject.query.filter_by(code=subject_code).first()
+    # CONTROLS: Stores the match value for the toggle syllabus progress workflow.
     match = re.fullmatch(r"Module ([1-5])", module_number)
     if not subject or not match:
         return jsonify({"error": "Choose a valid syllabus subject and module."}), 400
@@ -2979,20 +3431,26 @@ def toggle_syllabus_progress():
     ).first():
         return jsonify({"error": "This module is not present in the selected syllabus."}), 400
 
+    # CONTROLS: Stores the raw completed value for the toggle syllabus progress workflow.
     raw_completed = payload.get("completed")
     if isinstance(raw_completed, bool):
+        # CONTROLS: Stores the completed value for the toggle syllabus progress workflow.
         completed = raw_completed
     elif raw_completed is None:
+        # CONTROLS: Stores the completed value for the toggle syllabus progress workflow.
         completed = None
     else:
+        # CONTROLS: Stores the completed value for the toggle syllabus progress workflow.
         completed = str(raw_completed).strip().lower() in ("1", "true", "yes", "on")
 
+    # CONTROLS: Stores the progress value for the toggle syllabus progress workflow.
     progress = SyllabusProgress.query.filter_by(
         user_id=user.id,
         subject_code=subject.code,
         module_number=module_number,
     ).first()
     if progress is None:
+        # CONTROLS: Stores the progress value for the toggle syllabus progress workflow.
         progress = SyllabusProgress(
             user_id=user.id,
             subject_code=subject.code,
@@ -3001,7 +3459,9 @@ def toggle_syllabus_progress():
         )
         db.session.add(progress)
     else:
+        # CONTROLS: Stores the completed value for the toggle syllabus progress workflow.
         progress.completed = not progress.completed if completed is None else completed
+
 
     try:
         db.session.commit()
@@ -3012,40 +3472,57 @@ def toggle_syllabus_progress():
     return jsonify({"success": True, "completed": progress.completed})
 
 
+# CONTROLS: Flask endpoint /requests for the note requests feature.
 @app.route("/requests", methods=["GET", "POST"])
 @login_required
 def note_requests():
+    # CONTROLS: Stores the user value for the note requests workflow.
     user = get_current_user()
     if not user:
         session.clear()
         return redirect(url_for("login"))
 
+    # CONTROLS: Stores the available branch and subject choices for the note requests workflow.
     subject_catalog = curriculum_subject_catalog()
+    # CONTROLS: Stores the user branch value for the note requests workflow.
     user_branch = "CV" if user.branch_code == "CE" else user.branch_code
+    # CONTROLS: Stores the selected academic branch for the note requests workflow.
     selected_branch = (
         normalize_branch(request.args.get("branch"))
         or normalize_branch(user_branch)
         or BRANCH_OPTIONS[0]
     )
+    # CONTROLS: Stores the selected academic semester for the note requests workflow.
     selected_semester = (
         semester_label(request.args.get("semester"))
         or semester_label(user.semester)
         or SEMESTER_OPTIONS[0]
     )
+    # CONTROLS: Stores the selected subject code value for the note requests workflow.
     selected_subject_code = request.args.get("subject_code", "").strip().upper()
+    # CONTROLS: Stores the subject choices value for the note requests workflow.
     subject_choices = subject_choices_for(
         subject_catalog, selected_branch, selected_semester
     )
     if selected_subject_code not in {subject["code"] for subject in subject_choices}:
+        # CONTROLS: Stores the selected subject code value for the note requests workflow.
         selected_subject_code = ""
 
+
     if request.method == "POST":
+        # CONTROLS: Stores the subject code value for the note requests workflow.
         subject_code = request.form.get("subject_code", "").strip().upper()
+        # CONTROLS: Stores the module number value for the note requests workflow.
         module_number = request.form.get("module_number", "").strip()
+        # CONTROLS: Stores the branch value for the note requests workflow.
         branch = normalize_branch(request.form.get("branch"))
+        # CONTROLS: Stores the semester value for the note requests workflow.
         semester = semester_label(request.form.get("semester"))
+        # CONTROLS: Stores the resource type value for the note requests workflow.
         resource_type = request.form.get("resource_type", "").strip()
+        # CONTROLS: Stores the description value for the note requests workflow.
         description = request.form.get("description", "").strip()
+        # CONTROLS: Stores the valid subject codes value for the note requests workflow.
         valid_subject_codes = {
             subject["code"]
             for subject in subject_choices_for(subject_catalog, branch, semester)
@@ -3061,7 +3538,10 @@ def note_requests():
             flash("Choose a valid branch, semester, subject, module, and resource type.", "error")
             return redirect(url_for("note_requests"))
 
+
+        # CONTROLS: Stores the title value for the note requests workflow.
         title = f"{resource_type} - {subject_code} - {module_number}"
+        # CONTROLS: Stores the note request value for the note requests workflow.
         note_request = NoteRequest(
             user_id=user.id,
             subject_code=subject_code,
@@ -3082,12 +3562,15 @@ def note_requests():
             flash("Your note request was posted.", "success")
         return redirect(url_for("note_requests"))
 
+
+    # CONTROLS: Stores the open requests value for the note requests workflow.
     open_requests = (
         NoteRequest.query.filter_by(status="open")
         .order_by(NoteRequest.created_at.desc())
         .limit(100)
         .all()
     )
+    # CONTROLS: Stores the recent fulfilled value for the note requests workflow.
     recent_fulfilled = (
         NoteRequest.query.filter_by(status="fulfilled")
         .order_by(NoteRequest.created_at.desc())
@@ -3110,10 +3593,12 @@ def note_requests():
     )
 
 
+# CONTROLS: Flask endpoint /profile for the profile feature.
 @app.route("/profile", methods=["GET", "POST"])
 @login_required
 def profile():
     """User profile and contribution history."""
+    # CONTROLS: Stores the user value for the profile workflow.
     user = get_current_user()
     if not user:
         session.clear()
@@ -3123,18 +3608,22 @@ def profile():
         if user.academic_year:
             flash("Your academic year has already been saved.", "error")
             return redirect(url_for("profile"))
+        # CONTROLS: Stores the academic year value for the profile workflow.
         academic_year = request.form.get("academic_year", "").strip()
         if academic_year not in ACADEMIC_YEAR_OPTIONS:
             flash("Choose a valid academic year.", "error")
             return redirect(url_for("profile"))
+        # CONTROLS: Stores the profile user value for the profile workflow.
         profile_user = db.session.get(User, user.id)
         if not profile_user:
             flash("Your account could not be loaded. Please sign in again.", "error")
             return redirect(url_for("login"))
         if profile_user.academic_year:
+            # CONTROLS: Stores the academic year value for the profile workflow.
             session["academic_year"] = profile_user.academic_year
             flash("Your academic year has already been saved.", "error")
             return redirect(url_for("profile"))
+        # CONTROLS: Stores the academic year value for the profile workflow.
         profile_user.academic_year = academic_year
         try:
             db.session.commit()
@@ -3143,6 +3632,7 @@ def profile():
             app.logger.exception("Could not save the user's academic year")
             flash("Could not save your academic year. Please try again.", "error")
             return redirect(url_for("profile"))
+        # CONTROLS: Stores the response value for the profile workflow.
         response = set_auth_session(
             redirect(url_for("profile")),
             session.get("user_id"),
@@ -3159,6 +3649,7 @@ def profile():
         flash("Your academic year has been saved.", "success")
         return response
 
+    # CONTROLS: Stores the my notes value for the profile workflow.
     my_notes = Note.query.filter_by(user_id=user.id).order_by(Note.created_at.desc()).all()
     return render_template(
         "profile.html",
@@ -3168,17 +3659,22 @@ def profile():
     )
 
 
+# CONTROLS: Handles community branch for user for the current NoteVault workflow.
 def community_branch_for_user(user):
+    # CONTROLS: Stores the selected academic branch code for the community branch for user workflow.
     branch_code = (
         normalize_community_branch(user.branch_code)
         or normalize_community_branch(session.get("branch"))
     )
     if branch_code:
+        # CONTROLS: Stores the branch value for the community branch for user workflow.
         session["branch"] = branch_code
     return branch_code
 
 
+# CONTROLS: Handles community rate limit response for the current NoteVault workflow.
 def community_rate_limit_response(user, publishing=False):
+    # CONTROLS: Stores the limits value for the community rate limit response workflow.
     limits = [
         ("community-actions", 60, 3600, "Too many community actions. Try again later.")
     ]
@@ -3187,17 +3683,21 @@ def community_rate_limit_response(user, publishing=False):
             ("community-publish", 15, 3600, "You have reached the hourly post limit.")
         )
     for scope, limit, window, message in limits:
+        # CONTROLS: Stores the retry after value for the community rate limit response workflow.
         retry_after = consume_rate_limit(scope, user.id, limit, window)
         if retry_after:
             return message, 429, {"Retry-After": str(retry_after)}
     return None
 
 
+
+# CONTROLS: Flask endpoint /community for the community feature.
 @app.route("/community")
 @login_required
 def community():
     """Render the authenticated user's locked branch community feed."""
     try:
+        # CONTROLS: Stores the user value for the community workflow.
         user = get_current_user()
     except Exception:
         app.logger.exception("Could not restore the user session for Community")
@@ -3206,11 +3706,13 @@ def community():
     if not user:
         session.clear()
         return redirect(url_for("login"))
+    # CONTROLS: Stores the selected academic branch code for the community workflow.
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
 
     try:
+        # CONTROLS: Stores the posts value for the community workflow.
         posts = (
             CommunityPost.query.filter_by(branch_code=branch_code)
             .options(
@@ -3246,11 +3748,14 @@ def community():
     except Exception:
         app.logger.exception("Could not load Community posts")
         db.session.rollback()
+        # CONTROLS: Stores the posts value for the community workflow.
         posts = []
 
+    # CONTROLS: Stores the liked post ids value for the community workflow.
     liked_post_ids = set()
     if posts:
         try:
+            # CONTROLS: Stores the liked post ids value for the community workflow.
             liked_post_ids = {
                 like.post_id
                 for like in CommunityLike.query.join(
@@ -3269,6 +3774,7 @@ def community():
 
     try:
         for post in posts:
+            # CONTROLS: Stores the image url value for the community workflow.
             post.image_url = (
                 create_community_image_url(post.image_path) if post.image_path else None
             )
@@ -3286,47 +3792,63 @@ def community():
     )
 
 
+# CONTROLS: Flask endpoint /community/posts for the community create post feature.
 @app.route("/community/posts", methods=["POST"])
 @login_required
 def community_create_post():
+    # CONTROLS: Stores the user value for the community create post workflow.
     user = get_current_user()
     if not user:
         session.clear()
         return "Please log in to post.", 401
+    # CONTROLS: Stores the selected academic branch code for the community create post workflow.
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
+    # CONTROLS: Stores the rate limited value for the community create post workflow.
     rate_limited = community_rate_limit_response(user, publishing=True)
     if rate_limited:
         return rate_limited
 
+    # CONTROLS: Stores the content value for the community create post workflow.
     content = request.form.get("content", "")
+    # CONTROLS: Stores the moderation error value for the community create post workflow.
     moderation_error = validate_community_content(
         content, user_id=user.id, check_post_rate=True
     )
     if moderation_error:
         return moderation_error, 400
 
+    # CONTROLS: Stores the image value for the community create post workflow.
     image = request.files.get("image")
+    # CONTROLS: Stores the image bytes value for the community create post workflow.
     image_bytes = None
+    # CONTROLS: Stores the image extension value for the community create post workflow.
     image_extension = None
+    # CONTROLS: Stores the image content type value for the community create post workflow.
     image_content_type = None
     if image and image.filename:
+        # CONTROLS: Stores the image extension value for the community create post workflow.
         image_extension = os.path.splitext(secure_filename(image.filename))[1].lower()
+        # CONTROLS: Stores the image types value for the community create post workflow.
         image_types = {
             ".png": "image/png",
             ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",
             ".webp": "image/webp",
         }
+        # CONTROLS: Stores the image content type value for the community create post workflow.
         image_content_type = image_types.get(image_extension)
+        # CONTROLS: Stores the image bytes value for the community create post workflow.
         image_bytes = image.read()
         if not image_content_type or len(image_bytes) > 5 * 1024 * 1024:
             return "Choose a PNG, JPG, or WEBP image up to 5 MB.", 400
 
+    # CONTROLS: Stores the image path value for the community create post workflow.
     image_path = None
     if image_bytes is not None:
         try:
+            # CONTROLS: Stores the image path value for the community create post workflow.
             image_path = upload_community_image(
                 image_bytes, image_extension, image_content_type
             )
@@ -3336,6 +3858,7 @@ def community_create_post():
             app.logger.exception("Could not upload a Community image")
             return "The image could not be uploaded. Please try again.", 503
 
+    # CONTROLS: Stores the post value for the community create post workflow.
     post = CommunityPost(
         user_id=user.id,
         branch_code=branch_code,
@@ -3357,30 +3880,38 @@ def community_create_post():
     return redirect(url_for("community"))
 
 
+# CONTROLS: Flask endpoint /community/posts/<int:post_id>/replies for the community create reply feature.
 @app.route("/community/posts/<int:post_id>/replies", methods=["POST"])
 @login_required
 def community_create_reply(post_id):
+    # CONTROLS: Stores the user value for the community create reply workflow.
     user = get_current_user()
     if not user:
         session.clear()
         return "Please log in to reply.", 401
+    # CONTROLS: Stores the selected academic branch code for the community create reply workflow.
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
+    # CONTROLS: Stores the rate limited value for the community create reply workflow.
     rate_limited = community_rate_limit_response(user, publishing=True)
     if rate_limited:
         return rate_limited
 
+    # CONTROLS: Stores the post value for the community create reply workflow.
     post = CommunityPost.query.filter_by(
         id=post_id, branch_code=branch_code
     ).first()
     if not post:
         return "That post could not be found.", 404
+    # CONTROLS: Stores the content value for the community create reply workflow.
     content = request.form.get("content", "")
+    # CONTROLS: Stores the moderation error value for the community create reply workflow.
     moderation_error = validate_community_content(content)
     if moderation_error:
         return moderation_error, 400
 
+    # CONTROLS: Stores the reply value for the community create reply workflow.
     reply = CommunityReply(
         post_id=post.id,
         user_id=user.id,
@@ -3396,26 +3927,33 @@ def community_create_reply(post_id):
     return redirect(url_for("community", _anchor=f"post-{post.id}"))
 
 
+# CONTROLS: Flask endpoint /community/posts/<int:post_id>/like for the community toggle like feature.
 @app.route("/community/posts/<int:post_id>/like", methods=["POST"])
 @login_required
 def community_toggle_like(post_id):
+    # CONTROLS: Stores the user value for the community toggle like workflow.
     user = get_current_user()
     if not user:
         session.clear()
         return "Please log in to react.", 401
+    # CONTROLS: Stores the selected academic branch code for the community toggle like workflow.
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
+    # CONTROLS: Stores the rate limited value for the community toggle like workflow.
     rate_limited = community_rate_limit_response(user)
     if rate_limited:
         return rate_limited
 
+    # CONTROLS: Stores the post value for the community toggle like workflow.
     post = CommunityPost.query.filter_by(
         id=post_id, branch_code=branch_code
     ).first()
     if not post:
         return "That post could not be found.", 404
+    # CONTROLS: Stores the like value for the community toggle like workflow.
     like = CommunityLike.query.filter_by(post_id=post.id, user_id=user.id).first()
+    # CONTROLS: Stores the liked value for the community toggle like workflow.
     liked = like is None
     try:
         if like:
@@ -3429,24 +3967,79 @@ def community_toggle_like(post_id):
         return "Your reaction could not be saved. Please try again.", 500
 
     if request.accept_mimetypes.best == "application/json":
+        # CONTROLS: Stores the count value for the community toggle like workflow.
         count = CommunityLike.query.filter_by(post_id=post.id).count()
         return jsonify({"liked": liked, "count": count})
     return redirect(url_for("community", _anchor=f"post-{post.id}"))
 
 
+# CONTROLS: Flask endpoint /community/post/<int:post_id>/edit for the community edit post feature.
+@app.route("/community/post/<int:post_id>/edit", methods=["PUT"])
+@login_required
+def community_edit_post(post_id):
+    # CONTROLS: Stores the user value for the community edit post workflow.
+    user = get_current_user()
+    if not user:
+        session.clear()
+        return jsonify({"error": "Please log in to edit a post."}), 401
+    # CONTROLS: Stores the selected academic branch code for the community edit post workflow.
+    branch_code = community_branch_for_user(user)
+    if not branch_code:
+        return jsonify({"error": "Complete onboarding before editing a post."}), 403
+    # CONTROLS: Stores the rate limited value for the community edit post workflow.
+    rate_limited = community_rate_limit_response(user)
+    if rate_limited:
+        return jsonify({"error": rate_limited[0]}), rate_limited[1], rate_limited[2]
+
+    # CONTROLS: Stores the post value for the community edit post workflow.
+    post = CommunityPost.query.filter_by(
+        id=post_id, branch_code=branch_code
+    ).first()
+    if not post:
+        return jsonify({"error": "That post could not be found."}), 404
+    if post.user_id != user.id:
+        return jsonify({"error": "You can only edit your own posts."}), 403
+
+    # CONTROLS: Stores the payload value for the community edit post workflow.
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "A post update is required."}), 400
+    # CONTROLS: Stores the content value for the community edit post workflow.
+    content = payload.get("content")
+    # CONTROLS: Stores the moderation error value for the community edit post workflow.
+    moderation_error = validate_community_content(content)
+    if moderation_error:
+        return jsonify({"error": moderation_error}), 400
+
+    # CONTROLS: Stores the content value for the community edit post workflow.
+    post.content = content.strip()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not update a Community post")
+        return jsonify({"error": "Your post could not be updated. Please try again."}), 500
+    return jsonify({"content": post.content})
+
+
+# CONTROLS: Flask endpoint /community/posts/<int:post_id>/delete for the community delete post feature.
 @app.route("/community/posts/<int:post_id>/delete", methods=["POST"])
 @login_required
 def community_delete_post(post_id):
+    # CONTROLS: Stores the user value for the community delete post workflow.
     user = get_current_user()
     if not user:
         session.clear()
         return "Please log in to delete a post.", 401
+    # CONTROLS: Stores the selected academic branch code for the community delete post workflow.
     branch_code = community_branch_for_user(user)
     if not branch_code:
         return redirect(url_for("onboarding"))
+    # CONTROLS: Stores the rate limited value for the community delete post workflow.
     rate_limited = community_rate_limit_response(user)
     if rate_limited:
         return rate_limited
+    # CONTROLS: Stores the post value for the community delete post workflow.
     post = CommunityPost.query.filter_by(
         id=post_id, branch_code=branch_code
     ).first()
@@ -3454,6 +4047,7 @@ def community_delete_post(post_id):
         return "That post could not be found.", 404
     if post.user_id != user.id:
         return "You can only delete your own posts.", 403
+    # CONTROLS: Stores the image path value for the community delete post workflow.
     image_path = post.image_path
     try:
         db.session.delete(post)
@@ -3467,6 +4061,8 @@ def community_delete_post(post_id):
             delete_community_image(image_path)
         except Exception:
             app.logger.exception("Could not remove a deleted Community image")
+    if request.accept_mimetypes.best == "application/json":
+        return jsonify({"deleted": True, "post_id": post.id})
     return redirect(url_for("community"))
 
 
@@ -3474,9 +4070,11 @@ def community_delete_post(post_id):
 # 9. CURRICULUM & NOTES REST APIs
 # ==================================================
 
+# CONTROLS: Flask endpoint /api/curriculum/branches for the api branches feature.
 @app.route("/api/curriculum/branches")
 def api_branches():
     """Return all active branches."""
+    # CONTROLS: Stores the branches value for the api branches workflow.
     branches = Branch.query.filter_by(is_active=True).all()
     return jsonify([
         {**branch.to_dict(), "code": "CV" if branch.code == "CE" else branch.code}
@@ -3484,15 +4082,19 @@ def api_branches():
     ])
 
 
+# CONTROLS: Flask endpoint /api/curriculum/subjects for the api subjects feature.
 @app.route("/api/curriculum/subjects")
 def api_subjects():
     """Return subjects for a given branch and semester."""
+    # CONTROLS: Stores the branch value for the api subjects workflow.
     branch = curriculum_branch_code(normalize_branch(request.args.get("branch")) or "")
+    # CONTROLS: Stores the semester value for the api subjects workflow.
     semester = parse_semester_number(request.args.get("semester"))
 
     if not branch or not semester:
         return jsonify({"error": "branch and semester are required"}), 400
 
+    # CONTROLS: Stores the subjects value for the api subjects workflow.
     subjects = (
         Subject.query.filter_by(branch_code=branch, semester=semester)
         .order_by(Subject.code)
@@ -3501,13 +4103,16 @@ def api_subjects():
     return jsonify([s.to_dict() for s in subjects])
 
 
+# CONTROLS: Flask endpoint /api/curriculum/modules for the api modules feature.
 @app.route("/api/curriculum/modules")
 def api_modules():
     """Return the 5 modules for a given subject."""
+    # CONTROLS: Stores the subject id value for the api modules workflow.
     subject_id = request.args.get("subject_id", type=int)
     if not subject_id:
         return jsonify({"error": "subject_id is required"}), 400
 
+    # CONTROLS: Stores the modules value for the api modules workflow.
     modules = (
         Module.query.filter_by(subject_id=subject_id)
         .order_by(Module.module_number)
@@ -3516,42 +4121,61 @@ def api_modules():
     return jsonify([m.to_dict() for m in modules])
 
 
+# CONTROLS: Flask endpoint /api/notes for the api notes feature.
 @app.route("/api/notes")
 def api_notes():
     """Return verified notes for a curriculum module or metadata filters."""
+    # CONTROLS: Stores the module id value for the api notes workflow.
     module_id = request.args.get("module_id", type=int)
+    # CONTROLS: Stores the query value for the api notes workflow.
     query = Note.query.filter_by(is_verified=True)
     if module_id:
+        # CONTROLS: Stores the module value for the api notes workflow.
         module = db.session.get(Module, module_id)
         if not module:
             return jsonify([])
+        # CONTROLS: Stores the subject code value for the api notes workflow.
         subject_code = base_subject_code(module.subject.code, module.subject.branch_code)
+        # CONTROLS: Stores the full syllabus filter value for the api notes workflow.
         full_syllabus_filter = (
             (Note.subject_code == subject_code)
             & (Note.branch == ("CV" if module.subject.branch_code == "CE" else module.subject.branch_code))
             & (Note.semester == f"Sem {module.subject.semester}")
             & (Note.module_number == "Full Syllabus")
         )
+        # CONTROLS: Stores the query value for the api notes workflow.
         query = query.filter(or_(Note.module_id == module_id, full_syllabus_filter))
     else:
+        # CONTROLS: Stores the branch value for the api notes workflow.
         branch = normalize_branch(request.args.get("branch"))
+        # CONTROLS: Stores the semester value for the api notes workflow.
         semester = semester_label(request.args.get("semester"))
+        # CONTROLS: Stores the module number value for the api notes workflow.
         module_number = request.args.get("module_number", "").strip()
+        # CONTROLS: Stores the resource type value for the api notes workflow.
         resource_type = normalize_resource_type(request.args.get("resource_type"))
+        # CONTROLS: Stores the keyword value for the api notes workflow.
         keyword = request.args.get("q", "").strip()[:100]
         if branch:
+            # CONTROLS: Stores the query value for the api notes workflow.
             query = query.filter_by(branch=branch)
         if semester:
+            # CONTROLS: Stores the query value for the api notes workflow.
             query = query.filter_by(semester=semester)
         if module_number:
+            # CONTROLS: Stores the query value for the api notes workflow.
             query = query.filter_by(module_number=module_number)
         if resource_type:
+            # CONTROLS: Stores the query value for the api notes workflow.
             query = query.filter_by(resource_type=resource_type)
         if keyword:
+            # CONTROLS: Stores the term value for the api notes workflow.
             term = f"%{keyword}%"
+            # CONTROLS: Stores the query value for the api notes workflow.
             query = query.filter(
                 or_(Note.title.ilike(term), Note.description.ilike(term), Note.subject_code.ilike(term))
             )
+    # CONTROLS: Stores the notes value for the api notes workflow.
     notes = query.order_by(Note.created_at.desc()).limit(200).all()
     return jsonify([n.to_dict() for n in notes])
 

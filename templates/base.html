@@ -1,3 +1,7 @@
+{# Shared page shell, navigation, footer, and global dialogs. #}
+{# Changes here can affect every NoteVault page. #}
+
+{% from "_media.html" import site_image with context %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,23 +9,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="NoteVault">
-    <meta name="theme-color" content="#6344f5">
+    <meta name="theme-color" content="">
 
     <title>{% block title %}NoteVault{% endblock %}</title>
 
-    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
-    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="manifest" href="{{ url_for('web_manifest') }}">
+    {% if images.favicon %}
+        <link rel="icon" type="image/svg+xml"
+              href="{{ url_for('static', filename='images/' ~ images.favicon) }}">
+    {% endif %}
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+          rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css', v='7') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='1') }}">
 
     {% block extra_css %}{% endblock %}
 </head>
 
 <body>
 
+    <!-- CONTROLS: Top navigation bar on the all NoteVault pages. -->
     <nav class="navbar">
         <a href="{{ url_for('home') }}" class="logo">
-            Note<span>Vault.</span>
+            {{ site_image("navbar_logo", "", "logo-image", "📚") }}
+            <span class="type-logo">Note<span>Vault.</span></span>
         </a>
 
         <div class="nav-links desktop-nav-links">
@@ -37,7 +50,7 @@
                 <a href="{{ url_for('dashboard') }}" class="login-link">
                     Dashboard
                 </a>
-                <a href="{{ url_for('logout') }}" class="nav-button">
+                <a href="{{ url_for('logout') }}" class="nav-button type-button">
                     Logout
                 </a>
             {% else %}
@@ -48,6 +61,7 @@
         </div>
     </nav>
 
+    <!-- CONTROLS: Mobile navigation on the all NoteVault pages. -->
     <nav class="mobile-bottom-nav" aria-label="Main navigation">
         <a class="mobile-nav-item{% if request.endpoint == 'home' %} is-active{% endif %}"
            href="{{ url_for('home') }}"
@@ -110,12 +124,16 @@
         {% endwith %}
     </div>
 
+    <!-- CONTROLS: Main content on the all NoteVault pages. -->
     <main>
         {% block content %}{% endblock %}
     </main>
 
+    <!-- CONTROLS: Global AI study-tools dialog available on note pages. -->
     <dialog id="noteAiDialog" class="note-ai-dialog" aria-labelledby="noteAiTitle">
+        <!-- CONTROLS: Div content on the all NoteVault pages. -->
         <div class="note-ai-dialog-content">
+            <!-- CONTROLS: Header content on the all NoteVault pages. -->
             <header class="note-ai-dialog-heading">
                 <div>
                     <span class="dashboard-tag">NOTEVAULT STUDY TOOLS</span>
@@ -126,27 +144,33 @@
                         aria-label="Close study tools">×</button>
             </header>
             <p id="noteAiStatus" class="reader-status" role="status" aria-live="polite"></p>
+            <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiSummaryPanel" class="note-ai-panel" hidden>
                 <h3>Summary</h3>
                 <div id="noteAiSummaryText" class="note-ai-summary-text"></div>
             </section>
+            <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiFlashcardsPanel" class="note-ai-panel" hidden>
                 <h3>Flashcards</h3>
+                <!-- CONTROLS: Site notification area on the all NoteVault pages. -->
                 <div id="noteAiFlashcards" class="note-ai-flashcards"></div>
             </section>
+            <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiAskPanel" class="note-ai-panel" hidden>
                 <h3>Ask AI about this document</h3>
                 <div id="noteAiChatHistory" class="note-ai-chat-history" aria-live="polite"></div>
+                <!-- CONTROLS: Form content on the all NoteVault pages. -->
                 <form id="noteAiChatForm" class="note-ai-chat-form">
                     <label class="sr-only" for="noteAiQuestion">Your question</label>
                     <textarea id="noteAiQuestion" class="form-control" rows="2"
                               placeholder="Ask a question about this document..." required></textarea>
-                    <button id="noteAiSend" type="submit" class="primary-btn">Send</button>
+                    <button id="noteAiSend" type="submit" class="primary-btn type-button">Send</button>
                 </form>
             </section>
         </div>
     </dialog>
 
+    <!-- CONTROLS: Footer content on the all NoteVault pages. -->
     <footer>
         <p>© 2026 NoteVault — Rajarajeshwari College of Engineering (RRCE). Built for students, powered by sharing.</p>
     </footer>
@@ -155,6 +179,11 @@
     <script src="{{ url_for('static', filename='js/note_ai.js') }}" defer></script>
     <script>
     (() => {
+        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        const primaryColor = getComputedStyle(document.documentElement)
+            .getPropertyValue("--brand-primary").trim();
+        if (themeColorMeta && primaryColor) themeColorMeta.content = primaryColor;
+
         const progressBar = document.querySelector(".page-progress");
         const prefetchedUrls = new Set();
         let progressTimer;

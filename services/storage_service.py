@@ -1,47 +1,57 @@
-import json
+# Supabase Storage operations for NoteVault documents and community images.
+# Changes here can affect uploads, viewing, downloads, and file deletion.
+
 import logging
 import os
 import uuid
 from threading import Lock
-from time import monotonic
 
-import requests
 from werkzeug.utils import secure_filename
 
 
-BUCKET_NAME = "study-materials"
+# CONTROLS: Stores the storage bucket name value for this module.
+STORAGE_BUCKET_NAME = "study-materials"
+# CONTROLS: Stores the signed url ttl seconds value for this module.
 SIGNED_URL_TTL_SECONDS = 3600
-MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024
+# CONTROLS: Stores the maximum accepted document size for this module.
+MAX_UPLOAD_SIZE_BYTES = 20 * 1024 * 1024
+# CONTROLS: Stores the pdf signature value for this module.
 PDF_SIGNATURE = b"%PDF-"
-OLE_SIGNATURE = b"\xd0\xcf\x11\xe0"
-GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
-GOOGLE_DRIVE_API_URL = "https://www.googleapis.com/drive/v3"
+# CONTROLS: Stores the logger value for this module.
 logger = logging.getLogger(__name__)
+# CONTROLS: Stores the client lock value for this module.
 _client_lock = Lock()
-_drive_token_lock = Lock()
+# CONTROLS: Stores the admin client value for this module.
 _admin_client = None
+# CONTROLS: Stores the public client value for this module.
 _public_client = None
-_drive_access_token = None
-_drive_access_token_expires_at = 0
+# CONTROLS: Stores the notes storage client value for this module.
+_notes_storage_client = None
 
 
+# CONTROLS: Creates a Supabase API client with the supplied credentials.
 def create_client(*args, **kwargs):
     from supabase import create_client as supabase_create_client
 
     return supabase_create_client(*args, **kwargs)
 
 
+# CONTROLS: Returns a cached Supabase client or creates one using configured keys.
 def _supabase_client(public=False):
     global _admin_client, _public_client
     with _client_lock:
+        # CONTROLS: Stores the client value for the supabase client workflow.
         client = _public_client if public else _admin_client
         if client is not None:
             return client
 
+        # CONTROLS: Stores the supabase url value for the supabase client workflow.
         supabase_url = os.getenv("SUPABASE_URL")
         if public:
+            # CONTROLS: Stores the supabase key value for the supabase client workflow.
             supabase_key = os.getenv("SUPABASE_ANON_KEY") or os.getenv("SUPABASE_KEY")
         else:
+            # CONTROLS: Stores the supabase key value for the supabase client workflow.
             supabase_key = (
                 os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY")
             )
@@ -55,324 +65,183 @@ def _supabase_client(public=False):
                 "Supabase Storage is not configured. Set SUPABASE_URL and "
                 "SUPABASE_KEY or SUPABASE_SERVICE_ROLE_KEY."
             )
+        # CONTROLS: Stores the client value for the supabase client workflow.
         client = create_client(supabase_url, supabase_key)
         if public:
+            # CONTROLS: Stores the public client value for the supabase client workflow.
             _public_client = client
         else:
+            # CONTROLS: Stores the admin client value for the supabase client workflow.
             _admin_client = client
         return client
 
 
+# CONTROLS: Returns the admin Supabase client for protected storage operations.
 def _client():
     return _supabase_client()
 
 
-def _google_drive_credentials():
-    client_id = os.getenv("GOOGLE_CLIENT_ID") or os.getenv("GOOGLE_DRIVE_CLIENT_ID")
-    client_secret = (
-        os.getenv("GOOGLE_CLIENT_SECRET") or os.getenv("GOOGLE_DRIVE_CLIENT_SECRET")
+# CONTROLS: Returns the client used for note-file storage operations.
+def _notes_client():
+    global _notes_storage_client
+    with _client_lock:
+        if _notes_storage_client is None:
+            # CONTROLS: Stores the supabase url value for the notes client workflow.
+            supabase_url = os.getenv("SUPABASE_URL")
+            # CONTROLS: Stores the service role key value for the notes client workflow.
+            service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+            if not supabase_url or not service_role_key:
+                raise RuntimeError(
+                    "Supabase note storage is not configured. Set SUPABASE_URL and "
+                    "SUPABASE_SERVICE_ROLE_KEY."
+                )
+            # CONTROLS: Stores the notes storage client value for the notes client workflow.
+            _notes_storage_client = create_client(supabase_url, service_role_key)
+        return _notes_storage_client
+
+
+# CONTROLS: Reads the signed upload URL and token from the Supabase response.
+def _signed_upload_response_data(response):
+    # CONTROLS: Stores the data value for the signed upload response data workflow.
+    data = response.get("data", response) if isinstance(response, dict) else getattr(
+        response, "data", response
     )
-    refresh_token = os.getenv("GOOGLE_DRIVE_REFRESH_TOKEN")
-    folder_id = os.getenv("GOOGLE_DRIVE_NOTES_FOLDER_ID")
-    if not all((client_id, client_secret, refresh_token, folder_id)):
-        raise RuntimeError(
-            "Google Drive uploads are not configured. Set the Google Drive OAuth "
-            "credentials, refresh token, and notes folder ID."
-        )
-    return client_id, client_secret, refresh_token, folder_id
+    if not isinstance(data, dict):
+        raise RuntimeError("Supabase did not return a valid signed upload response.")
+    # CONTROLS: Stores the temporary Supabase upload URL for the signed upload response data workflow.
+    signed_url = data.get("signedURL") or data.get("signedUrl") or data.get("signed_url")
+    # CONTROLS: Stores the signed upload token for the signed upload response data workflow.
+    token = data.get("token")
+    if not isinstance(signed_url, str) or not signed_url:
+        raise RuntimeError("Supabase did not return a signed upload URL.")
+    if not isinstance(token, str) or not token:
+        raise RuntimeError("Supabase did not return a signed upload token.")
+    # CONTROLS: Stores the temporary Supabase upload URL for the signed upload response data workflow.
+    signed_url = _absolute_storage_url(signed_url)
+    return signed_url, token
 
 
-def get_google_drive_access_token():
-    global _drive_access_token, _drive_access_token_expires_at
-    with _drive_token_lock:
-        if _drive_access_token and monotonic() < _drive_access_token_expires_at:
-            return _drive_access_token
-        client_id, client_secret, refresh_token, _ = _google_drive_credentials()
-        try:
-            response = requests.post(
-                GOOGLE_TOKEN_URL,
-                data={
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "refresh_token": refresh_token,
-                    "grant_type": "refresh_token",
-                },
-                timeout=15,
-            )
-            response.raise_for_status()
-            payload = response.json()
-        except (requests.RequestException, ValueError) as error:
-            raise RuntimeError("Could not obtain a Google Drive access token.") from error
-        if not isinstance(payload, dict):
-            raise RuntimeError("Google did not return a valid Drive access token.")
-        access_token = payload.get("access_token")
-        expires_in = payload.get("expires_in")
-        if (
-            not isinstance(access_token, str)
-            or not access_token
-            or not isinstance(expires_in, (int, float))
-            or expires_in <= 0
-        ):
-            raise RuntimeError("Google did not return a valid Drive access token.")
-        _drive_access_token = access_token
-        _drive_access_token_expires_at = monotonic() + max(0, expires_in - 60)
-        return access_token
+# CONTROLS: Creates a signed URL for direct browser uploads to study-materials.
+def create_note_upload_url(file_name, file_size):
+    # CONTROLS: Stores the safe name value for the create note upload url workflow.
+    safe_name = secure_filename(str(file_name or "").strip())
+    # CONTROLS: Stores the extension value for the create note upload url workflow.
+    extension = os.path.splitext(safe_name)[1].lower()
+    if extension not in {".pdf", ".docx"}:
+        raise ValueError("Only PDF and DOCX documents can be uploaded.")
+    if type(file_size) is not int or file_size < 1:
+        raise ValueError("The uploaded document size is invalid.")
+    if file_size > MAX_UPLOAD_SIZE_BYTES:
+        raise ValueError("The uploaded document exceeds the 20 MB size limit.")
 
-
-def google_drive_upload_configuration():
-    access_token = get_google_drive_access_token()
-    _, _, _, folder_id = _google_drive_credentials()
-    return access_token, folder_id
-
-
-def verify_google_drive_file(file_id, expected_size):
-    _, _, _, folder_id = _google_drive_credentials()
-    try:
-        response = requests.get(
-            f"{GOOGLE_DRIVE_API_URL}/files/{file_id}",
-            params={"fields": "id,name,mimeType,size,parents,webViewLink"},
-            headers={"Authorization": f"Bearer {get_google_drive_access_token()}"},
-            timeout=15,
-        )
-        response.raise_for_status()
-        metadata = response.json()
-    except (requests.RequestException, ValueError) as error:
-        raise RuntimeError("Could not verify the uploaded Google Drive file.") from error
-
-    if not isinstance(metadata, dict):
-        raise RuntimeError("Google returned invalid Drive file metadata.")
-
-    try:
-        file_size = int(metadata.get("size", -1))
-    except (TypeError, ValueError):
-        file_size = -1
-    if (
-        metadata.get("id") != file_id
-        or folder_id not in (metadata.get("parents") or [])
-        or file_size != expected_size
-        or file_size < 1
-        or file_size > MAX_UPLOAD_SIZE_BYTES
-    ):
-        raise ValueError("The uploaded Google Drive file failed verification.")
-
-    name = secure_filename(str(metadata.get("name") or "").strip())
-    extension = os.path.splitext(name)[1].lower()
-    allowed_types = {
-        ".pdf": "application/pdf",
-        ".docx": (
-            "application/vnd.openxmlformats-officedocument."
-            "wordprocessingml.document"
-        ),
-        ".doc": "application/msword",
-    }
-    content_type = allowed_types.get(extension)
-    if not name or not content_type or metadata.get("mimeType") != content_type:
-        raise ValueError("Only PDF, DOCX, and DOC documents can be stored.")
+    # CONTROLS: Stores the document location in Supabase Storage for the create note upload url workflow.
+    storage_path = f"notes/{uuid.uuid4().hex}{extension}"
+    # CONTROLS: Stores the response value for the create note upload url workflow.
+    response = _notes_client().storage.from_(STORAGE_BUCKET_NAME).create_signed_upload_url(
+        storage_path
+    )
+    # CONTROLS: Stores the values for the temporary Supabase upload URL, the signed upload token for the create note upload url workflow.
+    signed_url, token = _signed_upload_response_data(response)
     return {
-        "original_filename": name,
-        "content_type": content_type,
-        "file_size": file_size,
-        "drive_file_id": file_id,
-        "file_path": f"drive:{file_id}",
+        "signed_url": signed_url,
+        "token": token,
+        "storage_path": storage_path,
     }
 
 
-def make_google_drive_file_public(file_id):
-    headers = {"Authorization": f"Bearer {get_google_drive_access_token()}"}
-    try:
-        response = requests.get(
-            f"{GOOGLE_DRIVE_API_URL}/files/{file_id}/permissions",
-            params={"fields": "permissions(type,role)"},
-            headers=headers,
-            timeout=15,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict):
-            raise RuntimeError("Google returned invalid Drive permissions.")
-        permissions = payload.get("permissions", [])
-        if not isinstance(permissions, list):
-            raise RuntimeError("Google returned invalid Drive permissions.")
-        if not any(
-            permission.get("type") == "anyone"
-            and permission.get("role") == "reader"
-            for permission in permissions
-        ):
-            response = requests.post(
-                f"{GOOGLE_DRIVE_API_URL}/files/{file_id}/permissions",
-                json={"role": "reader", "type": "anyone"},
-                headers=headers,
-                timeout=15,
-            )
-            response.raise_for_status()
-    except (requests.RequestException, ValueError) as error:
-        raise RuntimeError(
-            "Could not make the Google Drive document publicly readable."
-        ) from error
-
-    return {
-        "view_url": f"https://drive.google.com/file/d/{file_id}/preview",
-        "download_url": f"https://drive.google.com/uc?export=download&id={file_id}",
-    }
+# CONTROLS: Downloads a stored PDF or DOCX document from Supabase Storage.
+def download_pdf(object_path):
+    # CONTROLS: Stores the file bytes value for the download pdf workflow.
+    file_bytes = _notes_client().storage.from_(STORAGE_BUCKET_NAME).download(object_path)
+    if not isinstance(file_bytes, bytes):
+        raise RuntimeError("Supabase did not return a valid note document.")
+    return file_bytes
 
 
-def download_google_drive_file(file_id):
-    try:
-        response = requests.get(
-            f"{GOOGLE_DRIVE_API_URL}/files/{file_id}",
-            params={"alt": "media"},
-            headers={"Authorization": f"Bearer {get_google_drive_access_token()}"},
-            timeout=(10, 60),
-            stream=True,
-        )
-        response.raise_for_status()
-    except requests.RequestException as error:
-        raise RuntimeError("Could not download the Google Drive document.") from error
-    return response
-
-
-def delete_google_drive_file(file_id):
-    try:
-        response = requests.delete(
-            f"{GOOGLE_DRIVE_API_URL}/files/{file_id}",
-            headers={"Authorization": f"Bearer {get_google_drive_access_token()}"},
-            timeout=15,
-        )
-        response.raise_for_status()
-    except requests.RequestException as error:
-        raise RuntimeError("Could not remove the Google Drive document.") from error
-
-
+# CONTROLS: Checks whether the requested Supabase Storage bucket exists.
 def _bucket_exists(client, bucket_name):
     for bucket in client.storage.list_buckets():
+        # CONTROLS: Stores the name value for the bucket exists workflow.
         name = bucket.get("name") if isinstance(bucket, dict) else getattr(bucket, "name", None)
         if name == bucket_name:
             return True
     return False
 
 
+# CONTROLS: Creates the required Supabase Storage bucket when needed.
 def _ensure_bucket(client, bucket_name):
     if not _bucket_exists(client, bucket_name):
         client.storage.create_bucket(bucket_name, options={"public": True})
 
 
+# CONTROLS: Reads the temporary file URL from a Supabase response.
 def _signed_url_response_url(response):
     if isinstance(response, dict):
+        # CONTROLS: Stores the url value for the signed url response url workflow.
         url = response.get("signedURL") or response.get("signedUrl") or response.get("signed_url")
     else:
+        # CONTROLS: Stores the url value for the signed url response url workflow.
         url = (
             getattr(response, "signedURL", None)
             or getattr(response, "signedUrl", None)
             or getattr(response, "signed_url", None)
         )
-    if not url:
+    if not isinstance(url, str) or not url:
         raise RuntimeError("Supabase did not return a signed PDF URL.")
-    return url
+    return _absolute_storage_url(url)
 
 
+# CONTROLS: Converts a relative Supabase Storage URL to a complete URL.
+def _absolute_storage_url(url):
+    if url.startswith("https://") or url.startswith("http://"):
+        return url
+    # CONTROLS: Stores the supabase url value for the absolute storage url workflow.
+    supabase_url = os.getenv("SUPABASE_URL")
+    if not supabase_url:
+        raise RuntimeError("SUPABASE_URL is not configured.")
+    if url.startswith("/storage/v1/"):
+        return f"{supabase_url.rstrip('/')}{url}"
+    if url.startswith("/"):
+        return f"{supabase_url.rstrip('/')}/storage/v1{url}"
+    return f"{supabase_url.rstrip('/')}/storage/v1/{url}"
+
+
+# CONTROLS: Checks that the document content matches its PDF or DOCX extension.
 def validate_document_signature(file_name, file_bytes):
+    # CONTROLS: Stores the safe name value for the validate document signature workflow.
     safe_name = secure_filename(str(file_name or "").strip())
+    # CONTROLS: Stores the extension value for the validate document signature workflow.
     extension = os.path.splitext(safe_name)[1].lower()
+    # CONTROLS: Stores the signatures value for the validate document signature workflow.
     signatures = {
         ".pdf": (PDF_SIGNATURE,),
-        ".docx": (b"PK\x03\x04", OLE_SIGNATURE),
-        ".doc": (OLE_SIGNATURE,),
+        ".docx": (b"PK\x03\x04",),
     }
+    # CONTROLS: Stores the allowed signatures value for the validate document signature workflow.
     allowed_signatures = signatures.get(extension)
     if not safe_name or not allowed_signatures:
-        raise ValueError("Only PDF, DOCX, and DOC documents can be stored.")
+        raise ValueError("Only PDF and DOCX documents can be stored.")
     if not isinstance(file_bytes, bytes) or not file_bytes:
         raise ValueError("The uploaded document is empty or invalid.")
     if len(file_bytes) > MAX_UPLOAD_SIZE_BYTES:
-        raise ValueError("The uploaded document exceeds the 50 MB size limit.")
+        raise ValueError("The uploaded document exceeds the 20 MB size limit.")
     if not file_bytes.startswith(allowed_signatures):
+        # CONTROLS: Stores the kind value for the validate document signature workflow.
         kind = "PDF" if extension == ".pdf" else "Word document"
         raise ValueError(f"Invalid file signature. The upload is not a valid {kind}.")
     return safe_name, extension
 
 
-def upload_file(file_bytes, file_name, content_type):
-    _, extension = validate_document_signature(file_name, file_bytes)
-    content_types = {
-        ".pdf": "application/pdf",
-        ".docx": (
-            "application/vnd.openxmlformats-officedocument."
-            "wordprocessingml.document"
-        ),
-        ".doc": "application/msword",
-    }
-    if content_type != content_types[extension]:
-        raise ValueError("The document content type does not match its filename.")
-    _, _, _, folder_id = _google_drive_credentials()
-    safe_name = secure_filename(str(file_name).strip())
-    boundary = f"notevault_{uuid.uuid4().hex}"
-    metadata = json.dumps({"name": safe_name, "parents": [folder_id]}).encode("utf-8")
-    body = b"".join(
-        (
-            f"--{boundary}\r\n".encode("ascii"),
-            b"Content-Type: application/json; charset=UTF-8\r\n\r\n",
-            metadata,
-            b"\r\n",
-            f"--{boundary}\r\n".encode("ascii"),
-            f"Content-Type: {content_type}\r\n\r\n".encode("ascii"),
-            file_bytes,
-            b"\r\n",
-            f"--{boundary}--\r\n".encode("ascii"),
-        )
-    )
-    file_id = None
-    try:
-        response = requests.post(
-            f"https://www.googleapis.com/upload/drive/v3/files",
-            params={"uploadType": "multipart", "fields": "id"},
-            headers={
-                "Authorization": f"Bearer {get_google_drive_access_token()}",
-                "Content-Type": f"multipart/related; boundary={boundary}",
-            },
-            data=body,
-            timeout=(10, 120),
-        )
-        response.raise_for_status()
-        file_id = response.json().get("id")
-        if not isinstance(file_id, str) or not file_id:
-            raise RuntimeError("Google Drive did not return an uploaded file ID.")
-        stored_metadata = verify_google_drive_file(file_id, len(file_bytes))
-        urls = make_google_drive_file_public(file_id)
-    except (requests.RequestException, ValueError, RuntimeError) as error:
-        if file_id:
-            try:
-                delete_google_drive_file(file_id)
-            except Exception:
-                logger.exception("Could not clean up a Google Drive upload after failure")
-        if isinstance(error, RuntimeError):
-            raise
-        raise RuntimeError("Could not upload the document to Google Drive.") from error
-    except Exception:
-        if file_id:
-            try:
-                delete_google_drive_file(file_id)
-            except Exception:
-                logger.exception("Could not clean up a Google Drive upload after failure")
-        raise
-
-    return {
-        **stored_metadata,
-        **urls,
-        "file_url": urls["view_url"],
-    }
-
-
-def upload_pdf(file_bytes):
-    return upload_file(file_bytes, "upload.pdf", "application/pdf")
-
-
+# CONTROLS: Uploads a community image to Supabase Storage.
 def upload_community_image(file_bytes, extension, content_type):
+    # CONTROLS: Stores the allowed types value for the upload community image workflow.
     allowed_types = {
         ".png": ("image/png", b"\x89PNG\r\n\x1a\n"),
         ".jpg": ("image/jpeg", b"\xff\xd8\xff"),
         ".jpeg": ("image/jpeg", b"\xff\xd8\xff"),
         ".webp": ("image/webp", b"RIFF"),
     }
+    # CONTROLS: Stores the image type value for the upload community image workflow.
     image_type = allowed_types.get(extension.lower())
     if not image_type or content_type != image_type[0]:
         raise ValueError("Only PNG, JPG, and WEBP images can be stored.")
@@ -381,10 +250,12 @@ def upload_community_image(file_bytes, extension, content_type):
     if extension.lower() == ".webp" and file_bytes[8:12] != b"WEBP":
         raise ValueError("The uploaded file is not a valid WEBP image.")
 
+    # CONTROLS: Stores the object path value for the upload community image workflow.
     object_path = f"community/{uuid.uuid4().hex}{extension.lower()}"
+    # CONTROLS: Stores the client value for the upload community image workflow.
     client = _client()
-    _ensure_bucket(client, BUCKET_NAME)
-    client.storage.from_(BUCKET_NAME).upload(
+    _ensure_bucket(client, STORAGE_BUCKET_NAME)
+    client.storage.from_(STORAGE_BUCKET_NAME).upload(
         object_path,
         file_bytes,
         {
@@ -396,37 +267,50 @@ def upload_community_image(file_bytes, extension, content_type):
     return object_path
 
 
+# CONTROLS: Creates a temporary viewing URL for a community image.
 def create_community_image_url(object_path):
-    bucket = _client().storage.from_(BUCKET_NAME)
+    # CONTROLS: Stores the bucket value for the create community image url workflow.
+    bucket = _client().storage.from_(STORAGE_BUCKET_NAME)
     return _signed_url_response_url(
         bucket.create_signed_url(object_path, SIGNED_URL_TTL_SECONDS)
     )
 
 
+# CONTROLS: Deletes a community image from Supabase Storage.
 def delete_community_image(object_path):
-    _client().storage.from_(BUCKET_NAME).remove([object_path])
+    _client().storage.from_(STORAGE_BUCKET_NAME).remove([object_path])
 
 
+# CONTROLS: Creates a temporary viewing URL for a stored note document.
 def create_pdf_url(object_path):
-    bucket = _client().storage.from_(BUCKET_NAME)
+    # CONTROLS: Stores the bucket value for the create pdf url workflow.
+    bucket = _notes_client().storage.from_(STORAGE_BUCKET_NAME)
     return _signed_url_response_url(
         bucket.create_signed_url(object_path, SIGNED_URL_TTL_SECONDS)
     )
 
 
+# CONTROLS: Deletes a note document from Supabase Storage.
 def delete_pdf(object_path):
-    _client().storage.from_(BUCKET_NAME).remove([object_path])
+    _notes_client().storage.from_(STORAGE_BUCKET_NAME).remove([object_path])
 
 
+# CONTROLS: Records an upload or download action for a study note.
 def log_note_activity(action, note, user):
     try:
+        # CONTROLS: Stores the supabase value for the log note activity workflow.
         supabase = _client()
+        # CONTROLS: Stores the module value for the log note activity workflow.
         module = getattr(note, "module_number", None)
         if module is None:
+            # CONTROLS: Stores the module value for the log note activity workflow.
             module = getattr(note, "module", "")
         if not isinstance(module, (str, int, float, bool, type(None))):
+            # CONTROLS: Stores the module value for the log note activity workflow.
             module = getattr(module, "module_number", None) or getattr(module, "title", "")
+        # CONTROLS: Stores the statuses value for the log note activity workflow.
         statuses = {"UPLOADED": "VISIBLE", "DELETED": "DELETED"}
+        # CONTROLS: Stores the activity value for the log note activity workflow.
         activity = {
             "action": action,
             "status": statuses.get(action, "DELETED"),
@@ -446,6 +330,7 @@ def log_note_activity(action, note, user):
             ),
             "user_email": getattr(user, "email", ""),
         }
+        # CONTROLS: Stores the response value for the log note activity workflow.
         response = supabase.table("note_activity_logs").insert(activity).execute()
         print("SUPABASE LOG SUCCESS:", repr(response))
     except Exception as e:

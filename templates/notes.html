@@ -1,17 +1,33 @@
-{% extends "base.html" %}
+{# Study-material discovery, filters, and note results page. #}
+{# Changes here can affect searching and browsing uploaded notes. #}
 
-{% block title %}Find Notes | NoteVault{% endblock %}
+{% extends "base.html" %}
+{% from "_media.html" import site_image with context %}
+
+{% block title %}Notes | NoteVault{% endblock %}
 
 {% block content %}
+<!-- CONTROLS: Section content on the notes page. -->
 <section class="find-notes-section">
     <div class="page-header">
-        <span class="dashboard-tag">ACADEMIC DISCOVERY</span>
-        <h1>Find Study Materials</h1>
-        <p>Filter RRCE notes, previous-year papers, and lab manuals by your course.</p>
+        <span class="dashboard-tag type-badge">ACADEMIC DISCOVERY</span>
+        <h1 class="type-page-title">Find Study Materials</h1>
+        <p class="type-subtitle">Filter RRCE notes, previous-year papers, and lab manuals by your course.</p>
     </div>
 
-    <form method="GET" action="{{ url_for('find_notes') }}"
+    {% if uploader_filter %}
+        <div class="contributor-filter-banner" role="status">
+            <span>Showing notes uploaded by <strong>{{ uploader_name }}</strong></span>
+            <a href="{{ clear_uploader_url }}">Clear filter</a>
+        </div>
+    {% endif %}
+
+    <!-- CONTROLS: Study-material filters on the notes page. -->
+    <form method="GET" action="{{ url_for('notes_catalog') }}"
           class="selection-card notes-filter-form" data-curriculum-subject-selects>
+        {% if uploader_filter %}
+            <input type="hidden" name="uploader" value="{{ uploader_filter }}">
+        {% endif %}
         <div class="filter-grid">
             <div class="form-group">
                 <label for="branchFilter">Branch</label>
@@ -20,6 +36,7 @@
                     <option value="" disabled {% if not selected_branch %}selected{% endif %}>
                         Select branch
                     </option>
+                    {# ITERATES: Shows each branch from branch_options on the notes page. #}
                     {% for branch in branch_options %}
                         <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
                             {{ branch }}
@@ -34,6 +51,7 @@
                     <option value="" disabled {% if not selected_semester %}selected{% endif %}>
                         Select semester
                     </option>
+                    {# ITERATES: Shows each semester from semester_options on the notes page. #}
                     {% for semester in semester_options %}
                         <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
                             {{ semester }}
@@ -48,6 +66,7 @@
                     <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
                         Select subject
                     </option>
+                    {# ITERATES: Shows each subject from subject_choices on the notes page. #}
                     {% for subject in subject_choices %}
                         <option value="{{ subject.code }}"
                                 {% if selected_subject_code == subject.code %}selected{% endif %}>
@@ -62,6 +81,7 @@
                     <option value="" disabled {% if not selected_module %}selected{% endif %}>
                         Select module
                     </option>
+                    {# ITERATES: Shows each module from module_options on the notes page. #}
                     {% for module in module_options %}
                         <option value="{{ module }}" {% if selected_module == module %}selected{% endif %}>
                             {{ module }}
@@ -75,6 +95,7 @@
                     <option value="" disabled {% if not selected_resource %}selected{% endif %}>
                         Select resource type
                     </option>
+                    {# ITERATES: Shows each resource from resource_types on the notes page. #}
                     {% for resource in resource_types %}
                         <option value="{{ resource }}" {% if selected_resource == resource %}selected{% endif %}>
                             {{ resource }}
@@ -100,19 +121,22 @@
         </div>
         <div class="filter-actions">
             <button type="submit" class="primary-btn">Apply filters</button>
-            <a href="{{ url_for('find_notes') }}" class="secondary-btn">Clear</a>
+            <a href="{{ url_for('notes_catalog') }}" class="secondary-btn">Clear</a>
         </div>
     </form>
 
     <div class="notes-results-heading">
         <h2>Community materials</h2>
-        <span>{{ notes|length }} result{% if notes|length != 1 %}s{% endif %}{% if notes|length == 50 %} (showing the latest 50){% endif %}</span>
+        <span>{{ notes|length }} result{% if notes|length != 1 %}s{% endif %}{% if not uploader_filter and notes|length == 50 %} (showing the latest 50){% endif %}</span>
     </div>
 
     {% if notes %}
         <div class="notes-display-grid">
+            {# ITERATES: Shows each note from notes on the notes page. #}
             {% for note in notes %}
+                <!-- CONTROLS: Article content on the notes page. -->
                 <article class="note-item-card">
+                    <!-- CONTROLS: Study note card on the notes page. -->
                     <div class="note-card-top">
                         <span class="resource-badge {{ note.resource_type|lower|replace(' ', '-') }}">
                             {{ note.resource_type }}
@@ -147,8 +171,9 @@
             {% endfor %}
         </div>
     {% else %}
+        <!-- CONTROLS: Empty-state message on the notes page. -->
         <div class="empty-state-box">
-            <span class="empty-state-icon">📚</span>
+            {{ site_image("empty_notes_illustration", "Study materials illustration", "empty-state-illustration", "📚") }}
             <h3>No matching materials yet</h3>
             <p>Try clearing a filter, or upload the first resource for this subject.</p>
             <a href="{{ url_for('upload_note') }}" class="primary-btn">Share a study resource</a>

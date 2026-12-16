@@ -8,8 +8,6 @@ __pycache__/
 # Secrets & Local Runtime Data
 .env
 instance/
-uploads/notes/*.pdf
-!uploads/notes/.gitkeep
 
 # OS / Editor
 .DS_Store

@@ -1,15 +1,21 @@
+{# Academic syllabus selection and module progress page. #}
+{# Changes here can affect curriculum browsing and progress tracking. #}
+
 {% extends "base.html" %}
+{% from "_media.html" import site_image with context %}
 
 {% block title %}RRCE Syllabus | NoteVault{% endblock %}
 
 {% block content %}
+<!-- CONTROLS: Syllabus and module tracker on the syllabus page. -->
 <section class="syllabus-section">
     <div class="page-header">
-        <span class="dashboard-tag">RRCE SYLLABUS</span>
-        <h1>Explore your syllabus</h1>
-        <p>Select a module to highlight it, or jump straight to matching study materials.</p>
+        <span class="dashboard-tag type-badge">RRCE SYLLABUS</span>
+        <h1 class="type-page-title">Explore your syllabus</h1>
+        <p class="type-subtitle">Select a module to highlight it, or jump straight to matching study materials.</p>
     </div>
 
+    <!-- CONTROLS: Syllabus and module tracker on the syllabus page. -->
     <form method="GET" action="{{ url_for('syllabus') }}"
           class="selection-card syllabus-filter-form" data-curriculum-subject-selects
           data-strict-cascade>
@@ -21,6 +27,7 @@
                     <option value="" disabled {% if not selected_branch %}selected{% endif %}>
                         Select Branch
                     </option>
+                    {# ITERATES: Shows each branch from branch_options on the syllabus page. #}
                     {% for branch in branch_options %}
                         <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
                             {{ branch }}
@@ -36,6 +43,7 @@
                     <option value="" disabled {% if not selected_semester %}selected{% endif %}>
                         Select Semester
                     </option>
+                    {# ITERATES: Shows each semester from semester_options on the syllabus page. #}
                     {% for semester in semester_options %}
                         <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
                             {{ semester }}
@@ -51,6 +59,7 @@
                     <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
                         Select Subject
                     </option>
+                    {# ITERATES: Shows each subject from subject_choices on the syllabus page. #}
                     {% for subject in subject_choices %}
                         <option value="{{ subject.code }}"
                                 {% if selected_subject_code == subject.code %}selected{% endif %}>
@@ -67,13 +76,16 @@
 
     <div class="syllabus-subjects-container">
         {% if not selection_complete %}
+            <!-- CONTROLS: Empty-state message on the syllabus page. -->
             <div class="empty-state-box">
-                <span class="empty-state-icon">📖</span>
+                {{ site_image("empty_notes_illustration", "Open book illustration", "empty-state-illustration", "📖") }}
                 <h3>Choose a syllabus to get started</h3>
                 <p>Select a branch, semester, and subject, then click View syllabus to see its modules.</p>
             </div>
         {% elif subjects %}
+            {# ITERATES: Shows each subject from subjects on the syllabus page. #}
             {% for subject in subjects %}
+                <!-- CONTROLS: Expandable subject card containing syllabus modules. -->
                 <details class="syllabus-card tracker-subject-card" open>
                     <summary class="syllabus-card-header tracker-subject-summary">
                         <div>
@@ -84,8 +96,11 @@
                     </summary>
 
                     <div class="tracker-module-list">
+                        {# ITERATES: Shows each module from modules_by_subject.get(subject.id, []) on the syllabus page. #}
                         {% for module in modules_by_subject.get(subject.id, []) %}
+                            {# STORES: The module label value used by the syllabus page template. #}
                             {% set module_label = "Module " ~ module.module_number %}
+                            <!-- CONTROLS: Article content on the syllabus page. -->
                             <article class="tracker-module-card">
                                 <button type="button" class="tracker-module-select"
                                         aria-pressed="false">
@@ -103,6 +118,7 @@
                         {% endfor %}
                     </div>
 
+                    {# STORES: The syllabus detail value used by the syllabus page template. #}
                     {% set syllabus_detail = syllabus_details_by_subject.get(subject.id) %}
                     {% if syllabus_detail %}
                         <div class="evaluation-grid tracker-evaluation-grid">
@@ -131,8 +147,9 @@
                 </details>
             {% endfor %}
         {% else %}
+            <!-- CONTROLS: Empty-state message on the syllabus page. -->
             <div class="empty-state-box">
-                <span class="empty-state-icon">📖</span>
+                {{ site_image("empty_notes_illustration", "Open book illustration", "empty-state-illustration", "📖") }}
                 <h3>No syllabus data for this selection yet</h3>
                 <p>The tracker will show modules as curriculum data is added for {{ selected_branch }}, {{ selected_semester }}.</p>
             </div>

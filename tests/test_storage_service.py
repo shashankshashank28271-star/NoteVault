@@ -1,0 +1,111 @@
+import unittest
+from io import BytesIO
+from unittest.mock import Mock, patch
+
+from docx import Document
+from services import ai_service
+from services import storage_service
+
+
+class CreateNoteUploadUrlTests(unittest.TestCase):
+    def setUp(self):
+        storage_service._notes_storage_client = None
+
+    def tearDown(self):
+        storage_service._notes_storage_client = None
+
+    @patch.dict(
+        "os.environ",
+        {
+            "SUPABASE_URL": "https://project.supabase.co",
+            "SUPABASE_SERVICE_ROLE_KEY": "service-role",
+        },
+        clear=False,
+    )
+    @patch.object(storage_service, "create_client")
+    def test_creates_signed_upload_url_for_random_notes_path(self, create_client):
+        bucket = Mock()
+        bucket.create_signed_upload_url.return_value = {
+            "signedURL": "/object/upload/sign/study-materials/notes/abc.pdf?token=signed",
+            "token": "signed",
+        }
+        client = Mock()
+        client.storage.from_.return_value = bucket
+        create_client.return_value = client
+
+        result = storage_service.create_note_upload_url(
+            "lecture.pdf", storage_service.MAX_UPLOAD_SIZE_BYTES
+        )
+
+        self.assertRegex(result["storage_path"], r"^notes/[0-9a-f]{32}\.pdf$")
+        self.assertEqual(
+            result["signed_url"],
+            "https://project.supabase.co/storage/v1"
+            "/object/upload/sign/study-materials/notes/abc.pdf?token=signed",
+        )
+        self.assertEqual(result["token"], "signed")
+        create_client.assert_called_once_with(
+            "https://project.supabase.co", "service-role"
+        )
+        client.storage.from_.assert_called_once_with("study-materials")
+        bucket.create_signed_upload_url.assert_called_once_with(
+            result["storage_path"]
+        )
+
+    @patch.object(storage_service, "create_client")
+    def test_rejects_unsupported_extensions_and_invalid_sizes(self, create_client):
+        invalid_requests = (
+            ("lecture.doc", 1024),
+            ("lecture.pdf", 0),
+            ("lecture.pdf", storage_service.MAX_UPLOAD_SIZE_BYTES + 1),
+        )
+        for file_name, file_size in invalid_requests:
+            with self.subTest(file_name=file_name, file_size=file_size):
+                with self.assertRaises(ValueError):
+                    storage_service.create_note_upload_url(file_name, file_size)
+        create_client.assert_not_called()
+
+
+class NoteStorageTests(unittest.TestCase):
+    def test_downloads_and_deletes_from_study_materials_bucket(self):
+        bucket = Mock()
+        bucket.download.return_value = b"%PDF-1.7"
+        client = Mock()
+        client.storage.from_.return_value = bucket
+        with patch.object(storage_service, "_notes_client", return_value=client):
+            self.assertEqual(
+                storage_service.download_pdf("notes/example.pdf"),
+                b"%PDF-1.7",
+            )
+            storage_service.delete_pdf("notes/example.pdf")
+
+        client.storage.from_.assert_called_with("study-materials")
+        bucket.download.assert_called_once_with("notes/example.pdf")
+        bucket.remove.assert_called_once_with(["notes/example.pdf"])
+
+
+class ExtractDocumentTextTests(unittest.TestCase):
+    def test_extracts_docx_text_after_fetching_from_supabase_storage(self):
+        document = Document()
+        document.add_paragraph("Stored lecture text")
+        file_buffer = BytesIO()
+        document.save(file_buffer)
+
+        with patch.object(
+            ai_service, "download_pdf", return_value=file_buffer.getvalue()
+        ) as download:
+            result = ai_service.extract_document_text(
+                "notes/0123456789abcdef0123456789abcdef.docx",
+                "0123456789abcdef0123456789abcdef.docx",
+            )
+
+        download.assert_called_once_with("notes/0123456789abcdef0123456789abcdef.docx")
+        self.assertIn("Stored lecture text", result["extracted_text"])
+        self.assertEqual(result["content_type"], (
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document"
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,13 +1,14 @@
+{# Sign-in and sign-up form page. #}
+{# Changes here can affect account access and registration. #}
+
 {% extends "base.html" %}
 
 {% block title %}{{ 'Sign Up' if auth_view == 'signup' else 'Sign In' }} | NoteVault{% endblock %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
-{% endblock %}
-
 {% block content %}
+<!-- CONTROLS: Account form on the login page. -->
 <section class="auth-section">
+    <!-- CONTROLS: Account form on the login page. -->
     <div class="auth-card auth-card-enhanced">
         <div class="auth-icon" aria-hidden="true">📚</div>
         <h1>{{ 'Create your account' if auth_view == 'signup' else 'Welcome back' }}</h1>
@@ -35,6 +36,7 @@
         <div class="auth-divider"><span>or continue with email</span></div>
 
         {% if auth_view == 'signup' %}
+            <!-- CONTROLS: Form content on the login page. -->
             <form method="post" action="{{ url_for('signup') }}" data-signup-form>
                 <div class="form-group">
                     <label for="signupEmail">Email Address</label>
@@ -59,6 +61,7 @@
                     </div>
                 </div>
 
+                <!-- CONTROLS: Password rules shown while creating an account. -->
                 <ul class="password-checklist" id="passwordRequirements" aria-live="polite">
                     <li data-password-rule="length">At least 8 characters</li>
                     <li data-password-rule="uppercase">At least 1 uppercase letter (A–Z)</li>
@@ -88,6 +91,7 @@
                 <button type="submit" class="auth-submit">Create Account</button>
             </form>
         {% else %}
+            <!-- CONTROLS: Form content on the login page. -->
             <form method="post" action="{{ url_for('login') }}">
                 <div class="form-group">
                     <label for="signinEmail">Email Address</label>

@@ -6,11 +6,13 @@
   "background_color": "#ffffff",
   "theme_color": "#6344f5",
   "icons": [
+    {% if images.favicon %}
     {
-      "src": "/static/favicon.svg",
+      "src": {{ url_for("static", filename="images/" ~ images.favicon)|tojson }},
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
+    {% endif %}
   ]
 }

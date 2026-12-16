@@ -1,18 +1,20 @@
+{# Academic profile setup shown after account creation. #}
+{# Changes here can affect branch, semester, and profile setup. #}
+
 {% extends "base.html" %}
 
 {% block title %}Complete Your Profile | NoteVault{% endblock %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
-{% endblock %}
-
 {% block content %}
+<!-- CONTROLS: Account form on the onboarding page. -->
 <section class="auth-section onboarding-section">
+    <!-- CONTROLS: Account form on the onboarding page. -->
     <div class="auth-card onboarding-card">
         <span class="dashboard-tag">ONE-TIME SETUP</span>
         <h1>Complete your profile</h1>
         <p>Tell us a little about your studies. You’ll only need to do this once.</p>
 
+        <!-- CONTROLS: Form content on the onboarding page. -->
         <form method="post" action="{{ url_for('onboarding') }}">
             <input type="hidden" name="user_id" value="{{ user_id or '' }}">
             <input type="hidden" name="email" value="{{ email or '' }}">
@@ -28,6 +30,7 @@
                 <label for="onboardingBranch">Branch</label>
                 <select id="onboardingBranch" name="branch" required>
                     <option value="">Select your branch</option>
+                    {# ITERATES: Shows each branch from branches on the onboarding page. #}
                     {% for branch in branches %}
                         <option value="{{ branch.code }}"
                                 {% if request.form.get('branch') == branch.code %}selected{% endif %}>
@@ -41,6 +44,7 @@
                 <label for="onboardingSemester">Semester</label>
                 <select id="onboardingSemester" name="semester" required>
                     <option value="">Select your semester</option>
+                    {# ITERATES: Shows each semester from semester_options on the onboarding page. #}
                     {% for semester in semester_options %}
                         <option value="{{ semester }}"
                                 {% if request.form.get('semester') == semester|string %}selected{% endif %}>
@@ -54,6 +58,7 @@
                 <label for="onboardingSection">Section</label>
                 <select id="onboardingSection" name="section" required>
                     <option value="">Select your section</option>
+                    {# ITERATES: Shows each section from section_options on the onboarding page. #}
                     {% for section in section_options %}
                         <option value="{{ section }}"
                                 {% if request.form.get('section') == section %}selected{% endif %}>

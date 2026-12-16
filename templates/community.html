@@ -1,17 +1,20 @@
+{# Community feed, post composer, replies, and post controls. #}
+{# Changes here can affect student discussions and community interactions. #}
+
 {% extends "base.html" %}
+{% from "_media.html" import site_image with context %}
 
 {% block title %}Community | NoteVault{% endblock %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/community.css', v='4') }}">
-{% endblock %}
-
 {% block content %}
+<!-- CONTROLS: Student Community feed on the community page. -->
 <section class="community-page" aria-label="Branch community">
+    <!-- CONTROLS: Student Community feed on the community page. -->
     <header class="community-feed-header">
+        <!-- CONTROLS: Student Community feed on the community page. -->
         <div class="community-feed-title-row">
-            <h1>{{ current_branch|community_branch }} Community</h1>
-            <span class="community-locked-pill" aria-label="Locked to your onboarding branch">
+            <h1 class="type-page-title">{{ current_branch|community_branch }} Community</h1>
+            <span class="community-locked-pill type-badge" aria-label="Locked to your onboarding branch">
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <rect x="5" y="10" width="14" height="11" rx="2"/>
                     <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
@@ -19,6 +22,7 @@
                 {{ current_branch|community_branch }}
             </span>
         </div>
+        <!-- CONTROLS: Student Community feed on the community page. -->
         <nav class="community-feed-tabs" aria-label="Community feed">
             <a class="{{ 'is-active' if active_tab == 'home' else '' }}"
                href="{{ url_for('community') }}"
@@ -29,21 +33,28 @@
         </nav>
     </header>
 
+    <!-- CONTROLS: Student Community feed on the community page. -->
     <form class="community-composer" method="post" enctype="multipart/form-data"
           action="{{ url_for('community_create_post') }}" data-community-post>
+        <!-- CONTROLS: Student Community feed on the community page. -->
         <div class="community-composer-main">
-            <div class="community-avatar" aria-hidden="true">{{ current_user.full_name|initials }}</div>
+            <div class="community-avatar" aria-hidden="true">
+                {{ site_image("default_avatar", "", "community-avatar-image", current_user.full_name|initials) }}
+            </div>
+            <!-- CONTROLS: Student Community feed on the community page. -->
             <div class="community-composer-body">
                 <label class="sr-only" for="communityPostContent">Your post</label>
                 <textarea id="communityPostContent" name="content" maxlength="{{ max_content_length }}"
                           placeholder="What's happening in {{ current_branch|community_branch }}? Ask doubts, share exam tips..."
                           required></textarea>
+                <!-- CONTROLS: Student Community feed on the community page. -->
                 <div class="community-composer-meta">
                     <span class="community-feedback" role="status" aria-live="polite"></span>
                     <span class="community-char-count" aria-live="polite">
                         <span data-char-count>0</span> / {{ max_content_length }}
                     </span>
                 </div>
+                <!-- CONTROLS: Student Community feed on the community page. -->
                 <div class="community-composer-actions">
                     <label class="community-image-picker" for="communityImage" aria-label="Add an image">
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -64,11 +75,17 @@
         </div>
     </form>
 
+    <!-- CONTROLS: Student Community feed on the community page. -->
     <div class="community-feed" id="communityFeed" aria-label="Community posts">
+        {# ITERATES: Shows each post from posts on the community page. #}
         {% for post in posts %}
+            <!-- CONTROLS: Student Community feed on the community page. -->
             <article class="community-post" id="post-{{ post.id }}">
-                <div class="community-avatar" aria-hidden="true">{{ post.author.full_name|initials }}</div>
+                <div class="community-avatar" aria-hidden="true">
+                    {{ site_image("default_avatar", "", "community-avatar-image", post.author.full_name|initials) }}
+                </div>
                 <div class="community-post-body">
+                    <!-- CONTROLS: Student Community feed on the community page. -->
                     <header class="community-post-header">
                         <div class="community-post-identity">
                             <strong>{{ post.author.full_name }}</strong>
@@ -78,15 +95,53 @@
                             </span>
                         </div>
                         {% if post.user_id == current_user.id %}
-                            <form class="community-delete-form" method="post"
-                                  action="{{ url_for('community_delete_post', post_id=post.id) }}"
-                                  onsubmit="return confirm('Delete this post?');">
-                                <button class="community-delete-button" type="submit"
-                                        aria-label="Delete your post">•••</button>
-                            </form>
+                            <div class="community-post-menu" data-post-menu>
+                                <button class="community-delete-button" type="button"
+                                        aria-label="Post options" aria-haspopup="menu"
+                                        aria-expanded="false" data-post-menu-toggle>•••</button>
+                                <div class="community-post-menu-dropdown" role="menu" hidden>
+                                    <button type="button" role="menuitem" data-post-edit>Edit</button>
+                                    <button type="button" role="menuitem" data-post-delete>Delete</button>
+                                </div>
+                            </div>
                         {% endif %}
                     </header>
-                    <p class="community-post-content">{{ post.content }}</p>
+                    <p class="community-post-content" data-post-content>{{ post.content }}</p>
+                    {% if post.user_id == current_user.id %}
+                        <!-- CONTROLS: Student Community feed on the community page. -->
+                        <form class="community-post-edit-form" data-post-edit-form
+                              action="{{ url_for('community_edit_post', post_id=post.id) }}" hidden>
+                            <label class="sr-only" for="edit-post-{{ post.id }}">Edit your post</label>
+                            <textarea id="edit-post-{{ post.id }}" name="content"
+                                      maxlength="{{ max_content_length }}" required></textarea>
+                            <div class="community-post-edit-meta">
+                                <span class="community-feedback" role="status" aria-live="polite"></span>
+                                <span class="community-char-count">
+                                    <span data-edit-char-count>0</span> / {{ max_content_length }}
+                                </span>
+                            </div>
+                            <div class="community-post-edit-actions">
+                                <button type="submit" class="community-post-save">Save</button>
+                                <button type="button" class="community-post-cancel" data-post-edit-cancel>
+                                    Cancel
+                                </button>
+                            </div>
+                        </form>
+                        <div class="community-delete-confirmation" data-delete-confirmation
+                             role="group" aria-label="Confirm post deletion" hidden>
+                            <span>Delete this post?</span>
+                            <div>
+                                <button type="button" class="community-confirm-delete" data-confirm-delete>
+                                    Confirm Delete
+                                </button>
+                                <button type="button" class="community-post-cancel" data-cancel-delete>
+                                    Cancel
+                                </button>
+                            </div>
+                            <span class="community-feedback" role="status" aria-live="polite"
+                                  data-delete-feedback></span>
+                        </div>
+                    {% endif %}
                     {% if post.image_url %}
                         <img class="community-post-image" src="{{ post.image_url }}"
                              alt="Image attached to post" loading="lazy">
@@ -100,6 +155,7 @@
                             <span>Reply</span>
                             <span class="community-action-count">{{ post.replies|length }}</span>
                         </button>
+                        <!-- CONTROLS: Student Community feed on the community page. -->
                         <form class="community-like-form" method="post"
                               action="{{ url_for('community_toggle_like', post_id=post.id) }}"
                               data-community-like>
@@ -116,13 +172,17 @@
                     </div>
                     <span class="community-feedback community-like-feedback" role="status"
                           aria-live="polite" data-like-feedback></span>
+                    <!-- CONTROLS: Student Community feed on the community page. -->
                     <section class="community-thread" id="replies-{{ post.id }}" hidden>
+                        {# ITERATES: Shows each reply from post.replies on the community page. #}
                         {% for reply in post.replies %}
+                            <!-- CONTROLS: Student Community feed on the community page. -->
                             <article class="community-reply">
                                 <div class="community-avatar community-avatar-small" aria-hidden="true">
-                                    {{ reply.author.full_name|initials }}
+                                    {{ site_image("default_avatar", "", "community-avatar-image", reply.author.full_name|initials) }}
                                 </div>
                                 <div class="community-reply-body">
+                                    <!-- CONTROLS: Student Community feed on the community page. -->
                                     <header class="community-reply-header">
                                         <strong>{{ reply.author.full_name }}</strong>
                                         <span>@{{ current_branch|lower }} · Sem {{ reply.author.semester }} ·
@@ -135,6 +195,7 @@
                                 </div>
                             </article>
                         {% endfor %}
+                        <!-- CONTROLS: Student Community feed on the community page. -->
                         <form class="community-reply-form" method="post"
                               action="{{ url_for('community_create_reply', post_id=post.id) }}"
                               data-community-reply>
@@ -149,6 +210,7 @@
                 </div>
             </article>
         {% else %}
+            <!-- CONTROLS: Student Community feed on the community page. -->
             <div class="community-empty-state">
                 <h2>Nothing here yet</h2>
                 <p>Be the first to post in {{ current_branch|community_branch }} Community.</p>
@@ -275,6 +337,146 @@
                 button.removeAttribute("aria-busy");
             }
         });
+    });
+
+    const closePostMenus = (except) => {
+        document.querySelectorAll("[data-post-menu]").forEach((menu) => {
+            if (menu === except) return;
+            const toggle = menu.querySelector("[data-post-menu-toggle]");
+            const dropdown = menu.querySelector(".community-post-menu-dropdown");
+            dropdown.hidden = true;
+            toggle.setAttribute("aria-expanded", "false");
+        });
+    };
+
+    const readJsonResponse = async (response) => {
+        const body = await response.text();
+        try {
+            return body ? JSON.parse(body) : {};
+        } catch {
+            const error = body.trim().startsWith("<")
+                ? "Your session may have expired. Refresh the page and try again."
+                : body;
+            return { error: error || "The server returned an invalid response." };
+        }
+    };
+
+    document.querySelectorAll("[data-post-menu]").forEach((menu) => {
+        const toggle = menu.querySelector("[data-post-menu-toggle]");
+        const dropdown = menu.querySelector(".community-post-menu-dropdown");
+        const post = menu.closest(".community-post");
+        const content = post.querySelector("[data-post-content]");
+        const editForm = post.querySelector("[data-post-edit-form]");
+        const editTextarea = editForm.querySelector("textarea");
+        const editFeedback = editForm.querySelector(".community-feedback");
+        const editCount = editForm.querySelector("[data-edit-char-count]");
+        const confirmation = post.querySelector("[data-delete-confirmation]");
+        const deleteFeedback = confirmation.querySelector("[data-delete-feedback]");
+
+        const closeEditor = () => {
+            editForm.hidden = true;
+            content.hidden = false;
+            editFeedback.textContent = "";
+        };
+
+        toggle.addEventListener("click", () => {
+            const shouldOpen = dropdown.hidden;
+            closePostMenus(menu);
+            dropdown.hidden = !shouldOpen;
+            toggle.setAttribute("aria-expanded", String(shouldOpen));
+        });
+
+        menu.querySelector("[data-post-edit]").addEventListener("click", () => {
+            dropdown.hidden = true;
+            toggle.setAttribute("aria-expanded", "false");
+            confirmation.hidden = true;
+            editTextarea.value = content.textContent;
+            editCount.textContent = editTextarea.value.length;
+            content.hidden = true;
+            editForm.hidden = false;
+            editTextarea.focus();
+        });
+
+        editTextarea.addEventListener("input", () => {
+            editCount.textContent = editTextarea.value.length;
+        });
+
+        editForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const saveButton = editForm.querySelector(".community-post-save");
+            saveButton.disabled = true;
+            editFeedback.textContent = "";
+            try {
+                const response = await fetch(editForm.action, {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Accept: "application/json",
+                    },
+                    body: JSON.stringify({ content: editTextarea.value }),
+                });
+                const result = await readJsonResponse(response);
+                if (!response.ok) {
+                    throw new Error(result.error || "Could not update your post.");
+                }
+                if (typeof result.content !== "string") {
+                    throw new Error(result.error || "The server returned an invalid post update.");
+                }
+                content.textContent = result.content;
+                closeEditor();
+            } catch (error) {
+                editFeedback.textContent = error.message || "Could not update your post.";
+            } finally {
+                saveButton.disabled = false;
+            }
+        });
+
+        editForm.querySelector("[data-post-edit-cancel]").addEventListener("click", closeEditor);
+
+        menu.querySelector("[data-post-delete]").addEventListener("click", () => {
+            dropdown.hidden = true;
+            toggle.setAttribute("aria-expanded", "false");
+            closeEditor();
+            deleteFeedback.textContent = "";
+            confirmation.hidden = false;
+        });
+
+        confirmation.querySelector("[data-cancel-delete]").addEventListener("click", () => {
+            confirmation.hidden = true;
+            deleteFeedback.textContent = "";
+            toggle.focus();
+        });
+
+        confirmation.querySelector("[data-confirm-delete]").addEventListener("click", async (event) => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            deleteFeedback.textContent = "";
+            try {
+                const response = await fetch(
+                    "{{ url_for('community_delete_post', post_id=post.id) }}",
+                    { method: "POST", headers: { Accept: "application/json" } }
+                );
+                const result = await readJsonResponse(response);
+                if (!response.ok) {
+                    throw new Error(result.error || "Could not delete your post.");
+                }
+                if (result.deleted !== true) {
+                    throw new Error(result.error || "The server did not confirm the deletion.");
+                }
+                post.classList.add("is-removing");
+                window.setTimeout(() => post.remove(), 220);
+            } catch (error) {
+                deleteFeedback.textContent = error.message || "Could not delete your post.";
+                button.disabled = false;
+            }
+        });
+    });
+
+    document.addEventListener("click", (event) => {
+        if (!event.target.closest("[data-post-menu]")) closePostMenus();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closePostMenus();
     });
 })();
 </script>

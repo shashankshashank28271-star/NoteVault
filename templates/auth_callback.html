@@ -1,9 +1,14 @@
+{# Status page shown while an account sign-in callback is completing. #}
+{# Changes here can affect OAuth sign-in feedback. #}
+
 {% extends "base.html" %}
 
 {% block title %}Completing Sign In | NoteVault{% endblock %}
 
 {% block content %}
+<!-- CONTROLS: Account form on the auth callback page. -->
 <section class="auth-section">
+    <!-- CONTROLS: Account form on the auth callback page. -->
     <div class="auth-card">
         <h1>Completing sign-in</h1>
         <p id="oauthCallbackStatus" role="status" aria-live="polite">

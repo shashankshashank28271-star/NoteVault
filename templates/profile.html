@@ -1,22 +1,28 @@
+{# Student profile details and uploaded-note history. #}
+{# Changes here can affect profile information and contribution history. #}
+
 {% extends "base.html" %}
+{% from "_media.html" import site_image with context %}
 
 {% block title %}My Profile | NoteVault{% endblock %}
 
 {% block content %}
 
+<!-- CONTROLS: Profile card on the profile page. -->
 <section class="profile-section">
 
     <div class="page-header">
-        <span class="dashboard-tag">STUDENT PROFILE</span>
-        <h1>Academic Profile & Contributions</h1>
-        <p>Manage your student information and view all study materials you have shared.</p>
+        <span class="dashboard-tag type-badge">STUDENT PROFILE</span>
+        <h1 class="type-page-title">Academic Profile & Contributions</h1>
+        <p class="type-subtitle">Manage your student information and view all study materials you have shared.</p>
     </div>
 
     <!-- User Profile Card -->
+    <!-- CONTROLS: Profile card on the profile page. -->
     <div class="profile-main-card">
         <div class="profile-header-flex">
             <div class="profile-avatar-large">
-                {% if user.role == 'teacher' %}👨‍🏫{% else %}🎓{% endif %}
+                {{ site_image("default_avatar", "", "media-avatar-image", user.full_name|initials) }}
             </div>
             <div class="profile-info-block">
                 <h2>{{ user.full_name }}</h2>
@@ -32,15 +38,17 @@
                 </div>
             </div>
             <div class="profile-action-block">
-                <a href="{{ url_for('upload_note') }}" class="primary-btn">+ Share New Note</a>
+                <a href="{{ url_for('upload_note') }}" class="primary-btn type-button">+ Share New Note</a>
             </div>
         </div>
 
         {% if not user.academic_year %}
+            <!-- CONTROLS: Student Community feed on the profile page. -->
             <form class="community-year-form" method="post" action="{{ url_for('profile') }}">
                 <label for="profileAcademicYear">Choose your academic year to join Community</label>
                 <select id="profileAcademicYear" name="academic_year" required>
                     <option value="">Select your year</option>
+                    {# ITERATES: Shows each year from academic_year_options on the profile page. #}
                     {% for year in academic_year_options %}
                         <option value="{{ year }}">{{ year }}</option>
                     {% endfor %}
@@ -55,8 +63,11 @@
                 <span class="pstat-lbl">Notes Uploaded</span>
             </div>
             <div class="pstat-item">
+                {# STORES: The total pages value used by the profile page template. #}
                 {% set total_pages = namespace(count=0) %}
+                {# ITERATES: Shows each n from notes on the profile page. #}
                 {% for n in notes %}
+                    {# STORES: The total pages value used by the profile page template. #}
                     {% set total_pages.count = total_pages.count + n.page_count %}
                 {% endfor %}
                 <span class="pstat-num">{{ total_pages.count }}</span>
@@ -65,10 +76,14 @@
             <div class="pstat-item">
                 <span class="pstat-num">
                     {% if notes %}
+                        {# STORES: The total ratings value used by the profile page template. #}
                         {% set total_ratings = namespace(sum=0, count=0) %}
+                        {# ITERATES: Shows each n from notes on the profile page. #}
                         {% for n in notes %}
                             {% if n.rating_count > 0 %}
+                                {# STORES: The total ratings value used by the profile page template. #}
                                 {% set total_ratings.sum = total_ratings.sum + (n.average_rating * n.rating_count) %}
+                                {# STORES: The total ratings value used by the profile page template. #}
                                 {% set total_ratings.count = total_ratings.count + n.rating_count %}
                             {% endif %}
                         {% endfor %}
@@ -87,13 +102,17 @@
     </div>
 
     <!-- Uploaded Notes List -->
-    <div class="profile-notes-section" style="margin-top: 40px;">
-        <h2 class="dashboard-title">My Uploaded Resources ({{ notes|length }})</h2>
+    <div class="profile-notes-section">
+        <h2 class="dashboard-title type-card-title">My Uploaded Resources ({{ notes|length }})</h2>
 
         {% if notes %}
+            <!-- CONTROLS: Div content on the profile page. -->
             <div class="notes-feed-grid">
+                {# ITERATES: Shows each note from notes on the profile page. #}
                 {% for note in notes %}
+                    <!-- CONTROLS: Study note card on the profile page. -->
                     <div class="note-feed-card">
+                        <!-- CONTROLS: Upload form or file controls on the profile page. -->
                         <div class="note-card-badge {{ note.uploader_role }}">
                             {{ '⭐ Faculty Note' if note.uploader_role == 'teacher' else '🎓 Student Note' }}
                         </div>
@@ -101,6 +120,7 @@
                         <p class="note-feed-meta">
                             {{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}
                         </p>
+                        <!-- CONTROLS: Study note card on the profile page. -->
                         <div class="note-feed-footer">
                             <span class="note-rating">⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
                             {% if note.page_count %}<span class="note-pages">📄 {{ note.page_count }} pages</span>{% endif %}
@@ -111,11 +131,12 @@
                 {% endfor %}
             </div>
         {% else %}
+            <!-- CONTROLS: Empty-state message on the profile page. -->
             <div class="empty-state-box">
-                <span style="font-size: 40px;">📤</span>
+                {{ site_image("empty_notes_illustration", "Study materials illustration", "profile-empty-illustration", "📚") }}
                 <h3>You haven't uploaded any notes yet</h3>
                 <p>Help your classmates by uploading lecture notes, problem sets, or study guides.</p>
-                <a href="{{ url_for('upload_note') }}" class="primary-btn" style="margin-top: 15px;">+ Upload Your First Note</a>
+                <a href="{{ url_for('upload_note') }}" class="primary-btn profile-empty-action">+ Upload Your First Note</a>
             </div>
         {% endif %}
     </div>

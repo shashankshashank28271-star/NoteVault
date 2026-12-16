@@ -1,3 +1,6 @@
+# Supabase authentication and profile helpers for NoteVault accounts.
+# Changes here can affect sign-in, registration, email verification, and profiles.
+
 import base64
 import hashlib
 import os
@@ -12,12 +15,16 @@ from flask import session
 from models import SupabaseAuthSession, db
 
 
+# CONTROLS: Stores the user profiles table value for this module.
 USER_PROFILES_TABLE = "user_profiles"
+# CONTROLS: Stores the user profile columns value for this module.
 USER_PROFILE_COLUMNS = (
     "user_id,email,full_name,branch,semester,academic_year,section,"
     "onboarding_completed"
 )
+# CONTROLS: Stores the section options value for this module.
 SECTION_OPTIONS = ("Section A", "Section B", "Section C", "Section D")
+# CONTROLS: Stores the semester academic year value for this module.
 SEMESTER_ACADEMIC_YEAR = {
     1: "1st Year",
     2: "1st Year",
@@ -30,7 +37,9 @@ SEMESTER_ACADEMIC_YEAR = {
 }
 
 
+# CONTROLS: Handles academic year for semester for the current NoteVault workflow.
 def academic_year_for_semester(semester):
+    # CONTROLS: Stores the match value for the academic year for semester workflow.
     match = re.fullmatch(
         r"(?:SEM(?:ESTER)?\s*)?([1-8])",
         str(semester or "").strip(),
@@ -41,8 +50,11 @@ def academic_year_for_semester(semester):
     return SEMESTER_ACADEMIC_YEAR[int(match.group(1))]
 
 
+# CONTROLS: Handles supabase credentials for the current NoteVault workflow.
 def _supabase_credentials():
+    # CONTROLS: Stores the supabase url value for the supabase credentials workflow.
     supabase_url = os.getenv("SUPABASE_URL")
+    # CONTROLS: Stores the supabase key value for the supabase credentials workflow.
     supabase_key = (
         os.getenv("SUPABASE_ANON_KEY")
         or os.getenv("SUPABASE_KEY")
@@ -57,36 +69,48 @@ def _supabase_credentials():
 
 
 @lru_cache(maxsize=1)
+# CONTROLS: Handles auth client for the current NoteVault workflow.
 def _auth_client():
     from supabase import create_client
     from supabase.lib.client_options import SyncClientOptions, SyncSupportedStorage
 
+    # CONTROLS: Defines the FlaskPkceStorage class used by NoteVault.
     class FlaskPkceStorage(SyncSupportedStorage):
+        # CONTROLS: Returns item for the current NoteVault workflow.
         def get_item(self, key):
             if not key.endswith("-code-verifier"):
                 return None
             return session.get("pkce_code_verifier")
 
+        # CONTROLS: Sets item for the current NoteVault workflow.
         def set_item(self, key, value):
             if key.endswith("-code-verifier"):
+                # CONTROLS: Stores the pkce code verifier value for the set item workflow.
                 session["pkce_code_verifier"] = value
 
+        # CONTROLS: Removes item for the current NoteVault workflow.
         def remove_item(self, key):
             if key.endswith("-code-verifier"):
                 session.pop("pkce_code_verifier", None)
 
+
+    # CONTROLS: Stores the values for the supabase url value, the supabase key value for the auth client workflow.
     supabase_url, supabase_key = _supabase_credentials()
+    # CONTROLS: Stores the options value for the auth client workflow.
     options = SyncClientOptions(persist_session=False)
+    # CONTROLS: Stores the storage value for the auth client workflow.
     options.storage = FlaskPkceStorage()
     return create_client(supabase_url, supabase_key, options=options)
 
 
+# CONTROLS: Signs the student in with a Supabase email and password.
 def sign_in_with_password(email, password):
     return _auth_client().auth.sign_in_with_password(
         {"email": email, "password": password}
     )
 
 
+# CONTROLS: Creates a Supabase account and sends its verification email.
 def sign_up_with_password(email, password, email_redirect_to):
     return _auth_client().auth.sign_up({
         "email": email,
@@ -95,10 +119,14 @@ def sign_up_with_password(email, password, email_redirect_to):
     })
 
 
+
+# CONTROLS: Starts Google sign-in through Supabase authentication.
 def start_google_oauth(redirect_to, query_params=None):
+    # CONTROLS: Stores the provider query params value for the start google oauth workflow.
     provider_query_params = {"prompt": "select_account"}
     if query_params:
         provider_query_params.update(query_params)
+    # CONTROLS: Stores the prompt value for the start google oauth workflow.
     provider_query_params["prompt"] = "select_account"
     return _auth_client().auth.sign_in_with_oauth({
         "provider": "google",
@@ -109,12 +137,16 @@ def start_google_oauth(redirect_to, query_params=None):
     })
 
 
+
+# CONTROLS: Exchanges the sign-in callback code for a Supabase session.
 def exchange_oauth_code(code, code_verifier=None):
+    # CONTROLS: Stores the verifier value for the exchange oauth code workflow.
     verifier = code_verifier or session.get("pkce_code_verifier")
     if not verifier:
         raise ValueError(
             "The OAuth code verifier is missing from this browser session."
         )
+    # CONTROLS: Stores the response value for the exchange oauth code workflow.
     response = _auth_client().auth.exchange_code_for_session({
         "auth_code": code,
         "code_verifier": verifier,
@@ -123,6 +155,8 @@ def exchange_oauth_code(code, code_verifier=None):
     return response
 
 
+
+# CONTROLS: Confirms an account email using its Supabase verification token.
 def verify_email_token(token_hash, token_type="email"):
     return _auth_client().auth.verify_otp({
         "token_hash": token_hash,
@@ -130,36 +164,49 @@ def verify_email_token(token_hash, token_type="email"):
     })
 
 
+# CONTROLS: Handles token cipher for the current NoteVault workflow.
 def _token_cipher():
     from cryptography.fernet import Fernet
 
+    # CONTROLS: Stores the secret value for the token cipher workflow.
     secret = (
         os.environ.get("NOTEVAULT_SECRET_KEY")
         or os.environ.get("SECRET_KEY")
         or "notevault-static-secret"
     )
+    # CONTROLS: Stores the key value for the token cipher workflow.
     key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
     return Fernet(key)
 
 
+# CONTROLS: Handles session value for the current NoteVault workflow.
 def _session_value(auth_session, key):
     if isinstance(auth_session, dict):
         return auth_session.get(key)
     return getattr(auth_session, key, None)
 
 
+
+# CONTROLS: Handles store auth session for the current NoteVault workflow.
 def store_auth_session(user_id, auth_session):
+    # CONTROLS: Stores the access token value for the store auth session workflow.
     access_token = _session_value(auth_session, "access_token")
+    # CONTROLS: Stores the refresh token value for the store auth session workflow.
     refresh_token = _session_value(auth_session, "refresh_token")
     if not access_token or not refresh_token:
         raise ValueError("Supabase did not return valid session tokens.")
+    # CONTROLS: Stores the expired before value for the store auth session workflow.
     expired_before = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=2)
     SupabaseAuthSession.query.filter(
         SupabaseAuthSession.created_at < expired_before
     ).delete(synchronize_session=False)
+    # CONTROLS: Stores the session id value for the store auth session workflow.
     session_id = secrets.token_urlsafe(32)
+    # CONTROLS: Stores the cipher value for the store auth session workflow.
     cipher = _token_cipher()
+    # CONTROLS: Stores the expires at value for the store auth session workflow.
     expires_at = _session_value(auth_session, "expires_at")
+    # CONTROLS: Stores the record value for the store auth session workflow.
     record = SupabaseAuthSession(
         session_id=session_id,
         supabase_user_id=str(user_id),
@@ -172,49 +219,67 @@ def store_auth_session(user_id, auth_session):
     return session_id
 
 
+
+# CONTROLS: Returns auth access token for the current NoteVault workflow.
 def get_auth_access_token(session_id):
+    # CONTROLS: Stores the record value for the get auth access token workflow.
     record = db.session.get(SupabaseAuthSession, session_id)
     if not record:
         raise ValueError("The stored Supabase auth record was not found.")
 
+    # CONTROLS: Stores the cipher value for the get auth access token workflow.
     cipher = _token_cipher()
+    # CONTROLS: Stores the refresh token value for the get auth access token workflow.
     refresh_token = cipher.decrypt(
         record.refresh_token_encrypted.encode("ascii")
     ).decode("utf-8")
+    # CONTROLS: Stores the access token value for the get auth access token workflow.
     access_token = cipher.decrypt(
         record.access_token_encrypted.encode("ascii")
     ).decode("utf-8")
     if record.expires_at and record.expires_at <= int(time.time()) + 60:
+        # CONTROLS: Stores the refreshed value for the get auth access token workflow.
         refreshed = _auth_client().auth.refresh_session(refresh_token)
+        # CONTROLS: Stores the auth session value for the get auth access token workflow.
         auth_session = getattr(refreshed, "session", None)
         if not auth_session:
             raise ValueError("Supabase did not return a refreshed auth session.")
+        # CONTROLS: Stores the access token value for the get auth access token workflow.
         access_token = _session_value(auth_session, "access_token")
+        # CONTROLS: Stores the refresh token value for the get auth access token workflow.
         refresh_token = _session_value(auth_session, "refresh_token")
         if not access_token or not refresh_token:
             raise ValueError("Supabase did not refresh the sign-in session.")
+        # CONTROLS: Stores the access token encrypted value for the get auth access token workflow.
         record.access_token_encrypted = cipher.encrypt(
             access_token.encode("utf-8")
         ).decode("ascii")
+        # CONTROLS: Stores the refresh token encrypted value for the get auth access token workflow.
         record.refresh_token_encrypted = cipher.encrypt(
             refresh_token.encode("utf-8")
         ).decode("ascii")
+        # CONTROLS: Stores the expires at value for the get auth access token workflow.
         expires_at = _session_value(auth_session, "expires_at")
+        # CONTROLS: Stores the expires at value for the get auth access token workflow.
         record.expires_at = int(expires_at) if expires_at else None
         db.session.commit()
     return access_token
 
 
+# CONTROLS: Deletes auth session for the current NoteVault workflow.
 def delete_auth_session(session_id):
     if not session_id:
         return
+    # CONTROLS: Stores the record value for the delete auth session workflow.
     record = db.session.get(SupabaseAuthSession, session_id)
     if record:
         db.session.delete(record)
         db.session.commit()
 
 
+
 @lru_cache(maxsize=4)
+# CONTROLS: Handles cached profile admin client for the current NoteVault workflow.
 def _cached_profile_admin_client(supabase_url, service_key):
     from supabase import create_client
     from supabase.lib.client_options import SyncClientOptions
@@ -226,8 +291,12 @@ def _cached_profile_admin_client(supabase_url, service_key):
     )
 
 
+
+# CONTROLS: Handles profile admin client for the current NoteVault workflow.
 def _profile_admin_client():
+    # CONTROLS: Stores the supabase url value for the profile admin client workflow.
     supabase_url = os.getenv("SUPABASE_URL")
+    # CONTROLS: Stores the service key value for the profile admin client workflow.
     service_key = (
         os.getenv("SUPABASE_SERVICE_ROLE_KEY")
         or os.getenv("SUPABASE_KEY")
@@ -240,7 +309,9 @@ def _profile_admin_client():
     return _cached_profile_admin_client(supabase_url, service_key)
 
 
+# CONTROLS: Finds profile for the current NoteVault workflow.
 def _find_profile(client, user_id):
+    # CONTROLS: Stores the response value for the find profile workflow.
     response = (
         client.table(USER_PROFILES_TABLE)
         .select(USER_PROFILE_COLUMNS)
@@ -248,17 +319,23 @@ def _find_profile(client, user_id):
         .limit(1)
         .execute()
     )
+    # CONTROLS: Stores the rows value for the find profile workflow.
     rows = getattr(response, "data", None) or []
     return rows[0] if rows else None
 
 
+
+# CONTROLS: Finds profile by email for the current NoteVault workflow.
 def _find_profile_by_email(client, email):
+    # CONTROLS: Stores the normalized email value for the find profile by email workflow.
     normalized_email = str(email or "").strip().lower()
+    # CONTROLS: Stores the escaped email value for the find profile by email workflow.
     escaped_email = (
         normalized_email.replace("\\", "\\\\")
         .replace("%", "\\%")
         .replace("_", "\\_")
     )
+    # CONTROLS: Stores the response value for the find profile by email workflow.
     response = (
         client.table(USER_PROFILES_TABLE)
         .select(USER_PROFILE_COLUMNS)
@@ -266,10 +343,13 @@ def _find_profile_by_email(client, email):
         .limit(1)
         .execute()
     )
+    # CONTROLS: Stores the rows value for the find profile by email workflow.
     rows = getattr(response, "data", None) or []
     return rows[0] if rows else None
 
 
+
+# CONTROLS: Handles profile is complete for the current NoteVault workflow.
 def _profile_is_complete(profile):
     return bool(
         profile
@@ -278,9 +358,13 @@ def _profile_is_complete(profile):
     )
 
 
+# CONTROLS: Loads the student academic profile from Supabase.
 def get_user_profile(user_id, email=None):
+    # CONTROLS: Stores the client value for the get user profile workflow.
     client = _profile_admin_client()
+    # CONTROLS: Stores the user profile value for the get user profile workflow.
     user_profile = _find_profile(client, user_id)
+    # CONTROLS: Stores the email profile value for the get user profile workflow.
     email_profile = _find_profile_by_email(client, email) if email else None
 
     if (
@@ -296,16 +380,22 @@ def get_user_profile(user_id, email=None):
     return user_profile or email_profile
 
 
+# CONTROLS: Finds the local account associated with a Supabase access token.
 def get_user_from_access_token(access_token):
     return _auth_client().auth.get_user(access_token)
 
 
+# CONTROLS: Handles write existing profile for the current NoteVault workflow.
 def _write_existing_profile(client, profile_payload, user_profile, email_profile):
+    # CONTROLS: Stores the student account identifier for the write existing profile workflow.
     user_id = profile_payload["user_id"]
+    # CONTROLS: Stores the user profile id value for the write existing profile workflow.
     user_profile_id = str(user_profile.get("user_id")) if user_profile else None
+    # CONTROLS: Stores the email profile id value for the write existing profile workflow.
     email_profile_id = str(email_profile.get("user_id")) if email_profile else None
 
     if user_profile and email_profile and user_profile_id != email_profile_id:
+        # CONTROLS: Stores the table value for the write existing profile workflow.
         table = client.table(USER_PROFILES_TABLE)
         table.delete().eq("user_id", email_profile_id).execute()
         try:
@@ -329,6 +419,7 @@ def _write_existing_profile(client, profile_payload, user_profile, email_profile
                 ) from restore_error
             raise
 
+
     if user_profile:
         return (
             client.table(USER_PROFILES_TABLE)
@@ -350,16 +441,24 @@ def _write_existing_profile(client, profile_payload, user_profile, email_profile
     )
 
 
+# CONTROLS: Checks whether nique violation is true for the current request.
 def _is_unique_violation(error):
     return str(getattr(error, "code", "")) == "23505"
 
 
+# CONTROLS: Creates or updates the student academic profile in Supabase.
 def save_user_profile(profile):
+    # CONTROLS: Stores the profile payload value for the save user profile workflow.
     profile_payload = dict(profile)
+    # CONTROLS: Stores the student account identifier for the save user profile workflow.
     profile_payload["user_id"] = str(profile_payload.get("user_id") or "").strip()
+    # CONTROLS: Stores the account email address for the save user profile workflow.
     profile_payload["email"] = str(profile_payload.get("email") or "").strip().lower()
+    # CONTROLS: Stores the student display name for the save user profile workflow.
     profile_payload["full_name"] = str(profile_payload.get("full_name") or "").strip()
+    # CONTROLS: Stores the branch value for the save user profile workflow.
     profile_payload["branch"] = str(profile_payload.get("branch") or "").strip().upper()
+    # CONTROLS: Stores the semester value for the save user profile workflow.
     profile_payload["semester"] = int(profile_payload.get("semester") or 0)
     if (
         not profile_payload["user_id"]
@@ -369,15 +468,20 @@ def save_user_profile(profile):
         or not 1 <= profile_payload["semester"] <= 8
     ):
         raise ValueError("A complete user profile is required.")
+    # CONTROLS: Stores the academic year value for the save user profile workflow.
     profile_payload["academic_year"] = academic_year_for_semester(
         profile_payload.get("semester")
     )
     if profile_payload.get("section") not in SECTION_OPTIONS:
         raise ValueError("Choose a valid section.")
+    # CONTROLS: Stores the onboarding completed value for the save user profile workflow.
     profile_payload["onboarding_completed"] = True
 
+    # CONTROLS: Stores the client value for the save user profile workflow.
     client = _profile_admin_client()
+    # CONTROLS: Stores the user profile value for the save user profile workflow.
     user_profile = _find_profile(client, profile_payload["user_id"])
+    # CONTROLS: Stores the email profile value for the save user profile workflow.
     email_profile = _find_profile_by_email(client, profile_payload["email"])
     try:
         return _write_existing_profile(
@@ -390,7 +494,9 @@ def save_user_profile(profile):
         if not _is_unique_violation(error):
             raise
 
+    # CONTROLS: Stores the user profile value for the save user profile workflow.
     user_profile = _find_profile(client, profile_payload["user_id"])
+    # CONTROLS: Stores the email profile value for the save user profile workflow.
     email_profile = _find_profile_by_email(client, profile_payload["email"])
     if not user_profile and not email_profile:
         raise RuntimeError(

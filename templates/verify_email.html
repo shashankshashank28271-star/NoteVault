@@ -1,3 +1,6 @@
+{# Email verification status and resend instructions. #}
+{# Changes here can affect account verification feedback. #}
+
 
 {% extends "base.html" %}
 
@@ -7,6 +10,7 @@
 
 <div class="auth-container">
 
+    <!-- CONTROLS: Account form on the verify email page. -->
     <div class="auth-card">
 
         <h2>Verify Your Email</h2>
@@ -15,6 +19,7 @@
 
         <strong>{{ email }}</strong>
 
+        <!-- CONTROLS: Form content on the verify email page. -->
         <form method="POST">
 
             <label for="otp">Verification Code</label>
@@ -38,6 +43,7 @@
 
         </form>
 
+        <!-- CONTROLS: Form content on the verify email page. -->
         <form method="POST" action="{{ url_for('resend_otp') }}">
             <button type="submit">
                 Resend OTP

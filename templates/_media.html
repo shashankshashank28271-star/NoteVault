@@ -1,0 +1,14 @@
+{# Reusable image markup and fallback icons for NoteVault templates. #}
+{# Changes here can affect the navbar logo, avatars, hero image, and empty states. #}
+
+{# CONTROLS: Reusable site image markup for the  media page. #}
+{% macro site_image(name, alt="", classes="", fallback="📚") -%}
+    {# STORES: The image filename value used by the  media page template. #}
+    {% set image_filename = images.get(name, "") %}
+    {% if image_filename %}
+        <img class="{{ classes }}" src="{{ url_for('static', filename='images/' ~ image_filename) }}"
+             alt="{{ alt }}" loading="lazy">
+    {% else %}
+        <span class="{{ classes }} media-fallback-icon" aria-hidden="true">{{ fallback }}</span>
+    {% endif %}
+{%- endmacro %}

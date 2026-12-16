@@ -1,20 +1,31 @@
+{# Public NoteVault home page and its getting-started links. #}
+{# Changes here can affect the landing page and first-time visitor navigation. #}
+
 
 {% extends "base.html" %}
+{% from "_media.html" import site_image with context %}
 
 {% block title %}NoteVault | Learn Together{% endblock %}
 
 {% block content %}
 <div class="home-page">
+    <!-- CONTROLS: Home page introduction on the index page. -->
     <section class="home-hero" aria-labelledby="homeHeading">
-        <span class="home-badge">Your academic companion at RRCE</span>
-        <h1 id="homeHeading">Your knowledge.<br>Your community.<br><span>One Vault.</span></h1>
-        <p class="home-subtitle">
+        <span class="home-badge type-badge">Your academic companion at RRCE</span>
+        <h1 id="homeHeading" class="type-hero-title">Your knowledge.<br>Your community.<br><span>One Vault.</span></h1>
+        <p class="home-subtitle type-subtitle">
             Find, share, and explore the study materials that move you forward.
         </p>
-        <div class="home-hero-actions">
-            <a href="{{ url_for('signup') }}" class="primary-btn">Get Started</a>
-            <a href="{{ url_for('find_notes') }}" class="secondary-btn">Browse Notes</a>
+        <!-- CONTROLS: Home page introduction on the index page. -->
+        <div class="home-hero-media">
+            {{ site_image("hero_banner", "Open book illustration", "hero-banner-image", "📚") }}
         </div>
+        <!-- CONTROLS: Home page introduction on the index page. -->
+        <div class="home-hero-actions">
+            <a href="{{ url_for('signup') }}" class="primary-btn type-button">Get Started</a>
+            <a href="{{ url_for('find_notes') }}" class="secondary-btn type-button">Browse Notes</a>
+        </div>
+        <!-- CONTROLS: Form content on the index page. -->
         <form class="home-search" role="search" method="GET" action="{{ url_for('notes_catalog') }}">
             <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <circle cx="10.8" cy="10.8" r="6.8"/>
@@ -29,7 +40,9 @@
         </form>
     </section>
 
+    <!-- CONTROLS: Section content on the index page. -->
     <section class="home-quick-actions" aria-labelledby="quickActionsHeading">
+        <!-- CONTROLS: Header content on the index page. -->
         <header class="home-section-heading">
             <div>
                 <span>GET STARTED</span>

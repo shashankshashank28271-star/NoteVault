@@ -1,19 +1,30 @@
+{# Contributor list shown in the Dashboard contributor card. #}
+{# Changes here can affect contributor names, avatars, counts, and note links. #}
+
+{% from "_media.html" import site_image with context %}
+<!-- CONTROLS: Ranked contributor rows shown in the Dashboard card. -->
 <ol class="top-contributors-list">
+    {# ITERATES: Shows each contributor from top_contributors on the  top contributors page. #}
     {% for contributor in top_contributors %}
+        {# STORES: The contributor name value used by the  top contributors page template. #}
         {% set contributor_name = contributor.name|default('Contributor', true) %}
+        {# STORES: The contributor email value used by the  top contributors page template. #}
         {% set contributor_email = contributor.email|default('', true) %}
+        {# STORES: The upload count value used by the  top contributors page template. #}
         {% set upload_count = contributor.upload_count|default(0, true) %}
-        <li class="top-contributor">
-            <span class="top-contributor-avatar" aria-hidden="true">
-                {{ contributor_name[:1]|upper }}
-            </span>
-            <span class="top-contributor-identity">
-                <strong>{{ contributor_name }}</strong>
-                <span>{{ contributor_email }}</span>
-            </span>
-            <strong class="top-contributor-count">
-                {{ upload_count }} Note{% if upload_count != 1 %}s{% endif %} Uploaded
-            </strong>
+        <li>
+            <a href="{{ url_for('notes_catalog', uploader=contributor_email) }}"
+               class="top-contributor"
+               aria-label="View notes uploaded by {{ contributor_name }}">
+                {{ site_image("default_avatar", "", "top-contributor-avatar media-avatar-image", contributor_name[:1]|upper) }}
+                <span class="top-contributor-identity">
+                    <strong>{{ contributor_name }}</strong>
+                    <span>{{ contributor_email }}</span>
+                </span>
+                <strong class="top-contributor-count">
+                    {{ upload_count }} Note{% if upload_count != 1 %}s{% endif %} Uploaded
+                </strong>
+            </a>
         </li>
     {% endfor %}
 </ol>

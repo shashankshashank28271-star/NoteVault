@@ -1,15 +1,20 @@
+{# Student note requests and fulfillment list. #}
+{# Changes here can affect asking for or sharing requested materials. #}
+
 {% extends "base.html" %}
 
 {% block title %}Community Note Requests | NoteVault{% endblock %}
 
 {% block content %}
+<!-- CONTROLS: Note request card or form on the requests page. -->
 <section class="requests-section">
     <div class="page-header">
-        <span class="dashboard-tag">COMMUNITY COLLABORATION</span>
-        <h1>Note requests</h1>
-        <p>Ask for a missing resource or help another RRCE student complete their notes.</p>
+        <span class="dashboard-tag type-badge">COMMUNITY COLLABORATION</span>
+        <h1 class="type-page-title">Note requests</h1>
+        <p class="type-subtitle">Ask for a missing resource or help another RRCE student complete their notes.</p>
     </div>
 
+    <!-- CONTROLS: Academic selection form on the requests page. -->
     <form method="POST" action="{{ url_for('note_requests') }}" class="selection-card request-form"
           data-curriculum-subject-selects>
         <h2>Request a resource</h2>
@@ -18,6 +23,7 @@
                 <label for="requestBranch">Branch *</label>
                 <select id="requestBranch" name="branch" class="form-control" required
                         data-curriculum-branch>
+                    {# ITERATES: Shows each branch from branch_options on the requests page. #}
                     {% for branch in branch_options %}
                         <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
                             {{ branch }}
@@ -29,6 +35,7 @@
                 <label for="requestSemester">Semester *</label>
                 <select id="requestSemester" name="semester" class="form-control" required
                         data-curriculum-semester>
+                    {# ITERATES: Shows each semester from semester_options on the requests page. #}
                     {% for semester in semester_options %}
                         <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
                             {{ semester }}
@@ -41,6 +48,7 @@
                 <select id="requestSubject" name="subject_code" class="form-control" required
                         data-curriculum-subject data-placeholder="Choose a subject">
                     <option value="">Choose a subject</option>
+                    {# ITERATES: Shows each subject from subject_choices on the requests page. #}
                     {% for subject in subject_choices %}
                         <option value="{{ subject.code }}"
                                 {% if selected_subject_code == subject.code %}selected{% endif %}>
@@ -54,6 +62,7 @@
             <div class="form-group">
                 <label for="requestModule">Module *</label>
                 <select id="requestModule" name="module_number" class="form-control" required>
+                    {# ITERATES: Shows each module from module_options on the requests page. #}
                     {% for module in module_options %}
                         <option value="{{ module }}">{{ module }}</option>
                     {% endfor %}
@@ -63,6 +72,7 @@
                 <label for="requestResourceType">Resource Type *</label>
                 <select id="requestResourceType" name="resource_type" class="form-control" required>
                     <option value="" selected disabled>Choose a resource type</option>
+                    {# ITERATES: Shows each resource type from request_resource_types on the requests page. #}
                     {% for resource_type in request_resource_types %}
                         <option value="{{ resource_type }}">{{ resource_type }}</option>
                     {% endfor %}
@@ -86,8 +96,11 @@
         </div>
         {% if open_requests %}
             <div class="request-list">
+                {# ITERATES: Shows each item from open_requests on the requests page. #}
                 {% for item in open_requests %}
+                    <!-- CONTROLS: Note request card or form on the requests page. -->
                     <article class="request-card">
+                        <!-- CONTROLS: Note request card or form on the requests page. -->
                         <div class="request-card-main">
                             <span class="request-status open">Open</span>
                             <h3>{{ item.title }}</h3>
@@ -103,6 +116,7 @@
                 {% endfor %}
             </div>
         {% else %}
+            <!-- CONTROLS: Empty-state message on the requests page. -->
             <div class="empty-state-box">
                 <h3>No open requests</h3>
                 <p>Post a request above if you need a resource for your course.</p>
@@ -114,7 +128,9 @@
         <div class="requests-list-section">
             <div class="notes-results-heading"><h2>Recently fulfilled</h2></div>
             <div class="request-list">
+                {# ITERATES: Shows each item from recent_fulfilled on the requests page. #}
                 {% for item in recent_fulfilled %}
+                    <!-- CONTROLS: Note request card or form on the requests page. -->
                     <article class="request-card fulfilled-request">
                         <div>
                             <span class="request-status fulfilled">Fulfilled</span>
