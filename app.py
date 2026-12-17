@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import sqlite3
+import traceback
 import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -107,7 +108,9 @@ from services.storage_service import (
     delete_pdf,
     download_pdf,
     log_note_activity,
+    normalize_storage_path,
     upload_community_image,
+    verify_note_upload,
 )
 from services.ai_service import extract_document_text
 
@@ -720,7 +723,7 @@ def normalize_resource_type(raw_value):
 
 
 # CONTROLS: Prepares a safe storage error message without exposing configured secrets.
-def storage_error_reason(error):
+def storage_error_reason(error, max_length=300):
     # CONTROLS: Stores the reason value for the storage error reason workflow.
     reason = str(error).strip() or type(error).__name__
     for variable in ("SUPABASE_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
@@ -729,7 +732,8 @@ def storage_error_reason(error):
         if secret:
             # CONTROLS: Stores the reason value for the storage error reason workflow.
             reason = reason.replace(secret, "[redacted]")
-    return " ".join(reason.split())[:300]
+    reason = " ".join(reason.split())
+    return reason if max_length is None else reason[:max_length]
 
 
 
@@ -2720,7 +2724,7 @@ def upload_note():
 
 
         # CONTROLS: Stores the document location in Supabase Storage for the upload note workflow.
-        storage_path = request.form.get("storage_path", "").strip()
+        storage_path = normalize_storage_path(request.form.get("storage_path", ""))
         if not re.fullmatch(r"notes/[0-9a-f]{32}\.(?:pdf|docx)", storage_path):
             flash("Upload the PDF or DOCX document before saving its details.", "error")
             return render_upload_form(), 400
@@ -2733,6 +2737,7 @@ def upload_note():
         # CONTROLS: Stores the remote record inserted value for the upload note workflow.
         remote_record_inserted = False
         try:
+            storage_path = verify_note_upload(storage_path)
             # CONTROLS: Stores the metadata value for the upload note workflow.
             metadata = extract_document_text(
                 storage_path,
@@ -2801,7 +2806,9 @@ def upload_note():
 
             flash("Document uploaded successfully!", "success")
             return redirect(url_for("view_note", note_id=note.id))
-        except Exception:
+        except Exception as error:
+            print(f"Upload processing error: {error}", flush=True)
+            traceback.print_exc()
             db.session.rollback()
             if remote_record_inserted:
                 try:
@@ -2813,7 +2820,9 @@ def upload_note():
                     delete_pdf(object_path)
                 except Exception:
                     app.logger.exception("Could not remove a failed Supabase upload")
-            app.logger.exception("Upload processing error")
+            error_message = storage_error_reason(error, max_length=None)
+            if request.accept_mimetypes.accept_json:
+                return jsonify({"error": error_message}), 500
             flash(
                 "Could not save the document. Its uploaded file was removed; please try again.",
                 "error",

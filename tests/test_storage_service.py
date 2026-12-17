@@ -67,6 +67,20 @@ class CreateNoteUploadUrlTests(unittest.TestCase):
 
 
 class NoteStorageTests(unittest.TestCase):
+    def test_verifies_normalized_path_in_study_materials_bucket(self):
+        bucket = Mock()
+        client = Mock()
+        client.storage.from_.return_value = bucket
+
+        with patch.object(storage_service, "_notes_client", return_value=client):
+            path = storage_service.verify_note_upload(
+                "/study-materials/study-materials/notes/example.pdf"
+            )
+
+        self.assertEqual(path, "notes/example.pdf")
+        client.storage.from_.assert_called_once_with("study-materials")
+        bucket.info.assert_called_once_with("notes/example.pdf")
+
     def test_downloads_and_deletes_from_study_materials_bucket(self):
         bucket = Mock()
         bucket.download.return_value = b"%PDF-1.7"

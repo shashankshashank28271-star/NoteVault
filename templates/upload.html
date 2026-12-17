@@ -215,5 +215,5 @@
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
 <script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
-<script src="{{ url_for('static', filename='js/upload.js') }}"></script>
+<script src="{{ url_for('static', filename='js/upload.js', v='20mb') }}"></script>
 {% endblock %}

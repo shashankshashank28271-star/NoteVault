@@ -33,6 +33,59 @@ class NoteRepositoryContributorTests(unittest.TestCase):
             ],
         )
 
+    def test_insert_note_record_matches_supabase_cache_columns(self):
+        note = SimpleNamespace(
+            id=41,
+            title="Data Structures",
+            file_hash="a" * 64,
+            file_path="notes/" + "b" * 32 + ".pdf",
+            original_filename="data-structures.pdf",
+            content_type="application/pdf",
+        )
+        user = SimpleNamespace(full_name="Vedanth", email="vedanth@example.edu")
+        cached_content = {
+            "summary_text": "A concise summary",
+            "flashcards_json": [{"question": "Q", "answer": "A"}],
+        }
+
+        with patch.object(note_repository, "_client", return_value=self.client):
+            note_repository.insert_note_record(
+                note, user, "Extracted text", cached_content
+            )
+
+        self.client.table.assert_called_once_with("note_ai_cache")
+        record = self.query.upsert.call_args.args[0]
+        self.query.upsert.assert_called_once_with(
+            record,
+            on_conflict="note_id",
+        )
+        self.query.insert.assert_not_called()
+        self.assertEqual(
+            set(record),
+            {
+                "note_id",
+                "title",
+                "file_hash",
+                "storage_path",
+                "file_name",
+                "content_type",
+                "extracted_text",
+                "summary_text",
+                "flashcards_json",
+                "uploader_name",
+                "uploader_email",
+                "is_active",
+            },
+        )
+        self.assertIsInstance(record["note_id"], int)
+        self.assertIsInstance(record["storage_path"], str)
+        self.assertIsInstance(record["file_hash"], str)
+        self.assertIsInstance(record["title"], str)
+        self.assertIsInstance(record["content_type"], str)
+        self.assertIsInstance(record["flashcards_json"], list)
+        self.assertIsInstance(record["is_active"], bool)
+        self.assertNotIn("drive_file_id", record)
+
     def test_leaderboard_counts_only_real_active_note_records(self):
         self.query.execute.return_value = SimpleNamespace(data=[
             {

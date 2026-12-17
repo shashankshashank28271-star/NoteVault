@@ -69,7 +69,10 @@ def insert_note_record(note, user, extracted_text, cached_content):
         "uploader_email": user.email,
         "is_active": True,
     }
-    _client().table(TABLE_NAME).insert(record).execute()
+    _client().table(TABLE_NAME).upsert(
+        record,
+        on_conflict="note_id",
+    ).execute()
 
 
 # CONTROLS: Removes a note metadata record from Supabase.

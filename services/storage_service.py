@@ -149,10 +149,31 @@ def create_note_upload_url(file_name, file_size):
     }
 
 
+# CONTROLS: Normalizes a note object path without including its bucket name.
+def normalize_storage_path(storage_path):
+    # CONTROLS: Stores the relative object path for the normalize storage path workflow.
+    path = str(storage_path or "").strip().lstrip("/")
+    bucket_prefix = f"{STORAGE_BUCKET_NAME}/"
+    while path.startswith(bucket_prefix):
+        path = path[len(bucket_prefix):]
+    return path
+
+
+# CONTROLS: Verifies the exact note object path exists in Supabase Storage.
+def verify_note_upload(storage_path):
+    # CONTROLS: Stores the relative object path for the verify note upload workflow.
+    path = normalize_storage_path(storage_path)
+    if not path:
+        raise ValueError("The uploaded document path is invalid.")
+    _notes_client().storage.from_(STORAGE_BUCKET_NAME).info(path)
+    return path
+
+
 # CONTROLS: Downloads a stored PDF or DOCX document from Supabase Storage.
 def download_pdf(object_path):
     # CONTROLS: Stores the file bytes value for the download pdf workflow.
-    file_bytes = _notes_client().storage.from_(STORAGE_BUCKET_NAME).download(object_path)
+    path = normalize_storage_path(object_path)
+    file_bytes = _notes_client().storage.from_(STORAGE_BUCKET_NAME).download(path)
     if not isinstance(file_bytes, bytes):
         raise RuntimeError("Supabase did not return a valid note document.")
     return file_bytes
@@ -286,13 +307,17 @@ def create_pdf_url(object_path):
     # CONTROLS: Stores the bucket value for the create pdf url workflow.
     bucket = _notes_client().storage.from_(STORAGE_BUCKET_NAME)
     return _signed_url_response_url(
-        bucket.create_signed_url(object_path, SIGNED_URL_TTL_SECONDS)
+        bucket.create_signed_url(
+            normalize_storage_path(object_path), SIGNED_URL_TTL_SECONDS
+        )
     )
 
 
 # CONTROLS: Deletes a note document from Supabase Storage.
 def delete_pdf(object_path):
-    _notes_client().storage.from_(STORAGE_BUCKET_NAME).remove([object_path])
+    _notes_client().storage.from_(STORAGE_BUCKET_NAME).remove(
+        [normalize_storage_path(object_path)]
+    )
 
 
 # CONTROLS: Records an upload or download action for a study note.

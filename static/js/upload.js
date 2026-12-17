@@ -123,13 +123,6 @@ document.addEventListener("DOMContentLoaded", () => {
         progressLabel.textContent = message || `${value}%`;
     }
 
-    // CONTROLS: Handles content type for behavior for the upload page.
-    function contentTypeFor(file) {
-        return /\.pdf$/i.test(file.name)
-            ? "application/pdf"
-            : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    }
-
     // CONTROLS: Handles create upload url behavior for the upload page.
     async function createUploadUrl(file) {
         // CONTROLS: Keeps track of the response.
@@ -157,43 +150,24 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // CONTROLS: Handles upload to signed url behavior for the upload page.
-    function uploadToSignedUrl(file, signedUrl) {
-        // CONTROLS: Handles this browser interaction for the upload page.
-        return new Promise((resolve, reject) => {
-            // CONTROLS: Keeps track of the xhr.
-            const xhr = new XMLHttpRequest();
-            xhr.open("PUT", signedUrl);
-            xhr.setRequestHeader("Content-Type", contentTypeFor(file));
-            xhr.setRequestHeader("x-upsert", "false");
-            // CONTROLS: Handles the progress event for the upload page.
-            xhr.upload.addEventListener("progress", (event) => {
-                if (!event.lengthComputable) return;
-                // CONTROLS: Keeps track of the percent.
-                const percent = event.total ? event.loaded * 100 / event.total : 0;
-                setProgress(percent, `${Math.round(percent)}%`);
-            });
-            // CONTROLS: Handles the load event for the upload page.
-            xhr.addEventListener("load", () => {
-                if (xhr.status < 200 || xhr.status >= 300) {
-                    reject(new Error(
-                        `Supabase upload failed (HTTP ${xhr.status}): ` +
-                        (xhr.responseText || "No response body.")
-                    ));
-                    return;
-                }
-                setProgress(100, "100%");
-                resolve();
-            });
-            // CONTROLS: Handles the error event for the upload page.
-            xhr.addEventListener("error", () => {
-                reject(new Error("Network or CORS error during Supabase upload."));
-            });
-            // CONTROLS: Handles the abort event for the upload page.
-            xhr.addEventListener("abort", () => {
-                reject(new Error("Supabase upload was cancelled."));
-            });
-            xhr.send(file);
+    async function uploadToSignedUrl(file, signedUrl) {
+        setProgress(0, "Uploading document...");
+        const response = await fetch(signedUrl, {
+            method: "PUT",
+            headers: {
+                "Content-Type": file.type,
+                "x-upsert": "false",
+            },
+            body: file,
         });
+        if (!response.ok) {
+            const responseText = await response.text();
+            throw new Error(
+                `Supabase upload failed (HTTP ${response.status}): ` +
+                (responseText || "No response body.")
+            );
+        }
+        setProgress(100, "100%");
     }
 
     // CONTROLS: Handles submit metadata behavior for the upload page.
@@ -202,10 +176,25 @@ document.addEventListener("DOMContentLoaded", () => {
         setBusy("Saving note...");
         setProgress(100, "Upload complete. Saving note...");
         // CONTROLS: Keeps track of the response.
-        const response = await fetch(form.action, { method: "POST", body: metadata });
+        const response = await fetch(form.action, {
+            method: "POST",
+            headers: { Accept: "application/json" },
+            body: metadata,
+        });
         if (response.redirected) {
             window.location.assign(response.url);
             return;
+        }
+        const contentType = response.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(
+                    result.error ||
+                    `NoteVault could not save the uploaded document (HTTP ${response.status}).`
+                );
+            }
+            throw new Error(result.error || "NoteVault could not save the uploaded document.");
         }
         // CONTROLS: Keeps track of the page.
         const page = new DOMParser().parseFromString(await response.text(), "text/html");
