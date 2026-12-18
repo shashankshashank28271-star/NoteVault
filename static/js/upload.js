@@ -11,6 +11,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const fileInput = document.getElementById("pdfFileInput");
     // CONTROLS: Keeps track of the selected-file summary shown to the student.
     const fileInfo = document.getElementById("fileSelectedDisplay");
+    const selectedFileType = document.getElementById("selectedFileType");
+    const previewLink = document.getElementById("pdfPreviewLink");
+    const removeFileButton = document.getElementById("removeSelectedFile");
     // CONTROLS: Keeps track of the selected kind of study material.
     const resourceType = document.getElementById("resourceTypeSelect");
     // CONTROLS: Keeps track of the optional exam-year form field.
@@ -19,24 +22,35 @@ document.addEventListener("DOMContentLoaded", () => {
     const examYearSelect = document.getElementById("examYearSelect");
     // CONTROLS: Keeps track of the button that submits the note.
     const submitButton = document.getElementById("submitBtn");
+    const submitButtonLabel = document.getElementById("submitBtnLabel");
     // CONTROLS: Keeps track of the upload progress display.
     const progress = document.getElementById("uploadProgress");
     // CONTROLS: Keeps track of the visual upload progress bar.
     const progressFill = document.getElementById("uploadProgressFill");
     // CONTROLS: Keeps track of the upload status text.
     const progressLabel = document.getElementById("uploadProgressLabel");
+    const progressMessage = document.getElementById("uploadProgressMessage");
+    const uploadStatus = document.getElementById("uploadStatus");
+    const successState = document.getElementById("uploadSuccessState");
     // CONTROLS: Keeps track of the 20 MiB document size limit.
     const maxFileSize = 20 * 1024 * 1024;
     // CONTROLS: Keeps track of the original upload button text.
-    const initialButtonLabel = submitButton.textContent.trim();
+    const initialButtonLabel = submitButtonLabel.textContent.trim();
     // CONTROLS: Keeps track of whether a document upload is in progress.
     let submitting = false;
     // CONTROLS: Keeps track of the Supabase object details returned after upload.
     let completedUpload = null;
+    let previewUrl = null;
 
     // CONTROLS: Handles the click event for the upload page.
     dropzone.addEventListener("click", (event) => {
         if (!submitting && event.target !== fileInput) fileInput.click();
+    });
+    dropzone.addEventListener("keydown", (event) => {
+        if (!submitting && (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
+            fileInput.click();
+        }
     });
     // CONTROLS: Handles the dragover event for the upload page.
     dropzone.addEventListener("dragover", (event) => {
@@ -56,6 +70,15 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
     fileInput.addEventListener("change", showFile);
+    removeFileButton.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (submitting) return;
+        fileInput.value = "";
+        showFile();
+        progress.hidden = true;
+        setStatus("");
+    });
     resourceType.addEventListener("change", toggleExamYear);
     toggleExamYear();
 
@@ -70,27 +93,56 @@ document.addEventListener("DOMContentLoaded", () => {
         // CONTROLS: Keeps track of the file.
         const file = fileInput.files[0];
         completedUpload = null;
+        if (previewUrl) {
+            URL.revokeObjectURL(previewUrl);
+            previewUrl = null;
+        }
+        previewLink.hidden = true;
+        previewLink.removeAttribute("href");
         if (!file) {
             fileInfo.hidden = true;
             return;
         }
         if (!/\.(pdf|docx)$/i.test(file.name) || file.size < 1 || file.size > maxFileSize) {
-            window.alert("Choose a non-empty PDF or DOCX file no larger than 20 MB.");
+            setStatus("Choose a non-empty PDF or DOCX file no larger than 20 MB.", "error");
             fileInput.value = "";
             fileInfo.hidden = true;
             return;
         }
         document.getElementById("selectedFileName").textContent = file.name;
-        document.getElementById("selectedFileSize").textContent =
-            `(${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+        selectedFileType.textContent = /\.pdf$/i.test(file.name)
+            ? "PDF document"
+            : "Word document (DOCX)";
+        document.getElementById("selectedFileSize").textContent = formatFileSize(file.size);
+        if (/\.pdf$/i.test(file.name)) {
+            previewUrl = URL.createObjectURL(file);
+            previewLink.href = previewUrl;
+            previewLink.hidden = false;
+        }
         fileInfo.hidden = false;
+        setStatus("");
+    }
+
+    function formatFileSize(bytes) {
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function setStatus(message, state) {
+        uploadStatus.textContent = message;
+        uploadStatus.hidden = !message;
+        uploadStatus.dataset.state = state || "info";
+        uploadStatus.setAttribute("role", state === "error" ? "alert" : "status");
     }
 
     // CONTROLS: Handles set busy behavior for the upload page.
     function setBusy(label) {
         submitButton.disabled = true;
-        submitButton.textContent = label;
+        submitButtonLabel.textContent = label;
         submitButton.setAttribute("aria-busy", "true");
+        removeFileButton.disabled = true;
+        dropzone.setAttribute("aria-disabled", "true");
     }
 
     // CONTROLS: Handles lock form fields behavior for the upload page.
@@ -106,8 +158,10 @@ document.addEventListener("DOMContentLoaded", () => {
         submitting = false;
         lockFormFields(false);
         submitButton.disabled = false;
-        submitButton.textContent = initialButtonLabel;
+        submitButtonLabel.textContent = initialButtonLabel;
         submitButton.removeAttribute("aria-busy");
+        removeFileButton.disabled = false;
+        dropzone.removeAttribute("aria-disabled");
     }
 
     // CONTROLS: Handles set progress behavior for the upload page.
@@ -120,7 +174,9 @@ document.addEventListener("DOMContentLoaded", () => {
         progress.setAttribute("aria-valuemin", "0");
         progress.setAttribute("aria-valuemax", "100");
         progress.setAttribute("aria-valuenow", String(value));
-        progressLabel.textContent = message || `${value}%`;
+        progress.setAttribute("aria-valuetext", `${value}%`);
+        progressLabel.textContent = `${value}%`;
+        progressMessage.textContent = message;
     }
 
     // CONTROLS: Handles create upload url behavior for the upload page.
@@ -152,29 +208,44 @@ document.addEventListener("DOMContentLoaded", () => {
     // CONTROLS: Handles upload to signed url behavior for the upload page.
     async function uploadToSignedUrl(file, signedUrl) {
         setProgress(0, "Uploading document...");
-        const response = await fetch(signedUrl, {
-            method: "PUT",
-            headers: {
-                "Content-Type": file.type,
-                "x-upsert": "false",
-            },
-            body: file,
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("PUT", signedUrl);
+            xhr.setRequestHeader("Content-Type", file.type);
+            xhr.setRequestHeader("x-upsert", "false");
+            xhr.upload.addEventListener("progress", (event) => {
+                if (!event.lengthComputable) return;
+                const percent = (event.loaded / event.total) * 100;
+                const value = Math.round(percent);
+                setBusy(`Uploading ${value}%...`);
+                setProgress(percent, "Uploading your document...");
+            });
+            xhr.addEventListener("load", () => {
+                if (xhr.status < 200 || xhr.status >= 300) {
+                    reject(new Error(
+                        `Supabase upload failed (HTTP ${xhr.status}): ` +
+                        (xhr.responseText || "No response body.")
+                    ));
+                    return;
+                }
+                setProgress(100, "Upload complete. Saving note details...");
+                resolve();
+            });
+            xhr.addEventListener("error", () => {
+                reject(new Error("The document could not be uploaded. Check your connection and try again."));
+            });
+            xhr.addEventListener("abort", () => {
+                reject(new Error("The document upload was cancelled."));
+            });
+            xhr.send(file);
         });
-        if (!response.ok) {
-            const responseText = await response.text();
-            throw new Error(
-                `Supabase upload failed (HTTP ${response.status}): ` +
-                (responseText || "No response body.")
-            );
-        }
-        setProgress(100, "100%");
     }
 
     // CONTROLS: Handles submit metadata behavior for the upload page.
     async function submitMetadata(storagePath, metadata) {
         metadata.set("storage_path", storagePath);
         setBusy("Saving note...");
-        setProgress(100, "Upload complete. Saving note...");
+        setProgress(100, "Upload complete. Saving note details...");
         // CONTROLS: Keeps track of the response.
         const response = await fetch(form.action, {
             method: "POST",
@@ -182,6 +253,13 @@ document.addEventListener("DOMContentLoaded", () => {
             body: metadata,
         });
         if (response.redirected) {
+            const responsePath = new URL(response.url, window.location.href).pathname;
+            if (/^\/notes\/\d+\/view$/.test(responsePath)) {
+                form.hidden = true;
+                successState.hidden = false;
+                successState.focus();
+                await new Promise((resolve) => window.setTimeout(resolve, 900));
+            }
             window.location.assign(response.url);
             return;
         }
@@ -218,15 +296,17 @@ document.addEventListener("DOMContentLoaded", () => {
         // CONTROLS: Keeps track of the file.
         const file = fileInput.files[0];
         if (!file) {
-            window.alert("Please select a PDF or DOCX file.");
+            setStatus("Please select a PDF or DOCX file.", "error");
+            dropzone.focus();
             return;
         }
         if (!/\.(pdf|docx)$/i.test(file.name) || file.size < 1 || file.size > maxFileSize) {
-            window.alert("Choose a non-empty PDF or DOCX file no larger than 20 MB.");
+            setStatus("Choose a non-empty PDF or DOCX file no larger than 20 MB.", "error");
             return;
         }
 
         submitting = true;
+        setStatus("");
         // CONTROLS: Keeps track of the metadata.
         const metadata = new FormData(form);
         metadata.delete("file");
@@ -249,7 +329,7 @@ document.addEventListener("DOMContentLoaded", () => {
             } else {
                 setProgress(0, "Upload did not complete.");
             }
-            window.alert(error.message || "Could not upload the document.");
+            setStatus(error.message || "Could not upload the document.", "error");
         }
     });
 });

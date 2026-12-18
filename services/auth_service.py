@@ -9,6 +9,7 @@ import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from uuid import UUID
 
 from flask import session
 
@@ -20,7 +21,7 @@ USER_PROFILES_TABLE = "user_profiles"
 # CONTROLS: Stores the user profile columns value for this module.
 USER_PROFILE_COLUMNS = (
     "user_id,email,full_name,branch,semester,academic_year,section,"
-    "onboarding_completed"
+    "onboarding_completed,avatar_url"
 )
 # CONTROLS: Stores the section options value for this module.
 SECTION_OPTIONS = ("Section A", "Section B", "Section C", "Section D")
@@ -363,7 +364,12 @@ def get_user_profile(user_id, email=None):
     # CONTROLS: Stores the client value for the get user profile workflow.
     client = _profile_admin_client()
     # CONTROLS: Stores the user profile value for the get user profile workflow.
-    user_profile = _find_profile(client, user_id)
+    try:
+        UUID(str(user_id))
+    except (TypeError, ValueError, AttributeError):
+        user_profile = None
+    else:
+        user_profile = _find_profile(client, user_id)
     # CONTROLS: Stores the email profile value for the get user profile workflow.
     email_profile = _find_profile_by_email(client, email) if email else None
 
@@ -378,6 +384,17 @@ def get_user_profile(user_id, email=None):
     if _profile_is_complete(email_profile):
         return email_profile
     return user_profile or email_profile
+
+
+# CONTROLS: Saves the dashboard avatar URL on a Supabase user profile.
+def update_user_avatar(user_id, avatar_url):
+    return (
+        _profile_admin_client()
+        .table(USER_PROFILES_TABLE)
+        .update({"avatar_url": avatar_url})
+        .eq("user_id", str(user_id))
+        .execute()
+    )
 
 
 # CONTROLS: Finds the local account associated with a Supabase access token.

@@ -12,6 +12,7 @@ class NoteRepositoryContributorTests(unittest.TestCase):
         self.client.table.return_value = self.query
         self.query.select.return_value = self.query
         self.query.eq.return_value = self.query
+        self.query.in_.return_value = self.query
         self.query.range.return_value = self.query
 
     def test_contributor_filter_returns_all_active_note_ids_and_name(self):
@@ -120,15 +121,46 @@ class NoteRepositoryContributorTests(unittest.TestCase):
                     "name": "Shashank",
                     "email": "shashank@example.edu",
                     "upload_count": 2,
+                    "avatar_url": None,
                 },
                 {
                     "name": "Vedanth",
                     "email": "vedanth@example.edu",
                     "upload_count": 1,
+                    "avatar_url": None,
                 },
             ],
         )
         self.query.eq.assert_called_once_with("is_active", True)
+
+    def test_leaderboard_includes_profile_avatar_urls(self):
+        self.query.execute.side_effect = [
+            SimpleNamespace(data=[
+                {
+                    "note_id": 41,
+                    "uploader_name": "Shashank",
+                    "uploader_email": "shashank@example.edu",
+                },
+            ]),
+            SimpleNamespace(data=[
+                {
+                    "email": "shashank@example.edu",
+                    "avatar_url": "https://example.test/avatar.png?v=123",
+                },
+            ]),
+        ]
+
+        with patch.object(note_repository, "_client", return_value=self.client):
+            contributors = note_repository.top_contributors()
+
+        self.assertEqual(
+            contributors[0]["avatar_url"],
+            "https://example.test/avatar.png?v=123",
+        )
+        self.query.in_.assert_called_once_with(
+            "email",
+            ["shashank@example.edu"],
+        )
 
     def test_leaderboard_includes_all_fifty_active_students(self):
         self.query.execute.return_value = SimpleNamespace(data=[

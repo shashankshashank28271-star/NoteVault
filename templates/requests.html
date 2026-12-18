@@ -7,17 +7,51 @@
 
 {% block content %}
 <!-- CONTROLS: Note request card or form on the requests page. -->
-<section class="requests-section">
-    <div class="page-header">
-        <span class="dashboard-tag type-badge">COMMUNITY COLLABORATION</span>
-        <h1 class="type-page-title">Note requests</h1>
-        <p class="type-subtitle">Ask for a missing resource or help another RRCE student complete their notes.</p>
-    </div>
+<section class="requests-section requests-experience">
+    <header class="requests-hero">
+        <div class="requests-hero-copy">
+            <span class="requests-eyebrow"><span aria-hidden="true"></span> COMMUNITY COLLABORATION</span>
+            <h1 class="type-page-title">Looking for <span>Notes?</span></h1>
+            <p class="type-subtitle">
+                Request the study materials you need and let your academic community help you.
+            </p>
+        </div>
+        <div class="requests-hero-art" aria-hidden="true">
+            <span class="requests-art-orbit requests-art-orbit-one"></span>
+            <span class="requests-art-orbit requests-art-orbit-two"></span>
+            <div class="requests-art-book">
+                <svg viewBox="0 0 124 90" fill="none">
+                    <path d="M62 23C47 12 27 12 10 20v53c17-8 37-8 52 3V23Z" fill="#FFFFFF"/>
+                    <path d="M62 23c15-11 35-11 52-3v53c-17-8-37-8-52 3V23Z" fill="#EAF3FC"/>
+                    <path d="M62 24v52M21 32c10-4 20-3 30 1m-30 9c10-4 20-3 30 1m21-10c10-4 20-3 30 1m-30 9c10-4 20-3 30 1"
+                          stroke="#3979C9" stroke-width="2.4" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div class="requests-art-paper">
+                <span></span><span></span><span></span>
+                <b>?</b>
+            </div>
+            <span class="requests-art-spark requests-art-spark-one">✦</span>
+            <span class="requests-art-spark requests-art-spark-two">✧</span>
+        </div>
+    </header>
 
     <!-- CONTROLS: Academic selection form on the requests page. -->
     <form method="POST" action="{{ url_for('note_requests') }}" class="selection-card request-form"
           data-curriculum-subject-selects>
-        <h2>Request a resource</h2>
+        <div class="requests-form-heading">
+            <span class="requests-form-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="1.8"
+                          stroke-linecap="round"/>
+                </svg>
+            </span>
+            <div>
+                <span class="requests-section-kicker">ASK YOUR COMMUNITY</span>
+                <h2>Request a resource</h2>
+                <p>Tell classmates which course material would help you most.</p>
+            </div>
+        </div>
         <div class="request-grid request-grid-primary">
             <div class="form-group">
                 <label for="requestBranch">Branch *</label>
@@ -85,33 +119,92 @@
             </div>
         </div>
         <div class="request-form-actions">
-            <button type="submit" class="primary-btn">Post request</button>
+            <button type="submit" class="primary-btn">
+                Post request
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path d="M4 10h12m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8"
+                          stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
         </div>
     </form>
 
-    <div class="requests-list-section">
-        <div class="notes-results-heading">
-            <h2>Open requests</h2>
-            <span>{{ open_requests|length }} open</span>
+    {% if open_requests or recent_fulfilled %}
+        <div class="request-search-panel" role="search" data-request-controls>
+            <label class="sr-only" for="requestSearch">Search note requests</label>
+            <span class="request-search-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <circle cx="10.8" cy="10.8" r="6.8"/>
+                    <path d="m16 16 5 5"/>
+                </svg>
+            </span>
+            <input id="requestSearch" type="search" placeholder="Search title, subject, module or student..."
+                   autocomplete="off" data-request-search>
+            <label class="sr-only" for="requestStatusFilter">Filter requests by status</label>
+            <select id="requestStatusFilter" class="form-control" data-request-status-filter>
+                <option value="all">All statuses</option>
+                <option value="open">Open</option>
+                <option value="fulfilled">Fulfilled</option>
+            </select>
+            <span class="request-results-count" aria-live="polite" data-request-results-count></span>
+        </div>
+    {% endif %}
+    <p class="request-no-results" role="status" data-request-no-results hidden>
+        No requests match your search. Try another keyword or status.
+    </p>
+
+    <div class="requests-list-section" data-request-section="open">
+        <div class="notes-results-heading requests-list-heading">
+            <div>
+                <span class="requests-section-kicker">COMMUNITY BOARD</span>
+                <h2>Open requests</h2>
+            </div>
+            <span><span data-open-request-count>{{ open_requests|length }}</span> open</span>
         </div>
         {% if open_requests %}
             <div class="request-list">
                 {# ITERATES: Shows each item from open_requests on the requests page. #}
                 {% for item in open_requests %}
+                    {% set requester_name = item.requester.full_name|default('Student', true) %}
                     <!-- CONTROLS: Note request card or form on the requests page. -->
-                    <article class="request-card">
+                    <article class="request-card requests-card-premium" data-request-card
+                             data-request-status="open"
+                             style="animation-delay: {{ [loop.index0 * 45, 450]|min }}ms">
                         <!-- CONTROLS: Note request card or form on the requests page. -->
                         <div class="request-card-main">
-                            <span class="request-status open">Open</span>
+                            <div class="request-card-topline">
+                                <span class="request-status open">
+                                    <span aria-hidden="true"></span> Open
+                                </span>
+                                {% if item.created_at %}
+                                    <time class="request-date"
+                                          datetime="{{ item.created_at.isoformat() }}">
+                                        {{ item.created_at|relative_time }}
+                                    </time>
+                                {% else %}
+                                    <span class="request-date">Date unavailable</span>
+                                {% endif %}
+                            </div>
                             <h3>{{ item.title }}</h3>
                             <p>{{ item.description or "No additional details." }}</p>
-                            <div class="academic-meta">
-                                <span>{{ item.subject_code }} · {{ item.branch }} · {{ item.semester }}</span>
-                                <span>{{ item.module_number }} · requested by {{ item.requester.full_name }}</span>
+                            <div class="request-academic-details">
+                                <span>{{ item.subject_code }}</span>
+                                <span>{{ item.module_number }}</span>
+                                <span>{{ item.branch }} · {{ item.semester }}</span>
+                            </div>
+                            <div class="requester-profile">
+                                <span class="requester-avatar" aria-hidden="true">{{ requester_name|initials }}</span>
+                                <span>Requested by <strong>{{ requester_name }}</strong></span>
                             </div>
                         </div>
-                        <a class="primary-btn"
-                           href="{{ url_for('upload_note', request_id=item.id) }}">Fulfill request</a>
+                        <a class="primary-btn request-fulfill-button"
+                           href="{{ url_for('upload_note', request_id=item.id) }}">
+                            Fulfill request
+                            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                <path d="M4 10h12m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8"
+                                      stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                        </a>
                     </article>
                 {% endfor %}
             </div>
@@ -125,17 +218,42 @@
     </div>
 
     {% if recent_fulfilled %}
-        <div class="requests-list-section">
-            <div class="notes-results-heading"><h2>Recently fulfilled</h2></div>
+        <div class="requests-list-section" data-request-section="fulfilled">
+            <div class="notes-results-heading requests-list-heading">
+                <div>
+                    <span class="requests-section-kicker">SHARED BY YOUR PEERS</span>
+                    <h2>Recently fulfilled</h2>
+                </div>
+                <span>{{ recent_fulfilled|length }} fulfilled</span>
+            </div>
             <div class="request-list">
                 {# ITERATES: Shows each item from recent_fulfilled on the requests page. #}
                 {% for item in recent_fulfilled %}
+                    {% set requester_name = item.requester.full_name|default('Student', true) %}
                     <!-- CONTROLS: Note request card or form on the requests page. -->
-                    <article class="request-card fulfilled-request">
-                        <div>
-                            <span class="request-status fulfilled">Fulfilled</span>
+                    <article class="request-card fulfilled-request requests-card-premium"
+                             data-request-card data-request-status="fulfilled"
+                             style="animation-delay: {{ [loop.index0 * 45, 450]|min }}ms">
+                        <div class="request-card-main">
+                            <div class="request-card-topline">
+                                <span class="request-status fulfilled">
+                                    <span aria-hidden="true"></span> Fulfilled
+                                </span>
+                                {% if item.created_at %}
+                                    <time class="request-date"
+                                          datetime="{{ item.created_at.isoformat() }}">
+                                        {{ item.created_at|relative_time }}
+                                    </time>
+                                {% else %}
+                                    <span class="request-date">Date unavailable</span>
+                                {% endif %}
+                            </div>
                             <h3>{{ item.title }}</h3>
-                            <p>{{ item.subject_code }} · {{ item.module_number }}</p>
+                            <p>{{ item.subject_code }} · {{ item.module_number }} · {{ item.branch }} · {{ item.semester }}</p>
+                            <div class="requester-profile">
+                                <span class="requester-avatar" aria-hidden="true">{{ requester_name|initials }}</span>
+                                <span>Requested by <strong>{{ requester_name }}</strong></span>
+                            </div>
                         </div>
                         {% if item.fulfilled_note %}
                             <a class="secondary-btn"
@@ -152,4 +270,5 @@
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
 <script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
+<script src="{{ url_for('static', filename='js/requests.js', v='filters-v1') }}"></script>
 {% endblock %}

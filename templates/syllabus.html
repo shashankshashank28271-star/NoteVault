@@ -7,27 +7,183 @@
 {% block title %}RRCE Syllabus | NoteVault{% endblock %}
 
 {% block content %}
-<!-- CONTROLS: Syllabus and module tracker on the syllabus page. -->
-<section class="syllabus-section">
-    <div class="page-header">
-        <span class="dashboard-tag type-badge">RRCE SYLLABUS</span>
-        <h1 class="type-page-title">Explore your syllabus</h1>
-        <p class="type-subtitle">Select a module to highlight it, or jump straight to matching study materials.</p>
-    </div>
+{% set completed_total = completed_modules|length %}
+<section class="syllabus-section syllabus-experience">
+    <div class="syllabus-ambient-shape syllabus-ambient-shape-one" aria-hidden="true"></div>
+    <div class="syllabus-ambient-shape syllabus-ambient-shape-two" aria-hidden="true"></div>
 
-    <!-- CONTROLS: Syllabus and module tracker on the syllabus page. -->
+    <header class="syllabus-hero">
+        <div class="syllabus-hero-copy">
+            <span class="syllabus-eyebrow">
+                <span class="syllabus-eyebrow-dot" aria-hidden="true"></span>
+                RRCE ACADEMIC EXPLORER
+            </span>
+            <h1 class="type-page-title">Explore Your <span>Academic Journey</span></h1>
+            <p class="type-subtitle">
+                Your complete RRCE syllabus, organised to make learning easier and more effective.
+            </p>
+        </div>
+        <div class="syllabus-hero-art" aria-hidden="true">
+            <span class="syllabus-art-orbit syllabus-art-orbit-one"></span>
+            <span class="syllabus-art-orbit syllabus-art-orbit-two"></span>
+            <div class="syllabus-art-cap">
+                <svg viewBox="0 0 96 64" fill="none">
+                    <path d="m7 24 41-17 41 17-41 17L7 24Z" fill="currentColor"/>
+                    <path d="M24 32v13c14 10 34 10 48 0V32L48 42 24 32Z"
+                          fill="currentColor" fill-opacity=".72"/>
+                    <path d="M88 25v18m0 0c-4 4-4 8 0 11 4-3 4-7 0-11Z"
+                          stroke="#102B50" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div class="syllabus-art-book">
+                <svg viewBox="0 0 120 74" fill="none">
+                    <path d="M60 20C45 9 25 9 9 17v43c16-8 36-8 51 3V20Z"
+                          fill="currentColor" fill-opacity=".95"/>
+                    <path d="M60 20c15-11 35-11 51-3v43c-16-8-36-8-51 3V20Z"
+                          fill="currentColor" fill-opacity=".72"/>
+                    <path d="M60 21v42M19 27c10-4 20-3 30 1m-30 8c10-4 20-3 30 1m21-8c10-4 20-3 30 1m-30 7c10-4 20-3 30 1"
+                          stroke="#3979C9" stroke-opacity=".48" stroke-width="2.4" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div class="syllabus-art-document">
+                <span></span><span></span><span></span>
+            </div>
+            <span class="syllabus-art-spark syllabus-art-spark-one">✦</span>
+            <span class="syllabus-art-spark syllabus-art-spark-two">✧</span>
+        </div>
+    </header>
+
+    {% set total_modules = total_module_count|default(0, true)|int %}
+    <section class="syllabus-overview-grid" aria-label="Syllabus overview">
+        <article class="syllabus-overview-card">
+            <span class="syllabus-overview-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-7h6v7M8 10h.01M16 10h.01"
+                          stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </span>
+            <span class="syllabus-overview-value" data-syllabus-counter="{{ branch_options|length }}">0</span>
+            <strong>Available Departments</strong>
+            <small>RRCE branches in the curriculum</small>
+        </article>
+        <article class="syllabus-overview-card">
+            <span class="syllabus-overview-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5v-12Z"
+                          stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                    <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8m-8 4h6"
+                          stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+            </span>
+            <span class="syllabus-overview-value" data-syllabus-counter="{{ total_subject_count }}">0</span>
+            <strong>Total Subjects</strong>
+            <small>Distinct subjects in the RRCE catalog</small>
+        </article>
+        <article class="syllabus-overview-card">
+            <span class="syllabus-overview-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M4 4h16v16H4zM8 8h8m-8 4h8m-8 4h5"
+                          stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </span>
+            <span class="syllabus-overview-value" data-syllabus-counter="{{ total_modules }}">0</span>
+            <strong>Total Modules</strong>
+            <small>Modules listed in the curriculum catalog</small>
+        </article>
+        <article class="syllabus-overview-card syllabus-overview-card-progress">
+            <span class="syllabus-overview-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M5 12.5 9.5 17 19 7.5" stroke="currentColor" stroke-width="2"
+                          stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/>
+                </svg>
+            </span>
+            {% if user %}
+                <span class="syllabus-overview-value" data-syllabus-completed-total>{{ completed_total }}</span>
+                <strong>Completed Modules</strong>
+                <small>Your saved syllabus progress</small>
+            {% else %}
+                <span class="syllabus-overview-value syllabus-overview-signin">—</span>
+                <strong>Completed Modules</strong>
+                <small>Sign in to track your progress</small>
+            {% endif %}
+        </article>
+    </section>
+
+    <section class="syllabus-progress-panel" aria-label="Academic progress">
+        <div class="syllabus-progress-intro">
+            <span class="syllabus-section-kicker">YOUR LEARNING PATH</span>
+            <h2>Academic progress</h2>
+            <p>Progress is saved to your NoteVault profile as you complete modules.</p>
+        </div>
+        {% if user and selection_complete and subjects %}
+            {% for subject in subjects %}
+                {% set subject_progress = progress_by_subject.get(subject.id, {}) %}
+                {% set progress_completed = subject_progress.get('completed', 0)|int %}
+                {% set progress_total = subject_progress.get('total', 0)|int %}
+                {% set progress_percent = subject_progress.get('percent', 0)|int %}
+                {% set remaining_modules = progress_total - progress_completed %}
+                <div class="syllabus-progress-summary" data-subject-progress
+                     data-subject-code="{{ subject.code }}" data-total="{{ progress_total }}"
+                     data-completed="{{ progress_completed }}">
+                    <div class="syllabus-progress-ring" aria-hidden="true">
+                        <svg viewBox="0 0 100 100">
+                            <circle class="syllabus-progress-ring-track" cx="50" cy="50" r="39"></circle>
+                            <circle class="syllabus-progress-ring-fill" data-progress-ring-fill
+                                    cx="50" cy="50" r="39" stroke-dasharray="245.04"
+                                    stroke-dashoffset="{{ 245.04 * (1 - progress_percent / 100) }}"></circle>
+                        </svg>
+                        <span><strong data-progress-percent>{{ progress_percent }}%</strong><small>complete</small></span>
+                    </div>
+                    <div class="syllabus-progress-details">
+                        <div class="syllabus-progress-counts">
+                            <span><strong data-progress-completed>{{ progress_completed }}</strong> completed</span>
+                            <span><strong data-progress-remaining>{{ remaining_modules }}</strong> remaining</span>
+                            <span><strong data-progress-total>{{ progress_total }}</strong> total modules</span>
+                        </div>
+                        <div class="syllabus-progress-track" role="progressbar"
+                             aria-label="{{ subject.name }} module completion"
+                             aria-valuemin="0" aria-valuemax="{{ progress_total }}"
+                             aria-valuenow="{{ progress_completed }}"
+                             aria-valuetext="{{ progress_percent }}% completed">
+                            <span data-progress-bar-fill style="width: {{ progress_percent }}%"></span>
+                        </div>
+                        <p>{{ subject.name }} <span>·</span> {{ selected_semester }}</p>
+                    </div>
+                </div>
+            {% endfor %}
+        {% elif user %}
+            <div class="syllabus-progress-empty">
+                <span aria-hidden="true">◎</span>
+                <p>Select a department, semester, and subject to see your saved module progress.</p>
+            </div>
+        {% else %}
+            <div class="syllabus-progress-empty">
+                <span aria-hidden="true">◎</span>
+                <p>Sign in to save module completions and track your academic progress.</p>
+            </div>
+        {% endif %}
+    </section>
+
     <form method="GET" action="{{ url_for('syllabus') }}"
-          class="selection-card syllabus-filter-form" data-curriculum-subject-selects
-          data-strict-cascade>
+          class="selection-card syllabus-filter-form syllabus-filter-premium"
+          data-curriculum-subject-selects data-strict-cascade>
+        <div class="syllabus-filter-heading">
+            <div>
+                <span class="syllabus-section-kicker">FIND YOUR CURRICULUM</span>
+                <h2>Choose a department and semester</h2>
+                <p>Select a subject to explore its modules and course information.</p>
+            </div>
+            <span class="syllabus-filter-step" aria-hidden="true">01 / 03</span>
+        </div>
         <div class="filter-grid">
             <div class="form-group">
-                <label for="branchSelect">Branch</label>
+                <label for="branchSelect"><span aria-hidden="true">⌂</span> Department</label>
                 <select id="branchSelect" name="branch" class="form-control"
                         data-curriculum-branch required>
                     <option value="" disabled {% if not selected_branch %}selected{% endif %}>
                         Select Branch
                     </option>
-                    {# ITERATES: Shows each branch from branch_options on the syllabus page. #}
                     {% for branch in branch_options %}
                         <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
                             {{ branch }}
@@ -36,14 +192,13 @@
                 </select>
             </div>
             <div class="form-group">
-                <label for="semesterSelect">Semester</label>
+                <label for="semesterSelect"><span aria-hidden="true">◷</span> Semester</label>
                 <select id="semesterSelect" name="semester" class="form-control"
                         data-curriculum-semester required
                         {% if not selected_branch %}disabled{% endif %}>
                     <option value="" disabled {% if not selected_semester %}selected{% endif %}>
                         Select Semester
                     </option>
-                    {# ITERATES: Shows each semester from semester_options on the syllabus page. #}
                     {% for semester in semester_options %}
                         <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
                             {{ semester }}
@@ -52,14 +207,13 @@
                 </select>
             </div>
             <div class="form-group">
-                <label for="subjectSelect">Subject</label>
+                <label for="subjectSelect"><span aria-hidden="true">▤</span> Subject</label>
                 <select id="subjectSelect" name="subject_code" class="form-control"
                         data-curriculum-subject data-placeholder="Select Subject" required
                         {% if not selected_branch or not selected_semester %}disabled{% endif %}>
                     <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
                         Select Subject
                     </option>
-                    {# ITERATES: Shows each subject from subject_choices on the syllabus page. #}
                     {% for subject in subject_choices %}
                         <option value="{{ subject.code }}"
                                 {% if selected_subject_code == subject.code %}selected{% endif %}>
@@ -69,59 +223,129 @@
                 </select>
             </div>
             <div class="filter-actions">
-                <button type="submit" class="primary-btn">View syllabus</button>
+                <button type="submit" class="primary-btn syllabus-view-button">
+                    View syllabus
+                    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="M4 10h12m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </button>
             </div>
         </div>
     </form>
 
     <div class="syllabus-subjects-container">
         {% if not selection_complete %}
-            <!-- CONTROLS: Empty-state message on the syllabus page. -->
-            <div class="empty-state-box">
+            <div class="empty-state-box syllabus-empty-state">
                 {{ site_image("empty_notes_illustration", "Open book illustration", "empty-state-illustration", "📖") }}
                 <h3>Choose a syllabus to get started</h3>
                 <p>Select a branch, semester, and subject, then click View syllabus to see its modules.</p>
             </div>
         {% elif subjects %}
-            {# ITERATES: Shows each subject from subjects on the syllabus page. #}
             {% for subject in subjects %}
-                <!-- CONTROLS: Expandable subject card containing syllabus modules. -->
+                {% set subject_modules = modules_by_subject.get(subject.id, []) %}
+                {% set subject_progress = progress_by_subject.get(subject.id, {}) %}
+                {% set progress_completed = subject_progress.get('completed', 0)|int %}
+                {% set progress_total = subject_progress.get('total', 0)|int %}
+                {% set progress_percent = subject_progress.get('percent', 0)|int %}
                 <details class="syllabus-card tracker-subject-card" open>
                     <summary class="syllabus-card-header tracker-subject-summary">
-                        <div>
+                        <span class="syllabus-subject-mark" aria-hidden="true">
+                            <svg viewBox="0 0 32 32" fill="none">
+                                <path d="M5 6h22v20H5zM10 11h12M10 16h12M10 21h7"
+                                      stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                                      stroke-linejoin="round"/>
+                            </svg>
+                        </span>
+                        <span class="syllabus-subject-identity">
                             <span class="cycle-pill {{ subject.cycle|lower }}">{{ subject.cycle }} Cycle · {{ subject.credits }} Credits</span>
                             <h2>{{ subject.name }}</h2>
-                            <span class="subject-code-badge">{{ subject_code_display[subject.id] }}</span>
-                        </div>
+                            <span class="syllabus-subject-meta">
+                                <span class="subject-code-badge">{{ subject_code_display[subject.id] }}</span>
+                                <span>{{ selected_semester }}</span>
+                                <span>{{ subject_modules|length }} modules</span>
+                            </span>
+                        </span>
+                        <span class="syllabus-subject-expand" aria-hidden="true">
+                            <svg viewBox="0 0 20 20" fill="none">
+                                <path d="m5 7.5 5 5 5-5" stroke="currentColor" stroke-width="1.8"
+                                      stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                        </span>
                     </summary>
 
-                    <div class="tracker-module-list">
-                        {# ITERATES: Shows each module from modules_by_subject.get(subject.id, []) on the syllabus page. #}
-                        {% for module in modules_by_subject.get(subject.id, []) %}
-                            {# STORES: The module label value used by the syllabus page template. #}
+                    <div class="tracker-module-list syllabus-module-list">
+                        {% for module in subject_modules %}
                             {% set module_label = "Module " ~ module.module_number %}
-                            <!-- CONTROLS: Article content on the syllabus page. -->
-                            <article class="tracker-module-card">
-                                <button type="button" class="tracker-module-select"
-                                        aria-pressed="false">
-                                    <span class="tracker-module-copy">
-                                        <span class="tracker-module-title">{{ module_label }}: {{ module.title }}</span>
-                                        <span class="tracker-module-description">{{ module.description }}</span>
+                            {% set module_completed = (subject.code, module_label) in completed_modules %}
+                            <details class="tracker-module-card syllabus-module-accordion"
+                                     data-module-accordion>
+                                <summary class="syllabus-module-summary">
+                                    <span class="module-num-badge">{{ "%02d"|format(module.module_number) }}</span>
+                                    <span class="syllabus-module-heading">
+                                        <span class="syllabus-module-label">{{ module_label }}</span>
+                                        <strong>{{ module.title }}</strong>
                                     </span>
-                                    <span class="module-selected-badge">Selected</span>
-                                </button>
-                                <a class="secondary-btn"
-                                   href="{{ url_for('find_notes', branch=selected_branch, semester=selected_semester, subject_code=subject_code_display[subject.id], module_number=module_label) }}">
-                                    Find Notes
-                                </a>
-                            </article>
+                                    <span class="syllabus-module-completed-pill"
+                                          data-module-complete-indicator
+                                          {% if not module_completed %}hidden{% endif %}>
+                                        <span aria-hidden="true">✓</span> Completed
+                                    </span>
+                                    <span class="syllabus-module-chevron" aria-hidden="true">
+                                        <svg viewBox="0 0 20 20" fill="none">
+                                            <path d="m5 7.5 5 5 5-5" stroke="currentColor" stroke-width="1.8"
+                                                  stroke-linecap="round" stroke-linejoin="round"/>
+                                        </svg>
+                                    </span>
+                                </summary>
+                                <div class="syllabus-module-body">
+                                    <div class="syllabus-module-body-inner">
+                                        {% if module.description %}
+                                            <p class="tracker-module-description syllabus-module-description">{{ module.description }}</p>
+                                        {% endif %}
+                                        <div class="syllabus-module-actions">
+                                            <button type="button" class="tracker-module-select"
+                                                    aria-pressed="false" data-module-select>
+                                                <span class="module-selected-badge">Selected</span>
+                                                <span>Focus this module</span>
+                                            </button>
+                                            <a class="secondary-btn"
+                                               href="{{ url_for('find_notes', branch=selected_branch, semester=selected_semester, subject_code=subject_code_display[subject.id], module_number=module_label) }}">
+                                                Find Notes
+                                            </a>
+                                            {% if user %}
+                                                <label class="syllabus-completion-control">
+                                                    <input type="checkbox" class="syllabus-completion-toggle"
+                                                           data-syllabus-completion
+                                                           data-subject-code="{{ subject.code }}"
+                                                           data-module-number="{{ module_label }}"
+                                                           {% if module_completed %}checked{% endif %}>
+                                                    <span class="syllabus-completion-check" aria-hidden="true">
+                                                        <svg viewBox="0 0 18 18" fill="none">
+                                                            <path d="m3.5 9 3.4 3.4 7.6-7.7" stroke="currentColor"
+                                                                  stroke-width="2" stroke-linecap="round"
+                                                                  stroke-linejoin="round"/>
+                                                        </svg>
+                                                    </span>
+                                                    <span class="syllabus-completion-label">
+                                                        {{ "Completed" if module_completed else "Mark complete" }}
+                                                    </span>
+                                                    <span class="syllabus-completion-status" role="status"
+                                                          aria-live="polite"></span>
+                                                </label>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </details>
+                        {% else %}
+                            <p class="syllabus-no-modules">No modules are listed for this subject yet.</p>
                         {% endfor %}
                     </div>
 
-                    {# STORES: The syllabus detail value used by the syllabus page template. #}
                     {% set syllabus_detail = syllabus_details_by_subject.get(subject.id) %}
                     {% if syllabus_detail %}
-                        <div class="evaluation-grid tracker-evaluation-grid">
+                        <div class="evaluation-grid tracker-evaluation-grid syllabus-evaluation-grid">
                             <div class="eval-box cie">
                                 <h4>Continuous Internal Evaluation (CIE)</h4>
                                 <pre>{{ syllabus_detail.cie_pattern }}</pre>
@@ -131,7 +355,7 @@
                                 <pre>{{ syllabus_detail.see_pattern }}</pre>
                             </div>
                         </div>
-                        <div class="books-section">
+                        <div class="books-section syllabus-books-section">
                             <div class="book-box">
                                 <strong>Prescribed Textbooks</strong>
                                 <pre>{{ syllabus_detail.textbooks }}</pre>
@@ -147,8 +371,7 @@
                 </details>
             {% endfor %}
         {% else %}
-            <!-- CONTROLS: Empty-state message on the syllabus page. -->
-            <div class="empty-state-box">
+            <div class="empty-state-box syllabus-empty-state">
                 {{ site_image("empty_notes_illustration", "Open book illustration", "empty-state-illustration", "📖") }}
                 <h3>No syllabus data for this selection yet</h3>
                 <p>The tracker will show modules as curriculum data is added for {{ selected_branch }}, {{ selected_semester }}.</p>
@@ -161,15 +384,5 @@
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
 <script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
-<script>
-document.querySelectorAll(".tracker-module-select").forEach((moduleButton) => {
-    moduleButton.addEventListener("click", () => {
-        document.querySelectorAll(".tracker-module-select").forEach((button) => {
-            const selected = button === moduleButton;
-            button.setAttribute("aria-pressed", String(selected));
-            button.closest(".tracker-module-card").classList.toggle("is-selected", selected);
-        });
-    });
-});
-</script>
+<script src="{{ url_for('static', filename='js/syllabus.js', v='progress-v1') }}"></script>
 {% endblock %}

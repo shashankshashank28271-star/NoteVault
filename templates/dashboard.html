@@ -18,6 +18,7 @@
 {% set user_branch = user.branch_code|default(user.branch|default('', true), true) %}
 {# STORES: The user semester value used by the dashboard page template. #}
 {% set user_semester = user.semester|default(0, true) %}
+{% set user_section = user.section|default('', true) %}
 {# STORES: The my notes value used by the dashboard page template. #}
 {% set my_notes = my_notes|default([], true) %}
 {# STORES: The recent notes value used by the dashboard page template. #}
@@ -28,71 +29,206 @@
 {% set syllabus_progress = syllabus_progress|default({}, true) %}
 
 <!-- CONTROLS: Dashboard panel on the dashboard page. -->
-<section class="dashboard">
+<section class="dashboard dashboard-premium">
+    {% set module_total = syllabus_progress.total|default(0, true)|int %}
+    {% set modules_completed = syllabus_progress.completed|default(0, true)|int %}
+    {% set module_percent = syllabus_progress.percent|default(0, true)|int %}
+    <div class="dashboard-atmosphere" aria-hidden="true"></div>
 
-    <div class="dashboard-header">
-        <div>
+    <header class="dashboard-header dashboard-welcome" data-dashboard-reveal>
+        <div class="dashboard-welcome-copy">
             <span class="dashboard-tag type-badge">
                 {% if user_role == 'teacher' %}FACULTY DASHBOARD{% else %}STUDENT DASHBOARD{% endif %}
             </span>
-            <h1 class="type-page-title">Hello, {{ user_name }}! 👋</h1>
-            <p>Welcome to your personal NoteVault workspace for RRCE 2026–2027.</p>
+            <h1 class="type-page-title">
+                Hello, <span class="dashboard-welcome-name">{{ user_name }}</span>!
+                <svg class="dashboard-greeting-icon" width="30" height="30" viewBox="0 0 24 24"
+                     fill="none" aria-hidden="true">
+                    <path d="M12 2.8 13.9 9l6.3 1.9-6.3 1.9-1.9 6.3-1.9-6.3-6.3-1.9L10.1 9 12 2.8Z"
+                          fill="currentColor"/>
+                    <path d="m19.2 15.4.9 2.3 2.3.8-2.3.9-.9 2.3-.8-2.3-2.3-.9 2.3-.8.8-2.3Z"
+                          fill="currentColor"/>
+                </svg>
+            </h1>
+            <p>Welcome to your personal NoteVault academic workspace for RRCE 2026–2027.</p>
         </div>
 
         <div class="dashboard-header-actions">
-            <a href="{{ url_for('upload_note') }}" class="primary-btn type-button dashboard-upload-link">+ Upload Note</a>
-            <a href="{{ url_for('logout') }}" class="logout-btn">Logout ↗</a>
+            <a href="{{ url_for('upload_note') }}" class="primary-btn type-button dashboard-upload-link">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 16V4m0 0L7 9m5-5 5 5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                          stroke-linejoin="round"/>
+                </svg>
+                + Upload Note
+            </a>
+            <a href="#dashboard-overview" class="dashboard-view-link">
+                View Dashboard
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M7 17 17 7M7 7h10v10" stroke="currentColor" stroke-width="1.8"
+                          stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </a>
+            <a href="{{ url_for('logout') }}" class="logout-btn dashboard-logout-link">Logout ↗</a>
         </div>
-    </div>
+    </header>
 
-    <!-- CONTROLS: Profile card on the dashboard page. -->
-    <div class="profile-card">
-        <div class="profile-avatar">
-            {{ site_image("default_avatar", "", "media-avatar-image", user_name[:1]|upper) }}
+    <section class="profile-card dashboard-profile-card"
+             aria-label="{% if user_role == 'teacher' %}Faculty information{% else %}Student information{% endif %}"
+             data-dashboard-reveal>
+        <div class="profile-avatar profile-avatar-control">
+            <button class="profile-avatar-button" id="avatarChangeButton" type="button"
+                    aria-label="Change profile picture" aria-describedby="avatarUploadStatus">
+                <img id="dashboardAvatarImage" class="profile-avatar-image"
+                     {% if user.avatar_url %}src="{{ user.avatar_url }}"{% endif %}
+                     alt="{{ user_name }} profile picture"
+                     {% if not user.avatar_url %}hidden{% endif %}>
+                <span id="dashboardAvatarFallback" class="profile-avatar-fallback"
+                      {% if user.avatar_url %}hidden{% endif %}>
+                    {{ site_image("default_avatar", "", "media-avatar-image", user_name[:1]|upper) }}
+                </span>
+                <span class="profile-avatar-camera" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path d="M4 8h3l1.5-2h7L17 8h3v11H4V8Z"
+                              stroke="currentColor" stroke-width="1.8"
+                              stroke-linejoin="round"/>
+                        <circle cx="12" cy="13" r="3.2"
+                                stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                </span>
+            </button>
+            <input id="avatarFileInput" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden>
         </div>
-        <!-- CONTROLS: Profile card on the dashboard page. -->
-        <div class="profile-card-content">
-            <h2>{{ user_name }}</h2>
-            <p>{{ user_email }}</p>
-            <span>
-                <strong>{{ user_branch }}</strong> · Semester {{ user_semester }} ·
-                <span class="profile-role">{{ user_role }}</span>
+        <div class="profile-card-content dashboard-profile-content">
+            <div class="dashboard-profile-heading">
+                <div>
+                    <h2>{{ user_name }}</h2>
+                    <p class="dashboard-profile-email">{{ user_email }}</p>
+                </div>
+                <span class="dashboard-role-pill">{{ user_role|replace('_', ' ') }}</span>
+            </div>
+            <div class="dashboard-profile-meta">
+                <span><small>Branch</small><strong>{{ user_branch|default('—', true) }}</strong></span>
+                <span><small>Semester</small><strong>{{ user_semester|default('—', true) }}</strong></span>
+                <span><small>Section</small><strong>{{ user_section|default('—', true) }}</strong></span>
+            </div>
+            <span id="avatarUploadStatus" class="profile-avatar-status"
+                  role="status" aria-live="polite"></span>
+        </div>
+    </section>
+
+    <section class="dashboard-stat-grid" id="dashboard-overview" aria-label="Academic statistics">
+        <article class="dashboard-stat-card" data-dashboard-reveal>
+            <span class="dashboard-stat-icon" aria-hidden="true">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
+                    <path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 1 5 17.5z"
+                          stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M5 17.5A2.5 2.5 0 0 1 7.5 15H20M9 7h7M9 10h7"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
             </span>
-        </div>
-        <div class="profile-metric">
-            <span class="metric-val">{{ my_uploads_count|default(0, true) }}</span>
-            <span class="metric-lbl">My Uploads</span>
-        </div>
-    </div>
+            <span class="dashboard-stat-value" data-dashboard-counter="{{ my_uploads_count|default(0, true)|int }}"
+                  aria-label="{{ my_uploads_count|default(0, true)|int }}">{{ my_uploads_count|default(0, true)|int }}</span>
+            <strong>My Uploads</strong>
+            <small>Notes you have shared</small>
+        </article>
+        <article class="dashboard-stat-card" data-dashboard-reveal>
+            <span class="dashboard-stat-icon" aria-hidden="true">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
+                          stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+            </span>
+            <span class="dashboard-stat-value" data-dashboard-counter="{{ available_notes_count|default(0, true)|int }}"
+                  aria-label="{{ available_notes_count|default(0, true)|int }}">{{ available_notes_count|default(0, true)|int }}</span>
+            <strong>Available Notes</strong>
+            <small>Verified study resources</small>
+        </article>
+        <article class="dashboard-stat-card" data-dashboard-reveal>
+            <span class="dashboard-stat-icon" aria-hidden="true">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
+                    <path d="M3 19.5h18M5 19V9l7-5 7 5v10M9 19v-6h6v6"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                          stroke-linejoin="round"/>
+                </svg>
+            </span>
+            <span class="dashboard-stat-value" data-dashboard-counter="{{ module_total }}"
+                  aria-label="{{ module_total }}">{{ module_total }}</span>
+            <strong>Syllabus Modules</strong>
+            <small>Modules in your branch</small>
+        </article>
+        <article class="dashboard-stat-card" data-dashboard-reveal>
+            <span class="dashboard-stat-icon" aria-hidden="true">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="m8 12.5 2.5 2.5L16.5 9" stroke="currentColor" stroke-width="1.8"
+                          stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </span>
+            <span class="dashboard-stat-value" data-dashboard-counter="{{ modules_completed }}"
+                  aria-label="{{ modules_completed }}">{{ modules_completed }}</span>
+            <strong>Completed Modules</strong>
+            <small>Marked complete by you</small>
+        </article>
+    </section>
 
     <div class="dashboard-overview-grid">
-        <!-- CONTROLS: Dashboard panel on the dashboard page. -->
-        <section class="dashboard-panel">
-            <!-- CONTROLS: Dashboard panel on the dashboard page. -->
+        <section class="dashboard-panel dashboard-progress-panel" aria-labelledby="syllabusProgressHeading"
+                 data-dashboard-reveal>
             <div class="dashboard-panel-heading">
-                <h2>Syllabus progress</h2>
-                <span>{{ syllabus_progress.completed|default(0, true) }}/{{ syllabus_progress.total|default(0, true) }} modules</span>
+                <div>
+                    <span class="dashboard-section-kicker">YOUR ACADEMIC JOURNEY</span>
+                    <h2 id="syllabusProgressHeading">Syllabus progress</h2>
+                </div>
+                <a href="{{ url_for('syllabus') }}" class="dashboard-panel-link">Open syllabus →</a>
             </div>
-            <div class="overall-progress-track" role="progressbar"
-                 aria-valuenow="{{ syllabus_progress.percent|default(0, true) }}" aria-valuemin="0" aria-valuemax="100">
-                <span style="--progress-width: {{ syllabus_progress.percent|default(0, true) }}%"></span>
+            <div class="dashboard-progress-layout">
+                <div class="dashboard-progress-ring" role="progressbar"
+                     aria-label="Syllabus completion"
+                     aria-valuenow="{{ module_percent }}" aria-valuemin="0" aria-valuemax="100"
+                     aria-valuetext="{{ module_percent }}% completed"
+                     data-dashboard-ring="{{ module_percent }}">
+                    <svg viewBox="0 0 120 120" aria-hidden="true">
+                        <circle class="dashboard-progress-ring-track" cx="60" cy="60" r="50"/>
+                        <circle class="dashboard-progress-ring-value" cx="60" cy="60" r="50"
+                                stroke-dasharray="314.16"
+                                stroke-dashoffset="{{ 314.16 - (314.16 * module_percent / 100) }}"/>
+                    </svg>
+                    <span><strong>{{ module_percent }}%</strong><small>completed</small></span>
+                </div>
+                <div class="dashboard-progress-copy">
+                    <h3>{{ modules_completed }} of {{ module_total }} modules</h3>
+                    <p>
+                        {% if module_total %}
+                            Keep your momentum going—every module brings you closer to your goal.
+                        {% else %}
+                            No syllabus modules are available for your branch yet.
+                        {% endif %}
+                    </p>
+                    <div class="overall-progress-track" role="progressbar"
+                         aria-label="Syllabus modules completed"
+                         aria-valuenow="{{ module_percent }}" aria-valuemin="0" aria-valuemax="100">
+                        <span data-dashboard-progress-bar="{{ module_percent }}"
+                              style="width: {{ module_percent }}%"></span>
+                    </div>
+                    <span class="dashboard-progress-caption">{{ module_percent }}% of available modules completed</span>
+                    <a href="{{ url_for('syllabus') }}" class="primary-btn dashboard-progress-action">
+                        Continue Syllabus Tracking
+                    </a>
+                </div>
             </div>
-            <p>
-                {% if syllabus_progress.total|default(0, true) %}
-                    {{ syllabus_progress.percent|default(0, true) }}% of available modules completed.
-                {% else %}
-                    No syllabus modules are available for your branch yet.
-                {% endif %}
-            </p>
-            <a href="{{ url_for('syllabus') }}" class="text-action">Continue syllabus tracking →</a>
         </section>
 
-        <!-- CONTROLS: Dashboard panel on the dashboard page. -->
-        <section class="dashboard-panel">
-            <!-- CONTROLS: Dashboard panel on the dashboard page. -->
+        <section class="dashboard-panel dashboard-contributors-panel" aria-labelledby="contributorsHeading"
+                 data-dashboard-reveal>
             <div class="dashboard-panel-heading">
-                <h2>Top RRCE Contributors</h2>
-                <a href="{{ url_for('note_requests') }}" class="text-action">Note requests →</a>
+                <div>
+                    <span class="dashboard-section-kicker">CAMPUS COMMUNITY</span>
+                    <h2 id="contributorsHeading">Top RRCE Contributors</h2>
+                </div>
+                <a href="{{ url_for('note_requests') }}" class="dashboard-panel-link">Note requests →</a>
             </div>
             {% if contributor_error %}
                 <p class="top-contributors-empty" role="status">{{ contributor_error }}</p>
@@ -104,44 +240,86 @@
         </section>
     </div>
 
-    <h2 class="dashboard-title type-card-title">Your Academic Hub</h2>
+    <div class="dashboard-hub-heading" data-dashboard-reveal>
+        <div>
+            <span class="dashboard-section-kicker">TOOLS FOR YOUR NEXT STEP</span>
+            <h2 class="dashboard-title type-card-title">Your Academic Hub</h2>
+        </div>
+        <p>Everything you need to keep learning, sharing, and moving forward.</p>
+    </div>
 
-    <div class="dashboard-grid">
-
-        <a href="{{ url_for('find_notes') }}" class="dashboard-item">
-            <span>📚</span>
+    <div class="dashboard-grid dashboard-hub-grid">
+        <a href="{{ url_for('find_notes') }}" class="dashboard-item dashboard-hub-card" data-dashboard-reveal>
+            <span class="dashboard-hub-icon" aria-hidden="true">
+                <svg width="27" height="27" viewBox="0 0 24 24" fill="none">
+                    <path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 1 5 17.5z"
+                          stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M5 17.5A2.5 2.5 0 0 1 7.5 15H20M9 7h7M9 10h7"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+            </span>
             <h3>Find Notes</h3>
-            <p>Selection-based notes by branch, semester, subject & module.</p>
+            <p>Selection-based notes by branch, semester, subject &amp; module.</p>
+            <span class="dashboard-hub-arrow" aria-hidden="true">→</span>
         </a>
 
-        <a href="{{ url_for('upload_note') }}" class="dashboard-item">
-            <span>📤</span>
+        <a href="{{ url_for('upload_note') }}" class="dashboard-item dashboard-hub-card" data-dashboard-reveal>
+            <span class="dashboard-hub-icon" aria-hidden="true">
+                <svg width="27" height="27" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 16V4m0 0L7 9m5-5 5 5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                          stroke-linejoin="round"/>
+                </svg>
+            </span>
             <h3>Upload Notes</h3>
             <p>Share your verified study materials with the RRCE community.</p>
+            <span class="dashboard-hub-arrow" aria-hidden="true">→</span>
         </a>
 
-        <a href="{{ url_for('syllabus') }}" class="dashboard-item">
-            <span>📖</span>
+        <a href="{{ url_for('syllabus') }}" class="dashboard-item dashboard-hub-card" data-dashboard-reveal>
+            <span class="dashboard-hub-icon" aria-hidden="true">
+                <svg width="27" height="27" viewBox="0 0 24 24" fill="none">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
+                          stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+            </span>
             <h3>Find Syllabus</h3>
-            <p>Explore official 2026–2027 curriculum, modules & IA schemes.</p>
+            <p>Explore official 2026–2027 curriculum, modules &amp; IA schemes.</p>
+            <span class="dashboard-hub-arrow" aria-hidden="true">→</span>
         </a>
 
-        <a href="{{ url_for('profile') }}" class="dashboard-item">
-            <span>👤</span>
+        <a href="{{ url_for('profile') }}" class="dashboard-item dashboard-hub-card" data-dashboard-reveal>
+            <span class="dashboard-hub-icon" aria-hidden="true">
+                <svg width="27" height="27" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M4.5 20a7.5 7.5 0 0 1 15 0" stroke="currentColor" stroke-width="1.8"
+                          stroke-linecap="round"/>
+                </svg>
+            </span>
             <h3>My Profile</h3>
             <p>Manage your academic profile and contribution history.</p>
+            <span class="dashboard-hub-arrow" aria-hidden="true">→</span>
         </a>
 
-        <a href="{{ url_for('note_requests') }}" class="dashboard-item">
-            <span>📝</span>
+        <a href="{{ url_for('note_requests') }}" class="dashboard-item dashboard-hub-card" data-dashboard-reveal>
+            <span class="dashboard-hub-icon" aria-hidden="true">
+                <svg width="27" height="27" viewBox="0 0 24 24" fill="none">
+                    <path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"
+                          stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M14 3.5v5h5M8 13h8M8 16.5h8" stroke="currentColor" stroke-width="1.8"
+                          stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </span>
             <h3>Note Requests</h3>
             <p>Request missing resources or fulfill an open request.</p>
+            <span class="dashboard-hub-arrow" aria-hidden="true">→</span>
         </a>
-
     </div>
 
     <!-- CONTROLS: Dashboard panel on the dashboard page. -->
-    <section class="dashboard-panel my-uploaded-notes-panel">
+    <section class="dashboard-panel my-uploaded-notes-panel" data-dashboard-reveal>
         <!-- CONTROLS: Dashboard panel on the dashboard page. -->
         <div class="dashboard-panel-heading">
             <h2>My Uploaded Notes</h2>
@@ -181,7 +359,7 @@
     </section>
 
     <!-- Recent Community Notes -->
-    <div class="dashboard-recent-section">
+    <div class="dashboard-recent-section" data-dashboard-reveal>
         <div class="dashboard-recent-heading">
             <h2 class="dashboard-title dashboard-recent-title type-card-title">Recently Shared Notes</h2>
             <a href="{{ url_for('find_notes') }}" class="dashboard-browse-link">Browse All →</a>
@@ -225,4 +403,9 @@
 
 </section>
 
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-upload') }}" defer></script>
+<script src="{{ url_for('static', filename='js/dashboard.js', v='1') }}" defer></script>
 {% endblock %}

@@ -7,140 +7,302 @@
 {% block title %}My Profile | NoteVault{% endblock %}
 
 {% block content %}
+{% set total_pages = namespace(count=0) %}
+{% set total_ratings = namespace(sum=0, count=0) %}
+{% set profile_avatar_url = user.avatar_url|default(session.get("avatar_url", ""), true) %}
+{% for note in notes %}
+    {% set total_pages.count = total_pages.count + (note.page_count|default(0, true)|int) %}
+    {% set rating_count = note.rating_count|default(0, true)|int %}
+    {% if rating_count > 0 %}
+        {% set total_ratings.sum = total_ratings.sum + (note.average_rating|default(0, true)|float * rating_count) %}
+        {% set total_ratings.count = total_ratings.count + rating_count %}
+    {% endif %}
+{% endfor %}
 
-<!-- CONTROLS: Profile card on the profile page. -->
-<section class="profile-section">
+<section class="profile-section profile-experience" aria-label="My academic profile">
+    <div class="profile-ambient profile-ambient-one" aria-hidden="true"></div>
+    <div class="profile-ambient profile-ambient-two" aria-hidden="true"></div>
 
-    <div class="page-header">
-        <span class="dashboard-tag type-badge">STUDENT PROFILE</span>
-        <h1 class="type-page-title">Academic Profile & Contributions</h1>
-        <p class="type-subtitle">Manage your student information and view all study materials you have shared.</p>
-    </div>
+    <header class="profile-page-heading">
+        <span class="profile-eyebrow"><span aria-hidden="true"></span> MY NOTEVAULT ACCOUNT</span>
+        <h1 class="type-page-title">Your Academic <span>Profile</span></h1>
+        <p class="type-subtitle">
+            Your learning identity, academic details and shared resources in one place.
+        </p>
+    </header>
 
-    <!-- User Profile Card -->
-    <!-- CONTROLS: Profile card on the profile page. -->
-    <div class="profile-main-card">
+    <section class="profile-main-card profile-hero-card" aria-label="Student profile">
+        <div class="profile-hero-light" aria-hidden="true"></div>
         <div class="profile-header-flex">
             <div class="profile-avatar-large">
-                {{ site_image("default_avatar", "", "media-avatar-image", user.full_name|initials) }}
+                <img id="dashboardAvatarImage" class="profile-avatar-image"
+                     src="{{ profile_avatar_url }}"
+                     alt="{{ user.full_name }} profile picture"
+                     {% if not profile_avatar_url %}hidden{% endif %}>
+                <span id="dashboardAvatarFallback" class="profile-avatar-fallback"
+                      {% if profile_avatar_url %}hidden{% endif %}>
+                    {{ user.full_name|initials }}
+                </span>
+                <button id="avatarChangeButton" class="profile-avatar-edit" type="button"
+                        aria-label="Change profile picture" title="Change profile picture">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4v-10Z"
+                              stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                        <circle cx="12" cy="13" r="3.2" stroke="currentColor" stroke-width="1.7"/>
+                    </svg>
+                </button>
+                <input id="avatarFileInput" class="profile-avatar-file" type="file"
+                       accept="image/png,image/jpeg,image/webp">
             </div>
             <div class="profile-info-block">
+                <span class="profile-hero-kicker">RRCE STUDENT</span>
                 <h2>{{ user.full_name }}</h2>
                 <p class="profile-email-sub">{{ user.email }}</p>
                 <div class="profile-tags-row">
-                    <span class="profile-tag-pill">{{ user.branch_code }}</span>
+                    <span class="profile-tag-pill">{{ user.branch_code|community_branch }}</span>
                     <span class="profile-tag-pill">Semester {{ user.semester }}</span>
-                    {% if user.academic_year %}
-                        <span class="profile-tag-pill">{{ user.academic_year }}</span>
-                    {% endif %}
                     <span class="profile-tag-pill role-pill">{{ user.role|capitalize }}</span>
-                    <span class="profile-tag-pill inst-pill">RRCE Bengaluru</span>
                 </div>
+                <p id="avatarUploadStatus" class="profile-avatar-status" role="status" aria-live="polite"></p>
             </div>
             <div class="profile-action-block">
-                <a href="{{ url_for('upload_note') }}" class="primary-btn type-button">+ Share New Note</a>
+                {% if not user.academic_year %}
+                    <a href="#profileEditSection" class="secondary-btn profile-edit-button">
+                        Edit Profile
+                        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                            <path d="m8 4 6 6-6 6M13.5 10H4" stroke="currentColor"
+                                  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </a>
+                {% endif %}
+                <a href="{{ url_for('upload_note') }}" class="primary-btn profile-share-button">
+                    <span aria-hidden="true">+</span> Share New Note
+                </a>
             </div>
         </div>
+        <div class="profile-hero-footer">
+            <span><span class="profile-live-dot" aria-hidden="true"></span> Your RRCE academic workspace</span>
+            <span>{{ user.academic_year or "Academic year not set" }}</span>
+        </div>
+    </section>
 
-        {% if not user.academic_year %}
-            <!-- CONTROLS: Student Community feed on the profile page. -->
-            <form class="community-year-form" method="post" action="{{ url_for('profile') }}">
-                <label for="profileAcademicYear">Choose your academic year to join Community</label>
+    <section class="profile-information-section" aria-labelledby="profileInformationTitle">
+        <div class="profile-section-heading">
+            <div>
+                <span class="profile-section-kicker">YOUR DETAILS</span>
+                <h2 id="profileInformationTitle">Academic information</h2>
+            </div>
+            <span class="profile-section-note">Connected to your NoteVault account</span>
+        </div>
+        <div class="profile-information-grid">
+            <article class="profile-information-card">
+                <span class="profile-information-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M4 21h16M6 21V8l6-4 6 4v13M9 21v-6h6v6M9 10h.01M15 10h.01"
+                              stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                              stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <span class="profile-information-label">Department / Branch</span>
+                <strong>{{ user.branch_code|community_branch }}</strong>
+            </article>
+            <article class="profile-information-card">
+                <span class="profile-information-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5"
+                              stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                              stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <span class="profile-information-label">Semester</span>
+                <strong>{{ user.semester|default("—", true) }}</strong>
+            </article>
+            <article class="profile-information-card">
+                <span class="profile-information-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.7"/>
+                        <path d="M3.5 20v-1.5A4.5 4.5 0 0 1 8 14h2a4.5 4.5 0 0 1 4.5 4.5V20M16 5.5a3 3 0 0 1 0 5.8M17 14h.5a3 3 0 0 1 3 3V20"
+                              stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                </span>
+                <span class="profile-information-label">Section</span>
+                <strong>{{ user.section|default(session.get("section", "—"), true) }}</strong>
+            </article>
+            <article class="profile-information-card">
+                <span class="profile-information-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M12 3 19 6v5c0 4.5-2.9 7.7-7 10-4.1-2.3-7-5.5-7-10V6l7-3Z"
+                              stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                        <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <span class="profile-information-label">Account Role</span>
+                <strong>{{ user.role|capitalize }}</strong>
+            </article>
+            <article class="profile-information-card">
+                <span class="profile-information-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <rect x="3.5" y="5" width="17" height="15" rx="2"
+                              stroke="currentColor" stroke-width="1.7"/>
+                        <path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h3m-3 3h7"
+                              stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                </span>
+                <span class="profile-information-label">Academic Year</span>
+                <strong>{{ user.academic_year or "Not set" }}</strong>
+            </article>
+            <article class="profile-information-card profile-information-card-email">
+                <span class="profile-information-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <rect x="3" y="5" width="18" height="14" rx="2"
+                              stroke="currentColor" stroke-width="1.7"/>
+                        <path d="m4 7 8 6 8-6" stroke="currentColor" stroke-width="1.7"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <span class="profile-information-label">Email Address</span>
+                <strong>{{ user.email }}</strong>
+            </article>
+            <article class="profile-information-card">
+                <span class="profile-information-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M3 20.5h18M5 20V9l7-5 7 5v11M9 20v-6h6v6"
+                              stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                              stroke-linejoin="round"/>
+                        <path d="M9 10h.01M15 10h.01" stroke="currentColor"
+                              stroke-width="2.3" stroke-linecap="round"/>
+                    </svg>
+                </span>
+                <span class="profile-information-label">Institution</span>
+                <strong>RRCE Bengaluru</strong>
+            </article>
+        </div>
+    </section>
+
+    {% if not user.academic_year %}
+        <section class="profile-edit-panel" id="profileEditSection" aria-labelledby="profileEditTitle">
+            <div class="profile-edit-copy">
+                <span class="profile-section-kicker">COMPLETE YOUR DETAILS</span>
+                <h2 id="profileEditTitle">Add your academic year</h2>
+                <p>This is the profile detail currently available to update from this page.</p>
+            </div>
+            <form class="community-year-form profile-year-form" method="post" action="{{ url_for('profile') }}">
+                <label for="profileAcademicYear">Academic year</label>
                 <select id="profileAcademicYear" name="academic_year" required>
                     <option value="">Select your year</option>
-                    {# ITERATES: Shows each year from academic_year_options on the profile page. #}
                     {% for year in academic_year_options %}
                         <option value="{{ year }}">{{ year }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="primary-btn">Save year</button>
+                <button type="submit" class="primary-btn">Save Changes</button>
             </form>
-        {% endif %}
+        </section>
+    {% endif %}
 
-        <div class="profile-stats-grid">
-            <div class="pstat-item">
-                <span class="pstat-num">{{ notes|length }}</span>
-                <span class="pstat-lbl">Notes Uploaded</span>
+    <section class="profile-contributions-section" aria-labelledby="profileContributionsTitle">
+        <div class="profile-section-heading">
+            <div>
+                <span class="profile-section-kicker">KNOWLEDGE SHARED</span>
+                <h2 id="profileContributionsTitle">My Academic Contributions</h2>
             </div>
-            <div class="pstat-item">
-                {# STORES: The total pages value used by the profile page template. #}
-                {% set total_pages = namespace(count=0) %}
-                {# ITERATES: Shows each n from notes on the profile page. #}
-                {% for n in notes %}
-                    {# STORES: The total pages value used by the profile page template. #}
-                    {% set total_pages.count = total_pages.count + n.page_count %}
-                {% endfor %}
-                <span class="pstat-num">{{ total_pages.count }}</span>
-                <span class="pstat-lbl">Total Pages Shared</span>
-            </div>
-            <div class="pstat-item">
-                <span class="pstat-num">
-                    {% if notes %}
-                        {# STORES: The total ratings value used by the profile page template. #}
-                        {% set total_ratings = namespace(sum=0, count=0) %}
-                        {# ITERATES: Shows each n from notes on the profile page. #}
-                        {% for n in notes %}
-                            {% if n.rating_count > 0 %}
-                                {# STORES: The total ratings value used by the profile page template. #}
-                                {% set total_ratings.sum = total_ratings.sum + (n.average_rating * n.rating_count) %}
-                                {# STORES: The total ratings value used by the profile page template. #}
-                                {% set total_ratings.count = total_ratings.count + n.rating_count %}
-                            {% endif %}
-                        {% endfor %}
-                        {% if total_ratings.count > 0 %}
-                            ⭐ {{ (total_ratings.sum / total_ratings.count)|round(1) }}
-                        {% else %}
-                            —
-                        {% endif %}
+            <span class="profile-section-note">Your real NoteVault activity</span>
+        </div>
+        <div class="profile-contributions-grid">
+            <article class="profile-contribution-card">
+                <span class="profile-contribution-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M5 3.5h9l5 5V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"
+                              stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                        <path d="M14 4v5h5M8 13h8m-8 4h8" stroke="currentColor"
+                              stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                </span>
+                <strong class="profile-contribution-value" data-profile-counter="{{ notes|length }}">0</strong>
+                <span class="profile-contribution-label">Total Notes Uploaded</span>
+                <small>Resources shared with your community</small>
+            </article>
+            <article class="profile-contribution-card">
+                <span class="profile-contribution-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M6 3.5h12v17H6zM9 7h6m-6 4h6m-6 4h4"
+                              stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                              stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <strong class="profile-contribution-value" data-profile-counter="{{ total_pages.count }}">0</strong>
+                <span class="profile-contribution-label">Total Pages Shared</span>
+                <small>Pages across your uploaded notes</small>
+            </article>
+            <article class="profile-contribution-card profile-rating-card">
+                <span class="profile-contribution-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"
+                              stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <strong class="profile-contribution-value">
+                    {% if total_ratings.count %}
+                        {{ (total_ratings.sum / total_ratings.count)|round(1) }}
                     {% else %}
                         —
                     {% endif %}
-                </span>
-                <span class="pstat-lbl">Community Rating</span>
-            </div>
+                </strong>
+                <span class="profile-contribution-label">Community Rating</span>
+                <small>Weighted average from your note ratings</small>
+            </article>
         </div>
-    </div>
+    </section>
 
-    <!-- Uploaded Notes List -->
-    <div class="profile-notes-section">
-        <h2 class="dashboard-title type-card-title">My Uploaded Resources ({{ notes|length }})</h2>
+    <section class="profile-notes-section" aria-labelledby="profileNotesTitle">
+        <div class="profile-section-heading">
+            <div>
+                <span class="profile-section-kicker">YOUR LIBRARY</span>
+                <h2 id="profileNotesTitle">My Uploaded Resources</h2>
+            </div>
+            <span class="profile-section-note">{{ notes|length }} {{ "resource" if notes|length == 1 else "resources" }}</span>
+        </div>
 
         {% if notes %}
-            <!-- CONTROLS: Div content on the profile page. -->
-            <div class="notes-feed-grid">
-                {# ITERATES: Shows each note from notes on the profile page. #}
+            <div class="notes-feed-grid profile-notes-grid">
                 {% for note in notes %}
-                    <!-- CONTROLS: Study note card on the profile page. -->
-                    <div class="note-feed-card">
-                        <!-- CONTROLS: Upload form or file controls on the profile page. -->
+                    <article class="note-feed-card profile-resource-card"
+                             style="animation-delay: {{ [loop.index0 * 45, 450]|min }}ms">
                         <div class="note-card-badge {{ note.uploader_role }}">
-                            {{ '⭐ Faculty Note' if note.uploader_role == 'teacher' else '🎓 Student Note' }}
+                            {{ 'Faculty Note' if note.uploader_role == 'teacher' else 'Student Note' }}
                         </div>
-                        <h4>{{ note.title }}</h4>
+                        <h3>{{ note.title }}</h3>
                         <p class="note-feed-meta">
                             {{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}
                         </p>
-                        <!-- CONTROLS: Study note card on the profile page. -->
                         <div class="note-feed-footer">
-                            <span class="note-rating">⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
-                            {% if note.page_count %}<span class="note-pages">📄 {{ note.page_count }} pages</span>{% endif %}
-                            <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">View Note ↗</a>
+                            <span class="note-rating">★ {{ note.average_rating }} ({{ note.rating_count }})</span>
+                            {% if note.page_count %}
+                                <span class="note-pages">▤ {{ note.page_count }} pages</span>
+                            {% endif %}
+                            <a href="{{ url_for('view_note', note_id=note.id) }}" class="note-action-btn">
+                                View Note <span aria-hidden="true">↗</span>
+                            </a>
                         </div>
                         {% include "_note_ai_actions.html" %}
-                    </div>
+                    </article>
                 {% endfor %}
             </div>
         {% else %}
-            <!-- CONTROLS: Empty-state message on the profile page. -->
-            <div class="empty-state-box">
+            <div class="empty-state-box profile-empty-state">
                 {{ site_image("empty_notes_illustration", "Study materials illustration", "profile-empty-illustration", "📚") }}
                 <h3>You haven't uploaded any notes yet</h3>
                 <p>Help your classmates by uploading lecture notes, problem sets, or study guides.</p>
-                <a href="{{ url_for('upload_note') }}" class="primary-btn profile-empty-action">+ Upload Your First Note</a>
+                <a href="{{ url_for('upload_note') }}" class="primary-btn profile-empty-action">
+                    + Upload Your First Note
+                </a>
             </div>
         {% endif %}
-    </div>
-
+    </section>
 </section>
+{% endblock %}
 
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/profile.js', v='counter-v1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-upload') }}" defer></script>
 {% endblock %}

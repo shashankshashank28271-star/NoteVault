@@ -1,0 +1,39 @@
+import unittest
+
+import app as app_module
+
+
+class AuthViewTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app_module.app.test_client()
+
+    def test_login_view_preserves_signin_and_oauth_controls(self):
+        response = self.client.get("/login")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Welcome Back", html)
+        self.assertIn("Sign in to continue your learning journey.", html)
+        self.assertIn('action="/login"', html)
+        self.assertIn('name="email"', html)
+        self.assertIn('name="password"', html)
+        self.assertIn('class="password-visibility-toggle"', html)
+        self.assertIn('href="/auth/google"', html)
+        self.assertIn('href="/signup"', html)
+
+    def test_signup_view_preserves_registration_fields_and_validation_hooks(self):
+        response = self.client.get("/signup")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Create Your Account", html)
+        self.assertIn("Join the NoteVault academic community.", html)
+        self.assertIn('action="/signup"', html)
+        self.assertIn("data-signup-form", html)
+        self.assertIn('name="email"', html)
+        self.assertIn('name="password"', html)
+        self.assertIn('name="confirm_password"', html)
+        for rule in ("length", "uppercase", "number", "special"):
+            self.assertIn(f'data-password-rule="{rule}"', html)
+        self.assertIn("data-confirm-password", html)
+        self.assertIn('href="/auth/google"', html)

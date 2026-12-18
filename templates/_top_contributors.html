@@ -16,7 +16,13 @@
             <a href="{{ url_for('notes_catalog', uploader=contributor_email) }}"
                class="top-contributor"
                aria-label="View notes uploaded by {{ contributor_name }}">
-                {{ site_image("default_avatar", "", "top-contributor-avatar media-avatar-image", contributor_name[:1]|upper) }}
+                {% if contributor.avatar_url %}
+                    <img class="top-contributor-avatar"
+                         src="{{ contributor.avatar_url }}"
+                         alt="">
+                {% else %}
+                    {{ site_image("default_avatar", "", "top-contributor-avatar media-avatar-image", contributor_name[:1]|upper) }}
+                {% endif %}
                 <span class="top-contributor-identity">
                     <strong>{{ contributor_name }}</strong>
                     <span>{{ contributor_email }}</span>

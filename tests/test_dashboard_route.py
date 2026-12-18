@@ -1,0 +1,109 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
+
+import app as app_module
+
+
+class DashboardRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app_module.app.test_client()
+        with self.client.session_transaction() as browser_session:
+            browser_session.update(
+                {
+                    "user_id": "supabase-user",
+                    "email": "ada@example.com",
+                    "local_user_id": 42,
+                    "full_name": "Ada Lovelace",
+                    "branch": "CV",
+                    "semester": 5,
+                    "section": "A",
+                    "logged_in": True,
+                }
+            )
+
+    def test_dashboard_renders_database_metrics_profile_and_navigation(self):
+        verified_query = Mock()
+        verified_query.count.return_value = 11
+        verified_query.options.return_value = verified_query
+        verified_query.order_by.return_value = verified_query
+        verified_query.limit.return_value = verified_query
+        verified_query.all.return_value = []
+
+        uploads_query = Mock()
+        uploads_query.count.return_value = 2
+        uploads_query.options.return_value = uploads_query
+        uploads_query.order_by.return_value = uploads_query
+        uploads_query.limit.return_value = uploads_query
+        uploads_query.all.return_value = []
+
+        note_query = Mock()
+        note_query.filter_by.side_effect = lambda **filters: (
+            verified_query if filters == {"is_verified": True} else uploads_query
+        )
+        user = SimpleNamespace(
+            id=42,
+            auth_user_id="auth-42",
+            full_name="Ada Lovelace",
+            email="ada@example.com",
+            branch_code="CV",
+            semester=5,
+            section="A",
+            role="student",
+        )
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(
+                    app_module,
+                    "get_user_profile",
+                    return_value={"avatar_url": "https://example.test/ada.png"},
+                ),
+                patch.object(app_module, "contributor_data", return_value=(
+                    [{
+                        "name": "Grace Hopper",
+                        "email": "grace@example.com",
+                        "upload_count": 7,
+                        "avatar_url": "https://example.test/grace.png",
+                    }],
+                    None,
+                )),
+                patch.object(
+                    app_module,
+                    "syllabus_completion_for_user",
+                    return_value={"completed": 2, "total": 5, "percent": 40},
+                ),
+                patch.object(app_module.Note, "query", note_query),
+            ):
+                response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Hello, <span class=\"dashboard-welcome-name\">Ada Lovelace</span>!", html)
+        self.assertIn("ada@example.com", html)
+        self.assertIn("CV", html)
+        self.assertIn("Semester</small><strong>5</strong>", html)
+        self.assertIn("Section</small><strong>A</strong>", html)
+        self.assertIn("https://example.test/ada.png", html)
+        self.assertIn('data-dashboard-counter="11"', html)
+        self.assertIn('data-dashboard-counter="5"', html)
+        self.assertIn('data-dashboard-counter="2"', html)
+        self.assertIn('aria-valuenow="40"', html)
+        self.assertIn("Grace Hopper", html)
+        self.assertIn("7 Notes Uploaded", html)
+        for href in (
+            'href="/upload"',
+            'href="#dashboard-overview"',
+            'href="/find-notes"',
+            'href="/syllabus"',
+            'href="/profile"',
+            'href="/requests"',
+            'href="/logout"',
+        ):
+            self.assertIn(href, html)
+        self.assertIn('id="avatarChangeButton"', html)
+        self.assertIn('id="avatarFileInput"', html)
+        note_query.filter_by.assert_has_calls(
+            [call(is_verified=True), call(is_verified=True), call(user_id=42), call(user_id=42)]
+        )

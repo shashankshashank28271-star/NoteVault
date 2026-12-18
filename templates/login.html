@@ -7,117 +7,253 @@
 
 {% block content %}
 <!-- CONTROLS: Account form on the login page. -->
-<section class="auth-section">
-    <!-- CONTROLS: Account form on the login page. -->
-    <div class="auth-card auth-card-enhanced">
-        <div class="auth-icon" aria-hidden="true">📚</div>
-        <h1>{{ 'Create your account' if auth_view == 'signup' else 'Welcome back' }}</h1>
-        <p>{{ 'Join the NoteVault academic community.' if auth_view == 'signup' else 'Sign in to continue to NoteVault.' }}</p>
-
-        <div class="auth-tabs" role="tablist" aria-label="Account access">
-            <a href="{{ url_for('login') }}" role="tab"
-               aria-selected="{{ 'true' if auth_view != 'signup' else 'false' }}"
-               class="{{ 'is-active' if auth_view != 'signup' else '' }}">Sign In</a>
-            <a href="{{ url_for('signup') }}" role="tab"
-               aria-selected="{{ 'true' if auth_view == 'signup' else 'false' }}"
-               class="{{ 'is-active' if auth_view == 'signup' else '' }}">Sign Up</a>
+<section class="auth-section auth-experience">
+    <aside class="auth-showcase" aria-labelledby="authShowcaseTitle">
+        <div class="auth-showcase-ambient" aria-hidden="true">
+            <span class="auth-particle"></span>
+            <span class="auth-particle"></span>
+            <span class="auth-particle"></span>
+            <span class="auth-particle"></span>
+            <span class="auth-particle"></span>
         </div>
-
-        <a class="google-auth-button" href="{{ url_for('auth_google') }}">
-            <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-                <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z"/>
-                <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"/>
-                <path fill="#FBBC05" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.3H5.8a20 20 0 0 0 0 17.8l6.8-5.3Z"/>
-                <path fill="#EA4335" d="M24 11.9c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 5.9 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.3c1.6-4.9 6.1-8.5 11.4-8.5Z"/>
+        <a class="auth-brand" href="{{ url_for('home') }}">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
+                      stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
+                      stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </svg>
-            <span>Continue with Google</span>
+            <span>NoteVault</span>
         </a>
 
-        <div class="auth-divider"><span>or continue with email</span></div>
+        <div class="auth-showcase-copy">
+            <span class="auth-showcase-eyebrow">YOUR ACADEMIC COMPANION</span>
+            <h2 id="authShowcaseTitle">Welcome to <strong>NoteVault</strong></h2>
+            <p class="auth-showcase-lead">Your knowledge deserves a beautiful place.</p>
+            <p class="auth-showcase-description">
+                Discover, share and grow together with your academic community.
+            </p>
+        </div>
 
-        {% if auth_view == 'signup' %}
-            <!-- CONTROLS: Form content on the login page. -->
-            <form method="post" action="{{ url_for('signup') }}" data-signup-form>
-                <div class="form-group">
-                    <label for="signupEmail">Email Address</label>
-                    <input id="signupEmail" type="email" name="email" autocomplete="email"
-                           placeholder="Enter your email" value="{{ request.form.get('email', '') }}" required>
-                </div>
+        <div class="auth-illustration" aria-hidden="true">
+            <svg viewBox="0 0 620 400" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <linearGradient id="authBookPage" x1="185" y1="188" x2="438" y2="331"
+                                    gradientUnits="userSpaceOnUse">
+                        <stop stop-color="#FFFFFF"/>
+                        <stop offset="1" stop-color="#DCEBFA"/>
+                    </linearGradient>
+                    <linearGradient id="authBookCover" x1="167" y1="233" x2="453" y2="356"
+                                    gradientUnits="userSpaceOnUse">
+                        <stop stop-color="#75AFE8"/>
+                        <stop offset="1" stop-color="#3979C9"/>
+                    </linearGradient>
+                    <linearGradient id="authNote" x1="0" y1="0" x2="1" y2="1">
+                        <stop stop-color="#FFFFFF"/>
+                        <stop offset="1" stop-color="#EAF3FC"/>
+                    </linearGradient>
+                    <filter id="authIllustrationGlow" x="85" y="52" width="470" height="340"
+                            filterUnits="userSpaceOnUse">
+                        <feGaussianBlur stdDeviation="20"/>
+                    </filter>
+                </defs>
+                <ellipse cx="320" cy="331" rx="206" ry="30" fill="#081E3B" fill-opacity=".26"/>
+                <ellipse cx="322" cy="264" rx="166" ry="96" fill="#75AFE8" fill-opacity=".34"
+                         filter="url(#authIllustrationGlow)"/>
+                <circle cx="488" cy="119" r="44" fill="#FFFFFF" fill-opacity=".06"/>
+                <circle cx="488" cy="119" r="59" stroke="#FFFFFF" stroke-opacity=".14"/>
 
-                <div class="form-group">
-                    <label for="signupPassword">Password</label>
-                    <div class="password-input-wrap">
-                        <input id="signupPassword" type="password" name="password"
-                               autocomplete="new-password" placeholder="Create a strong password"
-                               aria-describedby="passwordRequirements" required>
-                        <button class="password-visibility-toggle" type="button"
-                                aria-label="Show password" aria-pressed="false">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path data-eye-open d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
-                                <circle data-eye-open cx="12" cy="12" r="3"/>
-                                <path data-eye-closed hidden d="m3 3 18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.5 0 2.8-.4 4-1"/>
-                            </svg>
-                        </button>
+                <g class="auth-art-notebook">
+                    <rect x="83" y="119" width="111" height="147" rx="14"
+                          transform="rotate(-11 83 119)" fill="#FFFFFF" fill-opacity=".13"
+                          stroke="#FFFFFF" stroke-opacity=".45" stroke-width="2"/>
+                    <path d="m105 151 57-11M111 175l57-11M117 199l42-8"
+                          stroke="#B8D9F7" stroke-width="5" stroke-linecap="round"/>
+                    <circle cx="101" cy="145" r="3" fill="#FFFFFF"/>
+                    <circle cx="106" cy="171" r="3" fill="#FFFFFF"/>
+                    <circle cx="111" cy="197" r="3" fill="#FFFFFF"/>
+                </g>
+
+                <g class="auth-art-note">
+                    <rect x="414" y="96" width="99" height="128" rx="12"
+                          transform="rotate(9 414 96)" fill="url(#authNote)"
+                          stroke="#FFFFFF" stroke-width="2"/>
+                    <path d="m435 128 49 8M431 152l47 7M427 176l32 5"
+                          stroke="#75AFE8" stroke-width="5" stroke-linecap="round"/>
+                    <path d="m460 195 8 8 15-17" stroke="#3979C9" stroke-width="4"
+                          stroke-linecap="round" stroke-linejoin="round"/>
+                </g>
+
+                <g class="auth-art-cap">
+                    <path d="m276 83 81-31 81 31-81 31-81-31Z" fill="#D9EBFC"/>
+                    <path d="M305 96v37c28 17 76 17 104 0V96l-52 20-52-20Z"
+                          fill="#75AFE8" fill-opacity=".86"/>
+                    <path d="m438 85 1 41" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+                    <circle cx="439" cy="130" r="6" fill="#FFFFFF"/>
+                </g>
+
+                <g class="auth-art-book">
+                    <path d="M154 224c53-29 108-21 166 7v106c-58-29-113-36-166-7V224Z"
+                          fill="url(#authBookCover)"/>
+                    <path d="M320 231c58-28 113-36 166-7v106c-53-29-108-22-166 7V231Z"
+                          fill="#245A9B"/>
+                    <path d="M168 216c49-24 99-17 152 8v101c-53-25-103-32-152-8V216Z"
+                          fill="url(#authBookPage)"/>
+                    <path d="M320 224c53-25 103-32 152-8v101c-49-24-99-17-152 8V224Z"
+                          fill="#FFFFFF"/>
+                    <path d="M320 224v101M184 241c38-15 76-13 113 3M184 262c38-15 76-13 113 3M184 283c38-15 76-13 113 3"
+                          stroke="#75AFE8" stroke-width="5" stroke-linecap="round"/>
+                    <path d="M343 227c37-16 75-18 113-3M343 248c37-16 75-18 113-3M343 269c37-16 75-18 113-3"
+                          stroke="#3979C9" stroke-width="5" stroke-linecap="round"/>
+                    <path d="M154 325c55-28 111-21 166 7 55-28 111-35 166-7l-21 22c-48-23-97-15-145 10-48-25-97-33-145-10l-21-22Z"
+                          fill="#102B50" fill-opacity=".82"/>
+                    <path d="M173 324c48-20 96-13 147 9 51-22 99-29 147-9"
+                          stroke="#D9EBFC" stroke-width="4" stroke-linecap="round"/>
+                </g>
+
+                <circle class="auth-art-spark auth-art-spark-one" cx="105" cy="93" r="5" fill="#A8D4FF"/>
+                <path class="auth-art-spark auth-art-spark-two" d="m516 249 6 14 14 6-14 6-6 14-6-14-14-6 14-6 6-14Z"
+                      fill="#D9EBFC"/>
+                <path class="auth-art-spark auth-art-spark-three" d="m230 113 4 9 9 4-9 4-4 9-4-9-9-4 9-4 4-9Z"
+                      fill="#FFFFFF"/>
+            </svg>
+        </div>
+        <div class="auth-showcase-footer">
+            <span class="auth-showcase-footer-mark" aria-hidden="true">NV</span>
+            <span>Learn together. Build what’s next.</span>
+        </div>
+    </aside>
+
+    <div class="auth-form-panel">
+        <!-- CONTROLS: Account form on the login page. -->
+        <div class="auth-card auth-card-enhanced">
+            <div class="auth-form-brandline">
+                <span class="auth-icon" aria-hidden="true">
+                    <svg width="25" height="25" viewBox="0 0 24 24" fill="none">
+                        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
+                              stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                        <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
+                              stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                    </svg>
+                </span>
+                <span class="auth-form-eyebrow">NOTEVAULT ACCOUNT</span>
+            </div>
+            <h1>{{ 'Create Your Account' if auth_view == 'signup' else 'Welcome Back' }}</h1>
+            <p>{{ 'Join the NoteVault academic community.' if auth_view == 'signup' else 'Sign in to continue your learning journey.' }}</p>
+
+            <div class="auth-tabs {{ 'is-signup' if auth_view == 'signup' else 'is-signin' }}" role="tablist" aria-label="Account access">
+                <a href="{{ url_for('login') }}" role="tab"
+                   aria-selected="{{ 'true' if auth_view != 'signup' else 'false' }}"
+                   class="{{ 'is-active' if auth_view != 'signup' else '' }}">Sign In</a>
+                <a href="{{ url_for('signup') }}" role="tab"
+                   aria-selected="{{ 'true' if auth_view == 'signup' else 'false' }}"
+                   class="{{ 'is-active' if auth_view == 'signup' else '' }}">Sign Up</a>
+            </div>
+
+            <a class="google-auth-button" href="{{ url_for('auth_google') }}">
+                <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+                    <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z"/>
+                    <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"/>
+                    <path fill="#FBBC05" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.3H5.8a20 20 0 0 0 0 17.8l6.8-5.3Z"/>
+                    <path fill="#EA4335" d="M24 11.9c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 5.9 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.3c1.6-4.9 6.1-8.5 11.4-8.5Z"/>
+                </svg>
+                <span>Continue with Google</span>
+            </a>
+
+            <div class="auth-divider"><span>or continue with email</span></div>
+
+            {% if auth_view == 'signup' %}
+                <!-- CONTROLS: Form content on the login page. -->
+                <form method="post" action="{{ url_for('signup') }}" data-signup-form>
+                    <div class="form-group">
+                        <label for="signupEmail">Email Address</label>
+                        <input id="signupEmail" type="email" name="email" autocomplete="email"
+                               placeholder="Enter your email" value="{{ request.form.get('email', '') }}" required>
                     </div>
-                </div>
 
-                <!-- CONTROLS: Password rules shown while creating an account. -->
-                <ul class="password-checklist" id="passwordRequirements" aria-live="polite">
-                    <li data-password-rule="length">At least 8 characters</li>
-                    <li data-password-rule="uppercase">At least 1 uppercase letter (A–Z)</li>
-                    <li data-password-rule="number">At least 1 number (0–9)</li>
-                    <li data-password-rule="special">At least 1 special symbol</li>
-                </ul>
-
-                <div class="form-group">
-                    <label for="confirmPassword">Confirm Password</label>
-                    <div class="password-input-wrap">
-                        <input id="confirmPassword" type="password" name="confirm_password"
-                               autocomplete="new-password" placeholder="Re-enter your password"
-                               data-confirm-password required>
-                        <button class="password-visibility-toggle" type="button"
-                                aria-label="Show password" aria-pressed="false">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path data-eye-open d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
-                                <circle data-eye-open cx="12" cy="12" r="3"/>
-                                <path data-eye-closed hidden d="m3 3 18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.5 0 2.8-.4 4-1"/>
-                            </svg>
-                        </button>
+                    <div class="form-group">
+                        <label for="signupPassword">Password</label>
+                        <div class="password-input-wrap">
+                            <input id="signupPassword" type="password" name="password"
+                                   autocomplete="new-password" placeholder="Create a strong password"
+                                   aria-describedby="passwordRequirements" required>
+                            <button class="password-visibility-toggle" type="button"
+                                    aria-label="Show password" aria-pressed="false">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path data-eye-open d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
+                                    <circle data-eye-open cx="12" cy="12" r="3"/>
+                                    <path data-eye-closed hidden d="m3 3 18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.5 0 2.8-.4 4-1"/>
+                                </svg>
+                            </button>
+                        </div>
                     </div>
-                    <span class="password-match-message" data-password-match aria-live="polite"></span>
-                </div>
 
-                <p class="auth-form-error" data-signup-error role="alert"></p>
-                <button type="submit" class="auth-submit">Create Account</button>
-            </form>
-        {% else %}
-            <!-- CONTROLS: Form content on the login page. -->
-            <form method="post" action="{{ url_for('login') }}">
-                <div class="form-group">
-                    <label for="signinEmail">Email Address</label>
-                    <input id="signinEmail" type="email" name="email" autocomplete="email"
-                           placeholder="Enter your email" value="{{ request.form.get('email', '') }}" required>
-                </div>
+                    <!-- CONTROLS: Password rules shown while creating an account. -->
+                    <ul class="password-checklist" id="passwordRequirements" aria-live="polite">
+                        <li data-password-rule="length">At least 8 characters</li>
+                        <li data-password-rule="uppercase">At least 1 uppercase letter (A–Z)</li>
+                        <li data-password-rule="number">At least 1 number (0–9)</li>
+                        <li data-password-rule="special">At least 1 special symbol</li>
+                    </ul>
 
-                <div class="form-group">
-                    <label for="signinPassword">Password</label>
-                    <div class="password-input-wrap">
-                        <input id="signinPassword" type="password" name="password"
-                               autocomplete="current-password" placeholder="Enter your password" required>
-                        <button class="password-visibility-toggle" type="button"
-                                aria-label="Show password" aria-pressed="false">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path data-eye-open d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
-                                <circle data-eye-open cx="12" cy="12" r="3"/>
-                                <path data-eye-closed hidden d="m3 3 18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.5 0 2.8-.4 4-1"/>
-                            </svg>
-                        </button>
+                    <div class="form-group">
+                        <label for="confirmPassword">Confirm Password</label>
+                        <div class="password-input-wrap">
+                            <input id="confirmPassword" type="password" name="confirm_password"
+                                   autocomplete="new-password" placeholder="Re-enter your password"
+                                   data-confirm-password required>
+                            <button class="password-visibility-toggle" type="button"
+                                    aria-label="Show password" aria-pressed="false">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path data-eye-open d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
+                                    <circle data-eye-open cx="12" cy="12" r="3"/>
+                                    <path data-eye-closed hidden d="m3 3 18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.5 0 2.8-.4 4-1"/>
+                                </svg>
+                            </button>
+                        </div>
+                        <span class="password-match-message" data-password-match aria-live="polite"></span>
                     </div>
-                </div>
 
-                <button type="submit" class="auth-submit">Sign In</button>
-            </form>
-        {% endif %}
+                    <p class="auth-form-error" data-signup-error role="alert"></p>
+                    <button type="submit" class="auth-submit">Create Account</button>
+                </form>
+            {% else %}
+                <!-- CONTROLS: Form content on the login page. -->
+                <form method="post" action="{{ url_for('login') }}">
+                    <div class="form-group">
+                        <label for="signinEmail">Email Address</label>
+                        <input id="signinEmail" type="email" name="email" autocomplete="email"
+                               placeholder="Enter your email" value="{{ request.form.get('email', '') }}" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="signinPassword">Password</label>
+                        <div class="password-input-wrap">
+                            <input id="signinPassword" type="password" name="password"
+                                   autocomplete="current-password" placeholder="Enter your password" required>
+                            <button class="password-visibility-toggle" type="button"
+                                    aria-label="Show password" aria-pressed="false">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path data-eye-open d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
+                                    <circle data-eye-open cx="12" cy="12" r="3"/>
+                                    <path data-eye-closed hidden d="m3 3 18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.5 0 2.8-.4 4-1"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="auth-submit">Sign In</button>
+                </form>
+            {% endif %}
+
+            <p class="auth-alternate-link">
+                {% if auth_view == 'signup' %}
+                    Already have an account? <a href="{{ url_for('login') }}">Sign In</a>
+                {% else %}
+                    New to NoteVault? <a href="{{ url_for('signup') }}">Create an account</a>
+                {% endif %}
+            </p>
+        </div>
     </div>
 </section>
 {% endblock %}

@@ -230,4 +230,28 @@ def top_contributors(limit=50):
             contributor["email"].casefold(),
         ),
     )
-    return ranked[:limit]
+    ranked = ranked[:limit]
+    if ranked:
+        try:
+            profile_rows = _data(
+                client.table("user_profiles")
+                .select("email,avatar_url")
+                .in_(
+                    "email",
+                    [contributor["email"].casefold() for contributor in ranked],
+                )
+                .execute()
+            )
+        except Exception:
+            logger.exception("Could not load contributor avatar URLs from Supabase")
+            profile_rows = []
+        avatar_urls = {
+            str(profile.get("email") or "").casefold(): profile.get("avatar_url")
+            for profile in profile_rows
+            if profile.get("email")
+        }
+        for contributor in ranked:
+            contributor["avatar_url"] = avatar_urls.get(
+                contributor["email"].casefold()
+            )
+    return ranked

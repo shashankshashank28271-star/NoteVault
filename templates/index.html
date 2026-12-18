@@ -11,39 +11,44 @@
 <div class="home-page">
     <!-- CONTROLS: Home page introduction on the index page. -->
     <section class="home-hero" aria-labelledby="homeHeading">
-        <span class="home-badge type-badge">Your academic companion at RRCE</span>
-        <h1 id="homeHeading" class="type-hero-title">Your knowledge.<br>Your community.<br><span>One Vault.</span></h1>
-        <p class="home-subtitle type-subtitle">
-            Find, share, and explore the study materials that move you forward.
-        </p>
-        <!-- CONTROLS: Home page introduction on the index page. -->
-        <div class="home-hero-media">
-            {{ site_image("hero_banner", "Open book illustration", "hero-banner-image", "📚") }}
+        <div class="home-hero-inner">
+            <div class="home-hero-copy">
+                <span class="home-badge type-badge">Your Academic Companion at RRCE</span>
+                <h1 id="homeHeading" class="type-hero-title">
+                    Your Knowledge.<br>Your Community.<br><span class="home-title-accent">One Vault.</span>
+                </h1>
+                <p class="home-subtitle type-subtitle">
+                    Find, share, and explore the study materials that move you forward.
+                </p>
+                <!-- CONTROLS: Home page introduction on the index page. -->
+                <div class="home-hero-actions">
+                    <a href="{{ url_for('signup') }}" class="primary-btn type-button">Get Started</a>
+                    <a href="{{ url_for('find_notes') }}" class="secondary-btn type-button">Browse Notes</a>
+                </div>
+            </div>
+            <div class="home-hero-visual">
+                {{ site_image("hero_banner", "Glowing open book with floating study notes", "hero-banner-image", "📚") }}
+            </div>
+            <!-- CONTROLS: Form content on the index page. -->
+            <form class="home-search" role="search" method="GET" action="{{ url_for('notes_catalog') }}">
+                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <circle cx="10.8" cy="10.8" r="6.8"/>
+                    <path d="m16 16 5 5"/>
+                </svg>
+                <label class="sr-only" for="homeSearch">Search notes, subjects, or modules</label>
+                <input id="homeSearch" type="search" name="q"
+                       placeholder="Search notes, subjects, or modules..." maxlength="100">
+                <button type="submit" aria-label="Search">
+                    <span aria-hidden="true">→</span>
+                </button>
+            </form>
         </div>
-        <!-- CONTROLS: Home page introduction on the index page. -->
-        <div class="home-hero-actions">
-            <a href="{{ url_for('signup') }}" class="primary-btn type-button">Get Started</a>
-            <a href="{{ url_for('find_notes') }}" class="secondary-btn type-button">Browse Notes</a>
-        </div>
-        <!-- CONTROLS: Form content on the index page. -->
-        <form class="home-search" role="search" method="GET" action="{{ url_for('notes_catalog') }}">
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <circle cx="10.8" cy="10.8" r="6.8"/>
-                <path d="m16 16 5 5"/>
-            </svg>
-            <label class="sr-only" for="homeSearch">Search notes, subjects, or modules</label>
-            <input id="homeSearch" type="search" name="q"
-                   placeholder="Search notes, subjects, or modules..." maxlength="100">
-            <button type="submit" aria-label="Search">
-                <span aria-hidden="true">→</span>
-            </button>
-        </form>
     </section>
 
     <!-- CONTROLS: Section content on the index page. -->
     <section class="home-quick-actions" aria-labelledby="quickActionsHeading">
         <!-- CONTROLS: Header content on the index page. -->
-        <header class="home-section-heading">
+        <header class="home-section-heading" data-home-reveal>
             <div>
                 <span>GET STARTED</span>
                 <h2 id="quickActionsHeading">Quick Actions</h2>
@@ -51,7 +56,7 @@
             <p>Your essential study tools, all in one place.</p>
         </header>
         <div class="home-action-grid">
-            <a href="{{ url_for('find_notes') }}" class="home-action-card">
+            <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
                 <span class="home-action-icon" aria-hidden="true">
                     <svg width="22" height="22" viewBox="0 0 24 24">
                         <path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 1 5 17.5z"/>
@@ -61,7 +66,7 @@
                 <strong>Find Notes</strong>
                 <small>Browse study materials</small>
             </a>
-            <a href="{{ url_for('upload_note') }}" class="home-action-card">
+            <a href="{{ url_for('upload_note') }}" class="home-action-card" data-home-reveal>
                 <span class="home-action-icon" aria-hidden="true">
                     <svg width="22" height="22" viewBox="0 0 24 24">
                         <path d="M12 16V4m0 0L7 9m5-5 5 5"/>
@@ -71,7 +76,7 @@
                 <strong>Upload Notes</strong>
                 <small>Share what you know</small>
             </a>
-            <a href="{{ url_for('syllabus') }}" class="home-action-card">
+            <a href="{{ url_for('syllabus') }}" class="home-action-card" data-home-reveal>
                 <span class="home-action-icon" aria-hidden="true">
                     <svg width="22" height="22" viewBox="0 0 24 24">
                         <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"/>
@@ -81,7 +86,7 @@
                 <strong>RRCE Syllabus</strong>
                 <small>Explore your curriculum</small>
             </a>
-            <a href="{{ url_for('community') }}" class="home-action-card">
+            <a href="{{ url_for('community') }}" class="home-action-card" data-home-reveal>
                 <span class="home-action-icon" aria-hidden="true">
                     <svg width="22" height="22" viewBox="0 0 24 24">
                         <path d="M20 11.5a7.5 7.5 0 0 1-11.2 6.5L4 20l1.5-4.1A7.5 7.5 0 1 1 20 11.5Z"/>
@@ -95,4 +100,8 @@
     </section>
 </div>
 
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/home.js', v='1') }}" defer></script>
 {% endblock %}

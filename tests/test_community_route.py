@@ -1,0 +1,137 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import app as app_module
+
+
+class CommunityRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app_module.app.test_client()
+        with self.client.session_transaction() as browser_session:
+            browser_session.update(
+                {
+                    "user_id": "supabase-user",
+                    "email": "student@example.com",
+                    "local_user_id": 1,
+                    "full_name": "Test Student",
+                    "branch": "CV",
+                    "semester": 1,
+                    "logged_in": True,
+                }
+            )
+
+    @staticmethod
+    def posts_query(posts=None, error=None):
+        query = Mock()
+        query.filter_by.return_value = query
+        query.options.return_value = query
+        query.order_by.return_value = query
+        query.limit.return_value = query
+        if error:
+            query.all.side_effect = error
+        else:
+            query.all.return_value = posts or []
+        return query
+
+    def test_missing_community_column_renders_empty_feed(self):
+        query = self.posts_query(error=RuntimeError("column does not exist"))
+        with app_module.app.app_context():
+            with patch.object(app_module.CommunityPost, "query", query):
+                response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Nothing here yet", response.data)
+        self.assertIn(b"Learn Together.", response.data)
+
+    def test_post_without_id_is_skipped(self):
+        post = SimpleNamespace(user_id=2, content="Malformed post")
+        query = self.posts_query(posts=[post])
+        with app_module.app.app_context():
+            with patch.object(app_module.CommunityPost, "query", query):
+                response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Nothing here yet", response.data)
+        self.assertNotIn(b"Malformed post", response.data)
+
+    def test_post_with_missing_optional_fields_renders(self):
+        post = SimpleNamespace(
+            id=3,
+            user_id=2,
+            content="A community post",
+            author=None,
+            created_at=None,
+            replies=[SimpleNamespace(content="A reply", author=None, created_at=None)],
+        )
+        posts_query = self.posts_query(posts=[post])
+        likes_query = Mock()
+        likes_query.join.return_value.filter.return_value.all.return_value = []
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module.CommunityPost, "query", posts_query),
+                patch.object(app_module.CommunityLike, "query", likes_query),
+            ):
+                response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"A community post", response.data)
+        self.assertIn(b"A reply", response.data)
+        self.assertIn(b"Community member", response.data)
+        self.assertIn(b"data-community-post-card", response.data)
+        self.assertIn(b"Search community posts", response.data)
+        self.assertIn(b"Reply", response.data)
+        self.assertIn(b"Like", response.data)
+
+    def test_create_post_keeps_the_existing_posting_action(self):
+        user = SimpleNamespace(id=1, branch_code="CV")
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "community_rate_limit_response", return_value=None),
+                patch.object(app_module, "validate_community_content", return_value=None),
+                patch.object(app_module, "CommunityPost") as post_model,
+                patch.object(app_module.db.session, "add") as add,
+                patch.object(app_module.db.session, "commit") as commit,
+            ):
+                response = self.client.post(
+                    "/community/posts",
+                    data={"content": "Sharing my lecture notes"},
+                )
+
+        self.assertEqual(response.status_code, 302)
+        post_model.assert_called_once_with(
+            user_id=1,
+            branch_code="CV",
+            content="Sharing my lecture notes",
+            image_path=None,
+        )
+        add.assert_called_once_with(post_model.return_value)
+        commit.assert_called_once()
+
+    def test_like_action_returns_updated_reaction_state(self):
+        user = SimpleNamespace(id=1, branch_code="CV")
+        post = SimpleNamespace(id=3)
+        post_query = Mock()
+        post_query.filter_by.return_value.first.return_value = post
+        likes_query = Mock()
+        likes_query.filter_by.return_value.first.return_value = None
+        likes_query.filter_by.return_value.count.return_value = 4
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "community_rate_limit_response", return_value=None),
+                patch.object(app_module.CommunityPost, "query", post_query),
+                patch.object(app_module.CommunityLike, "query", likes_query),
+                patch.object(app_module.db.session, "add") as add,
+                patch.object(app_module.db.session, "commit") as commit,
+            ):
+                response = self.client.post(
+                    "/community/posts/3/like",
+                    headers={"Accept": "application/json"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"liked": True, "count": 4})
+        add.assert_called_once()
+        commit.assert_called_once()

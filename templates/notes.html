@@ -4,181 +4,301 @@
 {% extends "base.html" %}
 {% from "_media.html" import site_image with context %}
 
-{% block title %}Notes | NoteVault{% endblock %}
+{% block title %}Find Notes | NoteVault{% endblock %}
 
 {% block content %}
-<!-- CONTROLS: Section content on the notes page. -->
-<section class="find-notes-section">
-    <div class="page-header">
-        <span class="dashboard-tag type-badge">ACADEMIC DISCOVERY</span>
-        <h1 class="type-page-title">Find Study Materials</h1>
-        <p class="type-subtitle">Filter RRCE notes, previous-year papers, and lab manuals by your course.</p>
-    </div>
-
-    {% if uploader_filter %}
-        <div class="contributor-filter-banner" role="status">
-            <span>Showing notes uploaded by <strong>{{ uploader_name }}</strong></span>
-            <a href="{{ clear_uploader_url }}">Clear filter</a>
-        </div>
-    {% endif %}
-
-    <!-- CONTROLS: Study-material filters on the notes page. -->
+<section class="find-notes-section find-notes-premium">
     <form method="GET" action="{{ url_for('notes_catalog') }}"
-          class="selection-card notes-filter-form" data-curriculum-subject-selects>
+          class="notes-discovery-form notes-filter-form" data-notes-search-form
+          data-curriculum-subject-selects>
         {% if uploader_filter %}
             <input type="hidden" name="uploader" value="{{ uploader_filter }}">
         {% endif %}
-        <div class="filter-grid">
-            <div class="form-group">
-                <label for="branchFilter">Branch</label>
-                <select id="branchFilter" name="branch" class="form-control"
-                        data-curriculum-branch>
-                    <option value="" disabled {% if not selected_branch %}selected{% endif %}>
-                        Select branch
-                    </option>
-                    {# ITERATES: Shows each branch from branch_options on the notes page. #}
-                    {% for branch in branch_options %}
-                        <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
-                            {{ branch }}
+
+        <header class="notes-discovery-hero">
+            <div class="notes-discovery-copy">
+                <span class="notes-discovery-eyebrow">RRCE ACADEMIC LIBRARY</span>
+                <h1>Discover Your Learning Resources</h1>
+                <p>Explore notes, study materials and academic resources shared by your RRCE community.</p>
+
+                <div class="notes-search-row">
+                    <div class="notes-search-control">
+                        <label class="notes-visually-hidden" for="keywordFilter">Search academic resources</label>
+                        <svg class="notes-search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"/>
+                            <path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.8"
+                                  stroke-linecap="round"/>
+                        </svg>
+                        <input id="keywordFilter" type="search" name="q" class="notes-search-input"
+                               value="{{ keyword }}" maxlength="100"
+                               placeholder="Search by subject, module, topic or keyword...">
+                        <button class="notes-search-clear" type="button" data-clear-search
+                                aria-label="Clear search" {% if not keyword %}hidden{% endif %}>
+                            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8"
+                                      stroke-linecap="round"/>
+                            </svg>
+                        </button>
+                    </div>
+                    <button class="notes-search-submit" type="submit">
+                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"/>
+                            <path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.8"
+                                  stroke-linecap="round"/>
+                        </svg>
+                        <span>Search resources</span>
+                    </button>
+                </div>
+                <span class="notes-search-note">Search note titles and descriptions; use the filters to narrow by subject or module.</span>
+            </div>
+
+            <div class="notes-discovery-art" aria-hidden="true">
+                <svg viewBox="0 0 430 310" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="discoveryPage" x1="120" y1="150" x2="340" y2="260"
+                                        gradientUnits="userSpaceOnUse">
+                            <stop stop-color="#FFFFFF"/>
+                            <stop offset="1" stop-color="#D9EBFC"/>
+                        </linearGradient>
+                        <linearGradient id="discoveryCover" x1="105" y1="200" x2="350" y2="288"
+                                        gradientUnits="userSpaceOnUse">
+                            <stop stop-color="#75AFE8"/>
+                            <stop offset="1" stop-color="#3979C9"/>
+                        </linearGradient>
+                        <radialGradient id="discoveryGlow" cx="0" cy="0" r="1"
+                                        gradientTransform="matrix(0 128 -170 0 218 164)"
+                                        gradientUnits="userSpaceOnUse">
+                            <stop stop-color="#75AFE8" stop-opacity=".42"/>
+                            <stop offset="1" stop-color="#75AFE8" stop-opacity="0"/>
+                        </radialGradient>
+                    </defs>
+                    <ellipse cx="218" cy="170" rx="170" ry="130" fill="url(#discoveryGlow)"/>
+                    <circle cx="326" cy="75" r="43" stroke="#D8EBFC" stroke-opacity=".35"/>
+                    <circle cx="326" cy="75" r="30" fill="#FFFFFF" fill-opacity=".08"/>
+
+                    <g class="notes-art-sheet">
+                        <rect x="292" y="95" width="72" height="96" rx="10" transform="rotate(9 292 95)"
+                              fill="#FFFFFF" fill-opacity=".94"/>
+                        <path d="m308 121 37 6m-40 12 38 6m-41 12 24 4"
+                              stroke="#75AFE8" stroke-width="4" stroke-linecap="round"/>
+                        <path d="m332 164 6 6 11-13" stroke="#3979C9" stroke-width="3"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </g>
+
+                    <g class="notes-art-book">
+                        <path d="M92 181c44-22 85-16 126 7v81c-41-22-82-28-126-7v-81Z"
+                              fill="url(#discoveryCover)"/>
+                        <path d="M218 188c41-23 82-29 126-7v81c-44-21-85-15-126 7v-81Z"
+                              fill="#245A9B"/>
+                        <path d="M103 174c39-18 76-13 115 7v77c-39-19-76-24-115-7v-77Z"
+                              fill="url(#discoveryPage)"/>
+                        <path d="M218 181c39-20 76-25 115-7v77c-39-17-76-12-115 7v-77Z"
+                              fill="#FFFFFF"/>
+                        <path d="M218 181v77m-99-57c29-10 57-8 85 5m-85 12c29-10 57-8 85 5m-85 12c29-10 57-8 85 5"
+                              stroke="#75AFE8" stroke-width="4" stroke-linecap="round"/>
+                        <path d="M235 186c28-13 56-15 85-5m-85 22c28-13 56-15 85-5m-85 22c28-13 56-15 85-5"
+                              stroke="#3979C9" stroke-width="4" stroke-linecap="round"/>
+                        <path d="M93 262c42-21 84-15 125 7 41-22 83-28 125-7l-17 18c-36-17-72-12-108 8-36-20-72-25-108-8l-17-18Z"
+                              fill="#102B50" fill-opacity=".86"/>
+                    </g>
+
+                    <g class="notes-art-magnifier">
+                        <circle cx="107" cy="91" r="29" fill="#EAF3FC" fill-opacity=".18"
+                                stroke="#FFFFFF" stroke-opacity=".72" stroke-width="3"/>
+                        <path d="m128 113 20 20" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+                        <path d="M98 91h18m-9-9v18" stroke="#D9EBFC" stroke-width="3" stroke-linecap="round"/>
+                    </g>
+                    <circle class="notes-art-spark notes-art-spark-one" cx="274" cy="53" r="4" fill="#D9EBFC"/>
+                    <path class="notes-art-spark notes-art-spark-two"
+                          d="m375 220 5 11 11 5-11 5-5 11-5-11-11-5 11-5 5-11Z" fill="#FFFFFF"/>
+                </svg>
+            </div>
+        </header>
+
+        {% if uploader_filter %}
+            <div class="contributor-filter-banner" role="status">
+                <span>Showing notes uploaded by <strong>{{ uploader_name }}</strong></span>
+                <a href="{{ clear_uploader_url }}">Clear filter</a>
+            </div>
+        {% endif %}
+
+        <section class="selection-card notes-filter-panel" aria-label="Filter academic resources">
+            <div class="notes-filter-heading">
+                <div>
+                    <span class="notes-filter-eyebrow">REFINE YOUR DISCOVERY</span>
+                    <h2>Find the right resource</h2>
+                    <p>Narrow results by your course, subject and study needs.</p>
+                </div>
+                <a href="{{ url_for('notes_catalog') }}" class="notes-clear-filters">Clear all filters</a>
+            </div>
+
+            <div class="filter-grid notes-filter-grid">
+                <div class="form-group">
+                    <label for="branchFilter">Branch</label>
+                    <select id="branchFilter" name="branch" class="form-control"
+                            data-curriculum-branch>
+                        <option value="" disabled {% if not selected_branch %}selected{% endif %}>
+                            Select branch
                         </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="semesterFilter">Semester</label>
-                <select id="semesterFilter" name="semester" class="form-control"
-                        data-curriculum-semester>
-                    <option value="" disabled {% if not selected_semester %}selected{% endif %}>
-                        Select semester
-                    </option>
-                    {# ITERATES: Shows each semester from semester_options on the notes page. #}
-                    {% for semester in semester_options %}
-                        <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
-                            {{ semester }}
+                        {% for branch in branch_options %}
+                            <option value="{{ branch }}" {% if selected_branch == branch %}selected{% endif %}>
+                                {{ branch }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="semesterFilter">Semester</label>
+                    <select id="semesterFilter" name="semester" class="form-control"
+                            data-curriculum-semester>
+                        <option value="" disabled {% if not selected_semester %}selected{% endif %}>
+                            Select semester
                         </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="subjectFilter">Subject</label>
-                <select id="subjectFilter" name="subject_code" class="form-control"
-                        data-curriculum-subject data-placeholder="Select subject">
-                    <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
-                        Select subject
-                    </option>
-                    {# ITERATES: Shows each subject from subject_choices on the notes page. #}
-                    {% for subject in subject_choices %}
-                        <option value="{{ subject.code }}"
-                                {% if selected_subject_code == subject.code %}selected{% endif %}>
-                            {{ subject.code }} - {{ subject.name }}
+                        {% for semester in semester_options %}
+                            <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
+                                {{ semester }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="subjectFilter">Subject</label>
+                    <select id="subjectFilter" name="subject_code" class="form-control"
+                            data-curriculum-subject data-placeholder="Select subject">
+                        <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
+                            Select subject
                         </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="moduleFilter">Module</label>
-                <select id="moduleFilter" name="module_number" class="form-control">
-                    <option value="" disabled {% if not selected_module %}selected{% endif %}>
-                        Select module
-                    </option>
-                    {# ITERATES: Shows each module from module_options on the notes page. #}
-                    {% for module in module_options %}
-                        <option value="{{ module }}" {% if selected_module == module %}selected{% endif %}>
-                            {{ module }}
+                        {% for subject in subject_choices %}
+                            <option value="{{ subject.code }}"
+                                    {% if selected_subject_code == subject.code %}selected{% endif %}>
+                                {{ subject.code }} - {{ subject.name }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="moduleFilter">Module</label>
+                    <select id="moduleFilter" name="module_number" class="form-control">
+                        <option value="" disabled {% if not selected_module %}selected{% endif %}>
+                            Select module
                         </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="resourceFilter">Resource type</label>
-                <select id="resourceFilter" name="resource_type" class="form-control">
-                    <option value="" disabled {% if not selected_resource %}selected{% endif %}>
-                        Select resource type
-                    </option>
-                    {# ITERATES: Shows each resource from resource_types on the notes page. #}
-                    {% for resource in resource_types %}
-                        <option value="{{ resource }}" {% if selected_resource == resource %}selected{% endif %}>
-                            {{ resource }}
+                        {% for module in module_options %}
+                            <option value="{{ module }}" {% if selected_module == module %}selected{% endif %}>
+                                {{ module }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="resourceFilter">Resource type</label>
+                    <select id="resourceFilter" name="resource_type" class="form-control">
+                        <option value="" disabled {% if not selected_resource %}selected{% endif %}>
+                            Select resource type
                         </option>
-                    {% endfor %}
-                </select>
+                        {% for resource in resource_types %}
+                            <option value="{{ resource }}" {% if selected_resource == resource %}selected{% endif %}>
+                                {{ resource }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="sortFilter">Sort by</label>
+                    <select id="sortFilter" name="sort" class="form-control">
+                        <option value="" disabled {% if not sort_by %}selected{% endif %}>
+                            Select sort order
+                        </option>
+                        <option value="newest" {% if sort_by == "newest" %}selected{% endif %}>Newest</option>
+                        <option value="upvotes" {% if sort_by == "upvotes" %}selected{% endif %}>Most Upvoted</option>
+                    </select>
+                </div>
             </div>
-            <div class="form-group filter-keyword">
-                <label for="keywordFilter">Keyword</label>
-                <input id="keywordFilter" name="q" class="form-control" value="{{ keyword }}"
-                       maxlength="100" placeholder="Search titles or descriptions">
+
+            <div class="filter-actions notes-filter-actions">
+                <button type="submit" class="primary-btn">Apply filters</button>
             </div>
-            <div class="form-group">
-                <label for="sortFilter">Sort by</label>
-                <select id="sortFilter" name="sort" class="form-control">
-                    <option value="" disabled {% if not sort_by %}selected{% endif %}>
-                        Select sort order
-                    </option>
-                    <option value="newest" {% if sort_by == "newest" %}selected{% endif %}>Newest</option>
-                    <option value="upvotes" {% if sort_by == "upvotes" %}selected{% endif %}>Most Upvoted</option>
-                </select>
-            </div>
-        </div>
-        <div class="filter-actions">
-            <button type="submit" class="primary-btn">Apply filters</button>
-            <a href="{{ url_for('notes_catalog') }}" class="secondary-btn">Clear</a>
-        </div>
+        </section>
     </form>
 
     <div class="notes-results-heading">
-        <h2>Community materials</h2>
-        <span>{{ notes|length }} result{% if notes|length != 1 %}s{% endif %}{% if not uploader_filter and notes|length == 50 %} (showing the latest 50){% endif %}</span>
+        <div>
+            <span class="notes-results-eyebrow">SHARED BY YOUR COMMUNITY</span>
+            <h2>Community materials</h2>
+        </div>
+        <span class="notes-result-count">
+            {{ notes|length }} result{% if notes|length != 1 %}s{% endif %}{% if not uploader_filter and notes|length == 50 %} (showing the latest 50){% endif %}
+        </span>
     </div>
 
-    {% if notes %}
-        <div class="notes-display-grid">
-            {# ITERATES: Shows each note from notes on the notes page. #}
-            {% for note in notes %}
-                <!-- CONTROLS: Article content on the notes page. -->
-                <article class="note-item-card">
-                    <!-- CONTROLS: Study note card on the notes page. -->
-                    <div class="note-card-top">
-                        <span class="resource-badge {{ note.resource_type|lower|replace(' ', '-') }}">
-                            {{ note.resource_type }}
-                        </span>
-                        {% if note.upvotes > 0 and top_upvotes.get((note.subject_code, note.module_number)) == note.id %}
-                            <span class="top-rated-badge">★ Top Rated</span>
-                        {% endif %}
-                    </div>
-                    <h3 class="note-title">
-                        <a href="{{ url_for('view_note', note_id=note.id) }}">{{ note.title }}</a>
-                    </h3>
-                    <p class="note-desc">{{ note.description or "No description provided." }}</p>
-                    <div class="academic-meta">
-                        <span>{{ note.subject_code }} · {{ note.branch }} · {{ note.semester }}</span>
-                        <span>{{ note.module_number }}{% if note.exam_year %} · {{ note.exam_year }}{% endif %}</span>
-                    </div>
-                    <div class="note-stats-row community-stats">
-                        <span>⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
-                        <span>⬇ {{ note.downloads }} downloads</span>
-                        <button class="upvote-button {% if note.id in my_upvotes %}is-upvoted{% endif %}"
-                                type="button" data-note-id="{{ note.id }}"
-                                aria-pressed="{{ 'true' if note.id in my_upvotes else 'false' }}">
-                            ▲ <span class="upvote-count">{{ note.upvotes }}</span> Upvote
-                        </button>
-                    </div>
-                    <div class="note-actions-row">
-                        <a href="{{ url_for('view_note', note_id=note.id) }}" class="view-btn">Read note</a>
-                        <a href="{{ url_for('download_note', note_id=note.id) }}" class="download-btn">Download file</a>
-                    </div>
-                    {% include "_note_ai_actions.html" %}
-                </article>
-            {% endfor %}
-        </div>
-    {% else %}
-        <!-- CONTROLS: Empty-state message on the notes page. -->
-        <div class="empty-state-box">
-            {{ site_image("empty_notes_illustration", "Study materials illustration", "empty-state-illustration", "📚") }}
-            <h3>No matching materials yet</h3>
-            <p>Try clearing a filter, or upload the first resource for this subject.</p>
-            <a href="{{ url_for('upload_note') }}" class="primary-btn">Share a study resource</a>
-        </div>
-    {% endif %}
+    <div class="notes-results-region" data-notes-results aria-live="polite" aria-busy="false">
+        {% if notes %}
+            <div class="notes-display-grid">
+                {% for note in notes %}
+                    <article class="note-item-card">
+                        <div class="note-card-top">
+                            <span class="resource-badge {{ note.resource_type|lower|replace(' ', '-') }}">
+                                {{ note.resource_type }}
+                            </span>
+                            {% if note.upvotes > 0 and top_upvotes.get((note.subject_code, note.module_number)) == note.id %}
+                                <span class="top-rated-badge">★ Top Rated</span>
+                            {% endif %}
+                        </div>
+                        <div class="notes-card-document" aria-hidden="true">
+                            <svg viewBox="0 0 32 32" fill="none">
+                                <path d="M8 4h10l7 7v17H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"
+                                      fill="currentColor" fill-opacity=".1"/>
+                                <path d="M18 4v7h7M11 16h10m-10 4h10m-10 4h6"
+                                      stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                                      stroke-linejoin="round"/>
+                            </svg>
+                        </div>
+                        <h3 class="note-title">
+                            <a href="{{ url_for('view_note', note_id=note.id) }}">{{ note.title }}</a>
+                        </h3>
+                        <p class="note-desc">{{ note.description or "No description provided." }}</p>
+                        <div class="academic-meta notes-academic-meta">
+                            <span>{{ note.subject_code }} · {{ note.branch }} · {{ note.semester }}</span>
+                            <span>{{ note.module_number }}{% if note.exam_year %} · {{ note.exam_year }}{% endif %}</span>
+                        </div>
+                        <div class="note-stats-row community-stats">
+                            <span>⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
+                            <span>⬇ {{ note.downloads }} downloads</span>
+                            <button class="upvote-button {% if note.id in my_upvotes %}is-upvoted{% endif %}"
+                                    type="button" data-note-id="{{ note.id }}"
+                                    aria-pressed="{{ 'true' if note.id in my_upvotes else 'false' }}">
+                                ▲ <span class="upvote-count">{{ note.upvotes }}</span> Upvote
+                            </button>
+                        </div>
+                        <div class="note-actions-row">
+                            <a href="{{ url_for('view_note', note_id=note.id) }}" class="view-btn">Read note</a>
+                            <a href="{{ url_for('download_note', note_id=note.id) }}" class="download-btn">Download file</a>
+                        </div>
+                        {% include "_note_ai_actions.html" %}
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state-box notes-empty-state">
+                {{ site_image("empty_notes_illustration", "Study materials illustration", "empty-state-illustration", "📚") }}
+                <span class="notes-empty-eyebrow">KEEP EXPLORING</span>
+                <h3>No Notes Found</h3>
+                <p>Try adjusting your search or filters to discover more resources.</p>
+                <a href="{{ url_for('upload_note') }}" class="primary-btn">Share a study resource</a>
+            </div>
+        {% endif %}
+    </div>
+
+    <template data-note-skeleton>
+        <article class="note-item-card notes-skeleton-card" aria-hidden="true">
+            <span class="notes-skeleton notes-skeleton-badge"></span>
+            <span class="notes-skeleton notes-skeleton-document"></span>
+            <span class="notes-skeleton notes-skeleton-title"></span>
+            <span class="notes-skeleton notes-skeleton-line"></span>
+            <span class="notes-skeleton notes-skeleton-line notes-skeleton-line-short"></span>
+            <span class="notes-skeleton notes-skeleton-meta"></span>
+            <span class="notes-skeleton notes-skeleton-actions"></span>
+        </article>
+    </template>
 </section>
 {% endblock %}
 
@@ -186,6 +306,36 @@
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
 <script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
 <script>
+const notesSearchForm = document.querySelector("[data-notes-search-form]");
+const notesSearchInput = document.querySelector("#keywordFilter");
+const clearSearchButton = document.querySelector("[data-clear-search]");
+const notesResults = document.querySelector("[data-notes-results]");
+const noteSkeletonTemplate = document.querySelector("[data-note-skeleton]");
+
+if (notesSearchForm && notesSearchInput && clearSearchButton) {
+    notesSearchInput.addEventListener("input", () => {
+        clearSearchButton.hidden = !notesSearchInput.value;
+    });
+    clearSearchButton.addEventListener("click", () => {
+        notesSearchInput.value = "";
+        clearSearchButton.hidden = true;
+        notesSearchForm.requestSubmit();
+    });
+}
+
+if (notesSearchForm && notesResults && noteSkeletonTemplate) {
+    notesSearchForm.addEventListener("submit", () => {
+        const skeletonGrid = document.createElement("div");
+        skeletonGrid.className = "notes-display-grid notes-skeleton-grid";
+        skeletonGrid.setAttribute("aria-label", "Loading resources");
+        for (let index = 0; index < 6; index += 1) {
+            skeletonGrid.append(noteSkeletonTemplate.content.cloneNode(true));
+        }
+        notesResults.setAttribute("aria-busy", "true");
+        notesResults.replaceChildren(skeletonGrid);
+    });
+}
+
 document.querySelectorAll(".upvote-button").forEach((button) => {
     button.addEventListener("click", async () => {
         button.disabled = true;

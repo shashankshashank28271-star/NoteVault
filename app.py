@@ -81,6 +81,7 @@ from services.auth_service import (
     sign_up_with_password,
     store_auth_session,
     start_google_oauth,
+    update_user_avatar,
     verify_email_token,
 )
 from services.note_repository import (
@@ -100,6 +101,7 @@ from services.moderation_service import (
     validate_community_content,
 )
 from services.storage_service import (
+    MAX_AVATAR_FILE_SIZE_BYTES,
     MAX_UPLOAD_SIZE_BYTES,
     create_community_image_url,
     create_note_upload_url,
@@ -110,6 +112,7 @@ from services.storage_service import (
     log_note_activity,
     normalize_storage_path,
     upload_community_image,
+    upload_avatar,
     verify_note_upload,
 )
 from services.ai_service import extract_document_text
@@ -2147,6 +2150,21 @@ def dashboard():
         "points": user_value("points") or 0,
         "notes_count": user_value("notes_count") or 0,
     }
+    avatar_url = session.get("avatar_url")
+    try:
+        profile = get_user_profile(
+            user_value("auth_user_id"),
+            dashboard_user["email"],
+        )
+        if profile is not None:
+            avatar_url = profile.get("avatar_url")
+            if avatar_url:
+                session["avatar_url"] = avatar_url
+            else:
+                session.pop("avatar_url", None)
+    except Exception:
+        app.logger.exception("Could not load the dashboard profile photo")
+    dashboard_user["avatar_url"] = avatar_url
 
     # CONTROLS: Stores the recent notes value for the dashboard workflow.
     recent_notes = []
@@ -2216,6 +2234,16 @@ def dashboard():
     my_notes = []
     # CONTROLS: Stores the my uploads count value for the dashboard workflow.
     my_uploads_count = 0
+    available_notes_count = 0
+    try:
+        available_notes_count = Note.query.filter_by(is_verified=True).count()
+    except Exception as exc:
+        app.logger.exception(
+            "Could not load available dashboard notes (%s)",
+            type(exc).__name__,
+        )
+        db.session.rollback()
+
     if user is not None and dashboard_user["id"] is not None:
         try:
             # CONTROLS: Stores the my uploads count value for the dashboard workflow.
@@ -2283,10 +2311,66 @@ def dashboard():
         recent_notes=recent_notes,
         my_notes=my_notes,
         my_uploads_count=my_uploads_count,
+        available_notes_count=available_notes_count,
         top_contributors=top_contributors,
         contributor_error=contributor_error,
         syllabus_progress=syllabus_progress,
     )
+
+
+# CONTROLS: Uploads and saves the current user's profile avatar.
+@app.route("/profile/avatar", methods=["POST"])
+@login_required
+def upload_profile_avatar():
+    try:
+        current_user = get_current_user()
+    except Exception:
+        app.logger.exception("Could not load the profile avatar user")
+        return jsonify({"error": "Could not verify your account."}), 503
+    if not current_user:
+        return jsonify({"error": "Please sign in to change your profile picture."}), 401
+
+    def current_user_value(name):
+        if isinstance(current_user, dict):
+            return current_user.get(name)
+        return getattr(current_user, name, None)
+
+    avatar_file = request.files.get("avatar")
+    if avatar_file is None or not avatar_file.filename:
+        return jsonify({"error": "Choose a profile picture to upload."}), 400
+
+    try:
+        profile = get_user_profile(
+            current_user_value("auth_user_id"),
+            current_user_value("email"),
+        )
+    except Exception:
+        app.logger.exception("Could not find the Supabase profile for an avatar upload")
+        return jsonify({"error": "Could not load your Supabase profile."}), 503
+    if not profile or not profile.get("user_id"):
+        return jsonify({"error": "Your Supabase profile could not be found."}), 404
+
+    profile_user_id = str(profile["user_id"])
+    try:
+        avatar_bytes = avatar_file.stream.read(MAX_AVATAR_FILE_SIZE_BYTES + 1)
+        avatar_url = upload_avatar(
+            profile_user_id,
+            avatar_file.filename,
+            avatar_bytes,
+            avatar_file.mimetype,
+        )
+        update_user_avatar(profile_user_id, avatar_url)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except Exception:
+        app.logger.exception(
+            "Could not save profile avatar for Supabase user %s",
+            profile_user_id,
+        )
+        return jsonify({"error": "Could not save your profile picture. Please try again."}), 502
+
+    session["avatar_url"] = avatar_url
+    return jsonify({"success": True, "avatar_url": avatar_url})
 
 
 # CONTROLS: Handles syllabus completion for user for the current NoteVault workflow.
@@ -3287,6 +3371,16 @@ def syllabus():
     )
     # CONTROLS: Stores the available branch and subject choices for the syllabus workflow.
     subject_catalog = curriculum_subject_catalog()
+    catalog_subjects = {}
+    for branch_catalog in subject_catalog.values():
+        for semester_subjects in branch_catalog.values():
+            for catalog_subject in semester_subjects:
+                catalog_subjects.setdefault(catalog_subject["code"], catalog_subject)
+    total_subject_count = len(catalog_subjects)
+    total_module_count = sum(
+        len(catalog_subject.get("modules", []))
+        for catalog_subject in catalog_subjects.values()
+    )
     # CONTROLS: Stores the subject choices value for the syllabus workflow.
     subject_choices = (
         subject_choices_for(subject_catalog, selected_branch, selected_semester)
@@ -3388,6 +3482,7 @@ def syllabus():
     # CONTROLS: Stores the response value for the syllabus workflow.
     response = app.make_response(render_template(
         "syllabus.html",
+        user=user,
         selected_branch=selected_branch,
         selected_semester=selected_semester,
         selected_subject_code=selected_subject_code,
@@ -3402,6 +3497,8 @@ def syllabus():
         subject_code_display=subject_code_display,
         completed_modules=completed_modules,
         progress_by_subject=progress_by_subject,
+        total_subject_count=total_subject_count,
+        total_module_count=total_module_count,
     ))
     if cacheable:
         # CONTROLS: Stores the cache control value for the syllabus workflow.
@@ -3760,6 +3857,14 @@ def community():
         # CONTROLS: Stores the posts value for the community workflow.
         posts = []
 
+    invalid_posts = [post for post in posts if getattr(post, "id", None) is None]
+    if invalid_posts:
+        app.logger.warning(
+            "Skipping %d Community posts without an id",
+            len(invalid_posts),
+        )
+        posts = [post for post in posts if getattr(post, "id", None) is not None]
+
     # CONTROLS: Stores the liked post ids value for the community workflow.
     liked_post_ids = set()
     if posts:
@@ -3784,8 +3889,9 @@ def community():
     try:
         for post in posts:
             # CONTROLS: Stores the image url value for the community workflow.
+            image_path = getattr(post, "image_path", None)
             post.image_url = (
-                create_community_image_url(post.image_path) if post.image_path else None
+                create_community_image_url(image_path) if image_path else None
             )
     except Exception:
         app.logger.exception("Could not load a Community image from Supabase Storage")

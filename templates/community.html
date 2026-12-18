@@ -9,20 +9,52 @@
 {% block content %}
 <!-- CONTROLS: Student Community feed on the community page. -->
 <section class="community-page" aria-label="Branch community">
-    <!-- CONTROLS: Student Community feed on the community page. -->
     <header class="community-feed-header">
-        <!-- CONTROLS: Student Community feed on the community page. -->
-        <div class="community-feed-title-row">
-            <h1 class="type-page-title">{{ current_branch|community_branch }} Community</h1>
-            <span class="community-locked-pill type-badge" aria-label="Locked to your onboarding branch">
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <rect x="5" y="10" width="14" height="11" rx="2"/>
-                    <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
-                </svg>
-                {{ current_branch|community_branch }}
-            </span>
+        <div class="community-hero">
+            <div class="community-hero-copy">
+                <span class="community-eyebrow">
+                    <span aria-hidden="true"></span>
+                    RRCE STUDENT COMMUNITY
+                </span>
+                <h1 class="type-page-title">Learn Together. <span>Grow Together.</span></h1>
+                <p class="type-subtitle">
+                    Connect with your RRCE community, exchange knowledge and make learning more collaborative.
+                </p>
+                <div class="community-hero-context">
+                    <span>Sharing with {{ current_branch|community_branch }} students</span>
+                    <span class="community-locked-pill type-badge" aria-label="Locked to your onboarding branch">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <rect x="5" y="10" width="14" height="11" rx="2"/>
+                            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+                        </svg>
+                        {{ current_branch|community_branch }}
+                    </span>
+                </div>
+            </div>
+            <div class="community-hero-art" aria-hidden="true">
+                <span class="community-art-orbit community-art-orbit-one"></span>
+                <span class="community-art-orbit community-art-orbit-two"></span>
+                <div class="community-art-book">
+                    <svg viewBox="0 0 120 78" fill="none">
+                        <path d="M60 19C45 8 25 8 8 16v47c17-8 37-8 52 3V19Z"
+                              fill="#FFFFFF"/>
+                        <path d="M60 19c15-11 35-11 52-3v47c-17-8-37-8-52 3V19Z"
+                              fill="#EAF3FC"/>
+                        <path d="M60 20v46M19 27c10-4 20-3 30 1m-30 8c10-4 20-3 30 1m21-8c10-4 20-3 30 1m-30 8c10-4 20-3 30 1"
+                              stroke="#3979C9" stroke-width="2.4" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                <div class="community-art-student community-art-student-one">
+                    <span></span><i></i>
+                </div>
+                <div class="community-art-student community-art-student-two">
+                    <span></span><i></i>
+                </div>
+                <span class="community-art-note community-art-note-one">✦</span>
+                <span class="community-art-note community-art-note-two">✧</span>
+                <span class="community-art-chat">Aa</span>
+            </div>
         </div>
-        <!-- CONTROLS: Student Community feed on the community page. -->
         <nav class="community-feed-tabs" aria-label="Community feed">
             <a class="{{ 'is-active' if active_tab == 'home' else '' }}"
                href="{{ url_for('community') }}"
@@ -31,6 +63,22 @@
                href="{{ url_for('community', tab='latest') }}"
                {% if active_tab == 'latest' %}aria-current="page"{% endif %}>Latest</a>
         </nav>
+        {% if posts %}
+            <div class="community-feed-search">
+                <label class="sr-only" for="communityPostSearch">Search community posts</label>
+                <span class="community-search-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <circle cx="10.8" cy="10.8" r="6.8"/>
+                        <path d="m16 16 5 5"/>
+                    </svg>
+                </span>
+                <input id="communityPostSearch" type="search" placeholder="Search posts or classmates..."
+                       autocomplete="off" data-community-filter>
+                <span class="community-search-count" aria-live="polite" data-community-visible-count>
+                    {{ posts|length }} {{ "post" if posts|length == 1 else "posts" }}
+                </span>
+            </div>
+        {% endif %}
     </header>
 
     <!-- CONTROLS: Student Community feed on the community page. -->
@@ -39,7 +87,7 @@
         <!-- CONTROLS: Student Community feed on the community page. -->
         <div class="community-composer-main">
             <div class="community-avatar" aria-hidden="true">
-                {{ site_image("default_avatar", "", "community-avatar-image", current_user.full_name|initials) }}
+                {{ site_image("default_avatar", "", "community-avatar-image", current_user.full_name|default('', true)|initials) }}
             </div>
             <!-- CONTROLS: Student Community feed on the community page. -->
             <div class="community-composer-body">
@@ -80,22 +128,24 @@
         {# ITERATES: Shows each post from posts on the community page. #}
         {% for post in posts %}
             <!-- CONTROLS: Student Community feed on the community page. -->
-            <article class="community-post" id="post-{{ post.id }}">
+            <article class="community-post" id="post-{{ post.id }}" data-community-post-card
+                     style="animation-delay: {{ [loop.index0 * 45, 450]|min }}ms">
                 <div class="community-avatar" aria-hidden="true">
-                    {{ site_image("default_avatar", "", "community-avatar-image", post.author.full_name|initials) }}
+                    {{ site_image("default_avatar", "", "community-avatar-image", post.author.full_name|default('Community member', true)|initials) }}
                 </div>
                 <div class="community-post-body">
                     <!-- CONTROLS: Student Community feed on the community page. -->
                     <header class="community-post-header">
                         <div class="community-post-identity">
-                            <strong>{{ post.author.full_name }}</strong>
+                            <strong>{{ post.author.full_name|default('Community member', true) }}</strong>
                             <span class="community-post-meta">
-                                @{{ current_branch|lower }} · Sem {{ post.author.semester }} ·
-                                <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at|relative_time }}</time>
+                                @{{ current_branch|lower }} · Sem {{ post.author.semester|default('—', true) }} ·
+                                <time datetime="{{ post.created_at.isoformat() if post.created_at else '' }}">{{ post.created_at|relative_time }}</time>
                             </span>
                         </div>
-                        {% if post.user_id == current_user.id %}
-                            <div class="community-post-menu" data-post-menu>
+                        {% if post.user_id == current_user.id|default(none) %}
+                            <div class="community-post-menu" data-post-menu
+                                 data-delete-url="{{ url_for('community_delete_post', post_id=post.id) }}">
                                 <button class="community-delete-button" type="button"
                                         aria-label="Post options" aria-haspopup="menu"
                                         aria-expanded="false" data-post-menu-toggle>•••</button>
@@ -106,8 +156,8 @@
                             </div>
                         {% endif %}
                     </header>
-                    <p class="community-post-content" data-post-content>{{ post.content }}</p>
-                    {% if post.user_id == current_user.id %}
+                    <p class="community-post-content" data-post-content>{{ post.content|default('', true) }}</p>
+                    {% if post.user_id == current_user.id|default(none) %}
                         <!-- CONTROLS: Student Community feed on the community page. -->
                         <form class="community-post-edit-form" data-post-edit-form
                               action="{{ url_for('community_edit_post', post_id=post.id) }}" hidden>
@@ -153,7 +203,7 @@
                                 <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2 1.2-4A7.5 7.5 0 1 1 20 11.5Z"/>
                             </svg>
                             <span>Reply</span>
-                            <span class="community-action-count">{{ post.replies|length }}</span>
+                            <span class="community-action-count">{{ post.replies|default([], true)|length }}</span>
                         </button>
                         <!-- CONTROLS: Student Community feed on the community page. -->
                         <form class="community-like-form" method="post"
@@ -166,7 +216,7 @@
                                     <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>
                                 </svg>
                                 <span data-like-label>{{ 'Liked' if post.id in liked_post_ids else 'Like' }}</span>
-                                <span class="community-action-count" data-like-count>{{ post.likes|length }}</span>
+                                <span class="community-action-count" data-like-count>{{ post.likes|default([], true)|length }}</span>
                             </button>
                         </form>
                     </div>
@@ -175,18 +225,18 @@
                     <!-- CONTROLS: Student Community feed on the community page. -->
                     <section class="community-thread" id="replies-{{ post.id }}" hidden>
                         {# ITERATES: Shows each reply from post.replies on the community page. #}
-                        {% for reply in post.replies %}
+                        {% for reply in post.replies|default([], true) %}
                             <!-- CONTROLS: Student Community feed on the community page. -->
                             <article class="community-reply">
                                 <div class="community-avatar community-avatar-small" aria-hidden="true">
-                                    {{ site_image("default_avatar", "", "community-avatar-image", reply.author.full_name|initials) }}
+                                    {{ site_image("default_avatar", "", "community-avatar-image", reply.author.full_name|default('Community member', true)|initials) }}
                                 </div>
                                 <div class="community-reply-body">
                                     <!-- CONTROLS: Student Community feed on the community page. -->
                                     <header class="community-reply-header">
-                                        <strong>{{ reply.author.full_name }}</strong>
-                                        <span>@{{ current_branch|lower }} · Sem {{ reply.author.semester }} ·
-                                            <time datetime="{{ reply.created_at.isoformat() }}">
+                                        <strong>{{ reply.author.full_name|default('Community member', true) }}</strong>
+                                        <span>@{{ current_branch|lower }} · Sem {{ reply.author.semester|default('—', true) }} ·
+                                            <time datetime="{{ reply.created_at.isoformat() if reply.created_at else '' }}">
                                                 {{ reply.created_at|relative_time }}
                                             </time>
                                         </span>
@@ -217,6 +267,14 @@
             </div>
         {% endfor %}
     </div>
+    {% if posts %}
+        <div class="community-empty-state community-filter-empty" role="status"
+             data-community-filter-empty hidden>
+            <span aria-hidden="true">⌕</span>
+            <h2>No matching posts</h2>
+            <p>Try a different name or keyword to find a community conversation.</p>
+        </div>
+    {% endif %}
 </section>
 {% endblock %}
 
@@ -228,6 +286,25 @@
     const preview = document.querySelector("[data-image-preview]");
     const imagePreview = preview && preview.querySelector("img");
     const counter = document.querySelector("[data-char-count]");
+    const communityFilter = document.querySelector("[data-community-filter]");
+    const communityPosts = Array.from(document.querySelectorAll("[data-community-post-card]"));
+    const communityFilterEmpty = document.querySelector("[data-community-filter-empty]");
+    const communityVisibleCount = document.querySelector("[data-community-visible-count]");
+
+    if (communityFilter && communityPosts.length) {
+        communityFilter.addEventListener("input", () => {
+            const query = communityFilter.value.trim().toLocaleLowerCase();
+            let visible = 0;
+            communityPosts.forEach((post) => {
+                const matches = post.textContent.toLocaleLowerCase().includes(query);
+                post.hidden = !matches;
+                if (matches) visible += 1;
+            });
+            communityVisibleCount.textContent =
+                `${visible} ${visible === 1 ? "post" : "posts"}`;
+            communityFilterEmpty.hidden = visible > 0;
+        });
+    }
 
     const submitAjaxForm = async (form) => {
         const feedback = form.querySelector(".community-feedback");
@@ -235,6 +312,8 @@
         const originalLabel = button.textContent;
         feedback.textContent = "";
         button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+        button.textContent = form.matches("[data-community-post]") ? "Posting..." : "Replying...";
         try {
             const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
             if (!response.ok) {
@@ -452,10 +531,10 @@
             button.disabled = true;
             deleteFeedback.textContent = "";
             try {
-                const response = await fetch(
-                    "{{ url_for('community_delete_post', post_id=post.id) }}",
-                    { method: "POST", headers: { Accept: "application/json" } }
-                );
+                const response = await fetch(menu.dataset.deleteUrl, {
+                    method: "POST",
+                    headers: { Accept: "application/json" },
+                });
                 const result = await readJsonResponse(response);
                 if (!response.ok) {
                     throw new Error(result.error || "Could not delete your post.");

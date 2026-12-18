@@ -30,172 +30,282 @@
 {% block title %}Upload Notes | NoteVault{% endblock %}
 
 {% block content %}
-<!-- CONTROLS: Upload form or file controls on the upload page. -->
-<section class="upload-section">
-    <div class="page-header">
-        <span class="dashboard-tag type-badge">KNOWLEDGE SHARING</span>
-        <h1 class="type-page-title">Upload Academic Notes</h1>
-        <p class="type-subtitle">Share verified study notes, past papers, and lab manuals with RRCE students.</p>
-    </div>
+<section class="upload-section upload-experience">
+    <div class="upload-ambient-shape upload-ambient-shape-one" aria-hidden="true"></div>
+    <div class="upload-ambient-shape upload-ambient-shape-two" aria-hidden="true"></div>
 
-    <!-- CONTROLS: Upload form or file controls on the upload page. -->
-    <div class="upload-card">
-        <!-- CONTROLS: Form content on the upload page. -->
+    <header class="upload-hero">
+        <div class="upload-hero-copy">
+            <span class="upload-eyebrow">
+                <span class="upload-eyebrow-dot" aria-hidden="true"></span>
+                RRCE KNOWLEDGE SHARING
+            </span>
+            <h1 class="type-page-title">Share Your <span>Knowledge</span></h1>
+            <p class="type-subtitle">
+                Upload your notes and help your RRCE community learn and grow together.
+            </p>
+        </div>
+        <div class="upload-hero-art" aria-hidden="true">
+            <span class="upload-art-orbit upload-art-orbit-one"></span>
+            <span class="upload-art-orbit upload-art-orbit-two"></span>
+            <div class="upload-art-sheet upload-art-sheet-back">
+                <span></span><span></span><span></span>
+            </div>
+            <div class="upload-art-sheet upload-art-sheet-front">
+                <svg viewBox="0 0 64 64" fill="none">
+                    <path d="M32 43V15m0 0L21 26m11-11 11 11" stroke="currentColor"
+                          stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M14 39v9a5 5 0 0 0 5 5h26a5 5 0 0 0 5-5v-9"
+                          stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                </svg>
+                <span></span><span></span>
+            </div>
+            <div class="upload-art-book">
+                <svg viewBox="0 0 100 62" fill="none">
+                    <path d="M50 16C39 7 24 7 10 13v36c14-6 29-6 40 3V16Z"
+                          fill="currentColor" fill-opacity=".92"/>
+                    <path d="M50 16c11-9 26-9 40-3v36c-14-6-29-6-40 3V16Z"
+                          fill="currentColor" fill-opacity=".72"/>
+                    <path d="M50 17v35" stroke="#102B50" stroke-opacity=".4" stroke-width="2"/>
+                    <path d="M18 22c8-3 16-3 23 0M18 30c8-3 16-3 23 0M59 22c8-3 16-3 23 0M59 30c8-3 16-3 23 0"
+                          stroke="#3979C9" stroke-opacity=".44" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <span class="upload-art-spark upload-art-spark-one">✦</span>
+            <span class="upload-art-spark upload-art-spark-two">✧</span>
+        </div>
+    </header>
+
+    <div class="upload-card upload-card-premium">
         <form method="POST" enctype="multipart/form-data" id="uploadForm"
               data-curriculum-subject-selects data-strict-cascade>
             {% if request_data %}
                 <input type="hidden" name="request_id" value="{{ request_data.id }}">
             {% endif %}
 
-            <div class="form-section-header">
-                <h3>Academic details</h3>
-                <p>Label this material so students can find it using the study filters.</p>
-            </div>
-
-            <div class="selection-grid upload-metadata-grid">
-                <div class="form-group">
-                    <label for="branchSelect">Branch *</label>
-                    <select id="branchSelect" name="branch" class="form-control" required
-                            data-curriculum-branch>
-                        <option value="" disabled {% if not default_branch %}selected{% endif %}>
-                            Select branch
-                        </option>
-                        {# ITERATES: Shows each branch from branch_options on the upload page. #}
-                        {% for branch in branch_options %}
-                            <option value="{{ branch }}" {% if default_branch == branch %}selected{% endif %}>
-                                {{ branch }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="semesterSelect">Semester *</label>
-                    <select id="semesterSelect" name="semester" class="form-control" required
-                            data-curriculum-semester {% if not default_branch %}disabled{% endif %}>
-                        <option value="" disabled {% if not default_semester %}selected{% endif %}>
-                            Select semester
-                        </option>
-                        {# ITERATES: Shows each semester from semester_options on the upload page. #}
-                        {% for semester in semester_options %}
-                            <option value="{{ semester }}" {% if default_semester == semester %}selected{% endif %}>
-                                {{ semester }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="subjectCodeSelect">Subject *</label>
-                    <select id="subjectCodeSelect" name="subject_code" class="form-control" required
-                            data-curriculum-subject data-placeholder="Select subject"
-                            {% if not default_branch or not default_semester %}disabled{% endif %}>
-                        <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
-                            Select subject
-                        </option>
-                        {# ITERATES: Shows each subject from subject_choices on the upload page. #}
-                        {% for subject in subject_choices %}
-                            <option value="{{ subject.code }}"
-                                {% if selected_subject_code == subject.code %}selected{% endif %}>
-                                {{ subject.code }} - {{ subject.name }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="moduleSelect">Module *</label>
-                    <select id="moduleSelect" name="module_number" class="form-control" required
-                            data-curriculum-module>
-                        <option value="" disabled {% if not selected_module %}selected{% endif %}>
-                            Select module
-                        </option>
-                        {% if selected_subject.value %}
-                            {# ITERATES: Shows each module from selected_subject.value.modules on the upload page. #}
-                            {% for module in selected_subject.value.modules %}
-                                <option value="Module {{ module.number }}"
-                                    {% if selected_module == 'Module ' ~ module.number|string %}selected{% endif %}>
-                                    Module {{ module.number }}{% if module.title %} - {{ module.title }}{% endif %}
-                                </option>
-                            {% endfor %}
-                        {% endif %}
-                        <option value="Full Syllabus"
-                            {% if selected_module == 'Full Syllabus' %}selected{% endif %}>
-                            Full Syllabus
-                        </option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="resourceTypeSelect">Resource type *</label>
-                    <select id="resourceTypeSelect" name="resource_type" class="form-control" required>
-                        <option value="" disabled {% if not selected_resource_type %}selected{% endif %}>
-                            Select resource type
-                        </option>
-                        {# ITERATES: Shows each resource from resource_types on the upload page. #}
-                        {% for resource in resource_types %}
-                            <option value="{{ resource }}"
-                                {% if selected_resource_type == resource %}selected{% endif %}>
-                                {{ resource }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group exam-year-field" id="examYearField" hidden>
-                    <label for="examYearSelect">Exam year (optional)</label>
-                    <select id="examYearSelect" name="exam_year" class="form-control">
-                        <option value="" disabled {% if not selected_exam_year %}selected{% endif %}>
-                            Select exam year
-                        </option>
-                        {# ITERATES: Shows each year from ('2026', '2025', '2024', '2023', '2022') on the upload page. #}
-                        {% for year in ('2026', '2025', '2024', '2023', '2022') %}
-                            <option value="{{ year }}" {% if selected_exam_year == year %}selected{% endif %}>
-                                {{ year }}
-                            </option>
-                        {% endfor %}
-                    </select>
+            <div class="upload-card-heading">
+                <span class="upload-card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"
+                              stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                              stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <div>
+                    <p class="upload-card-kicker">CONTRIBUTE A RESOURCE</p>
+                    <h2>Prepare your upload</h2>
+                    <p>Add the details that help classmates find and use your material.</p>
                 </div>
             </div>
 
-            <div class="form-section-header">
-                <h3>Resource details</h3>
-            </div>
-            <div class="form-group">
-                <label for="titleInput">Title *</label>
-                <input type="text" id="titleInput" name="title" class="form-control"
-                       maxlength="200" required placeholder="e.g. Data Structures - Module 1 Notes">
-            </div>
-            <div class="form-group">
-                <label for="descInput">Description (optional)</label>
-                <textarea id="descInput" name="description" class="form-control" rows="3"
-                          maxlength="2000" placeholder="Topics covered, references, or exam details"></textarea>
-            </div>
-
-            <div class="form-section-header">
-                <h3>PDF or DOCX document</h3>
-                <p>PDF and DOCX documents · Maximum 20 MB. Files upload directly to secure Supabase Storage.</p>
-            </div>
-            <!-- CONTROLS: Div content on the upload page. -->
-            <div class="file-dropzone" id="dropzone">
-                <input type="file" id="pdfFileInput" name="file"
-                       accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                       class="file-input-hidden" required>
-                <!-- CONTROLS: Div content on the upload page. -->
-                <div class="dropzone-content">
-                    <span class="dropzone-icon">📄</span>
-                    <h4>Drop a PDF or DOCX here or <span class="browse-link">browse files</span></h4>
-                    <p class="dropzone-hint">PDF and DOCX documents · Maximum 20 MB</p>
-                    <div id="fileSelectedDisplay" class="file-selected-info" hidden>
-                        <span id="selectedFileName"></span>
-                        <span id="selectedFileSize"></span>
+            <section class="upload-form-section">
+                <div class="upload-section-heading">
+                    <span class="upload-section-number">01</span>
+                    <div>
+                        <h3>Academic details</h3>
+                        <p>Choose where this material belongs in the RRCE curriculum.</p>
                     </div>
                 </div>
-            </div>
-            <div class="upload-progress" id="uploadProgress" hidden>
-                <div class="upload-progress-track">
-                    <div class="upload-progress-fill" id="uploadProgressFill"></div>
-                </div>
-                <span id="uploadProgressLabel" role="status" aria-live="polite">0%</span>
-            </div>
 
-            <div class="contributor-notice-box">
-                <span>ℹ️</span>
+                <div class="selection-grid upload-metadata-grid">
+                    <div class="form-group">
+                        <label class="upload-field-label" for="branchSelect">
+                            <span aria-hidden="true">⌂</span> Branch *
+                        </label>
+                        <select id="branchSelect" name="branch" class="form-control" required
+                                data-curriculum-branch>
+                            <option value="" disabled {% if not default_branch %}selected{% endif %}>
+                                Select branch
+                            </option>
+                            {% for branch in branch_options %}
+                                <option value="{{ branch }}" {% if default_branch == branch %}selected{% endif %}>
+                                    {{ branch }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="upload-field-label" for="semesterSelect">
+                            <span aria-hidden="true">◷</span> Semester *
+                        </label>
+                        <select id="semesterSelect" name="semester" class="form-control" required
+                                data-curriculum-semester {% if not default_branch %}disabled{% endif %}>
+                            <option value="" disabled {% if not default_semester %}selected{% endif %}>
+                                Select semester
+                            </option>
+                            {% for semester in semester_options %}
+                                <option value="{{ semester }}" {% if default_semester == semester %}selected{% endif %}>
+                                    {{ semester }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="upload-field-label" for="subjectCodeSelect">
+                            <span aria-hidden="true">▤</span> Subject *
+                        </label>
+                        <select id="subjectCodeSelect" name="subject_code" class="form-control" required
+                                data-curriculum-subject data-placeholder="Select subject"
+                                {% if not default_branch or not default_semester %}disabled{% endif %}>
+                            <option value="" disabled {% if not selected_subject_code %}selected{% endif %}>
+                                Select subject
+                            </option>
+                            {% for subject in subject_choices %}
+                                <option value="{{ subject.code }}"
+                                    {% if selected_subject_code == subject.code %}selected{% endif %}>
+                                    {{ subject.code }} - {{ subject.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="upload-field-label" for="moduleSelect">
+                            <span aria-hidden="true">▥</span> Module *
+                        </label>
+                        <select id="moduleSelect" name="module_number" class="form-control" required
+                                data-curriculum-module>
+                            <option value="" disabled {% if not selected_module %}selected{% endif %}>
+                                Select module
+                            </option>
+                            {% if selected_subject.value %}
+                                {% for module in selected_subject.value.modules %}
+                                    <option value="Module {{ module.number }}"
+                                        {% if selected_module == 'Module ' ~ module.number|string %}selected{% endif %}>
+                                        Module {{ module.number }}{% if module.title %} - {{ module.title }}{% endif %}
+                                    </option>
+                                {% endfor %}
+                            {% endif %}
+                            <option value="Full Syllabus"
+                                {% if selected_module == 'Full Syllabus' %}selected{% endif %}>
+                                Full Syllabus
+                            </option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="upload-field-label" for="resourceTypeSelect">
+                            <span aria-hidden="true">▧</span> Resource type *
+                        </label>
+                        <select id="resourceTypeSelect" name="resource_type" class="form-control" required>
+                            <option value="" disabled {% if not selected_resource_type %}selected{% endif %}>
+                                Select resource type
+                            </option>
+                            {% for resource in resource_types %}
+                                <option value="{{ resource }}"
+                                    {% if selected_resource_type == resource %}selected{% endif %}>
+                                    {{ resource }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group exam-year-field" id="examYearField" hidden>
+                        <label class="upload-field-label" for="examYearSelect">
+                            <span aria-hidden="true">▦</span> Exam year (optional)
+                        </label>
+                        <select id="examYearSelect" name="exam_year" class="form-control">
+                            <option value="" disabled {% if not selected_exam_year %}selected{% endif %}>
+                                Select exam year
+                            </option>
+                            {% for year in ('2026', '2025', '2024', '2023', '2022') %}
+                                <option value="{{ year }}" {% if selected_exam_year == year %}selected{% endif %}>
+                                    {{ year }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <section class="upload-form-section">
+                <div class="upload-section-heading">
+                    <span class="upload-section-number">02</span>
+                    <div>
+                        <h3>Resource details</h3>
+                        <p>Give your document a clear, descriptive title.</p>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="upload-field-label" for="titleInput">
+                        <span aria-hidden="true">T</span> Title *
+                    </label>
+                    <input type="text" id="titleInput" name="title" class="form-control"
+                           maxlength="200" required placeholder="e.g. Data Structures - Module 1 Notes">
+                </div>
+                <div class="form-group">
+                    <label class="upload-field-label" for="descInput">
+                        <span aria-hidden="true">≡</span> Description (optional)
+                    </label>
+                    <textarea id="descInput" name="description" class="form-control" rows="3"
+                              maxlength="2000" placeholder="Topics covered, references, or exam details"></textarea>
+                </div>
+            </section>
+
+            <section class="upload-form-section upload-file-section">
+                <div class="upload-section-heading">
+                    <span class="upload-section-number">03</span>
+                    <div>
+                        <h3>Your document</h3>
+                        <p>PDF or DOCX · Maximum 20 MB · Securely uploaded to Supabase Storage</p>
+                    </div>
+                </div>
+
+                <div class="file-dropzone upload-dropzone" id="dropzone" role="button" tabindex="0"
+                     aria-controls="pdfFileInput" aria-describedby="uploadFileHint">
+                    <input type="file" id="pdfFileInput" name="file"
+                           accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                           class="file-input-hidden" required>
+                    <span class="upload-cloud-icon" aria-hidden="true">
+                        <svg viewBox="0 0 72 64" fill="none">
+                            <path d="M20 49h33a13 13 0 0 0 1-26 19 19 0 0 0-36-3 15 15 0 0 0 2 29Z"
+                                  fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2.4"/>
+                            <path d="M36 43V27m0 0-7 7m7-7 7 7" stroke="currentColor"
+                                  stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </span>
+                    <h4>Drag &amp; Drop Your Files Here</h4>
+                    <p id="uploadFileHint">or click to browse your device</p>
+                    <span class="upload-dropzone-formats">PDF or DOCX <span>·</span> Up to 20 MB</span>
+                </div>
+
+                <div id="fileSelectedDisplay" class="file-preview-card" hidden>
+                    <span class="file-preview-icon" aria-hidden="true">
+                        <svg viewBox="0 0 28 32" fill="none">
+                            <path d="M5 2h12l7 7v20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"
+                                  fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.8"/>
+                            <path d="M17 2v7h7M8 16h10M8 21h10M8 26h6" stroke="currentColor"
+                                  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </span>
+                    <div class="file-preview-copy">
+                        <strong id="selectedFileName"></strong>
+                        <span><span id="selectedFileType"></span> · <span id="selectedFileSize"></span></span>
+                        <a id="pdfPreviewLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
+                            Preview PDF
+                        </a>
+                    </div>
+                    <button type="button" class="file-remove-button" id="removeSelectedFile"
+                            aria-label="Remove selected file">
+                        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                            <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8"
+                                  stroke-linecap="round"/>
+                        </svg>
+                        Remove
+                    </button>
+                </div>
+
+                <div class="upload-progress" id="uploadProgress" hidden>
+                    <div class="upload-progress-track">
+                        <div class="upload-progress-fill" id="uploadProgressFill"></div>
+                    </div>
+                    <div class="upload-progress-details">
+                        <span id="uploadProgressMessage">Preparing secure upload...</span>
+                        <strong id="uploadProgressLabel">0%</strong>
+                    </div>
+                </div>
+                <div class="upload-status" id="uploadStatus" role="status" aria-live="polite" hidden></div>
+            </section>
+
+            <div class="contributor-notice-box upload-contributor-notice">
+                <span class="upload-notice-icon" aria-hidden="true">✦</span>
                 <div>
                     <strong>Contributing as {{ user.full_name }}</strong>
                     <p>Your document uploads directly from your browser. Study tools are available when extracted document text is present.</p>
@@ -204,10 +314,27 @@
 
             <div class="upload-action-row">
                 <button type="submit" id="submitBtn" class="primary-btn type-button upload-submit-btn">
-                    Verify &amp; Upload Document
+                    <span id="submitBtnLabel">Upload My Notes</span>
+                    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="M4 10h12m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
                 </button>
             </div>
         </form>
+
+        <section class="upload-success-state" id="uploadSuccessState" tabindex="-1" hidden>
+            <span class="upload-success-check" aria-hidden="true">
+                <svg viewBox="0 0 48 48" fill="none">
+                    <path d="m13 24 7 7 15-16" stroke="currentColor" stroke-width="4"
+                          stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </span>
+            <p class="upload-card-kicker">COMMUNITY CONTRIBUTION COMPLETE</p>
+            <h2>Your Notes Have Been Shared!</h2>
+            <p>Thank you for contributing to the NoteVault community.</p>
+            <span class="upload-success-redirect">Opening your shared resource...</span>
+        </section>
     </div>
 </section>
 {% endblock %}
@@ -215,5 +342,5 @@
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
 <script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
-<script src="{{ url_for('static', filename='js/upload.js', v='20mb') }}"></script>
+<script src="{{ url_for('static', filename='js/upload.js', v='upload-progress-v1') }}"></script>
 {% endblock %}

@@ -5,12 +5,17 @@ import logging
 import os
 import uuid
 from threading import Lock
+from time import time
 
 from werkzeug.utils import secure_filename
 
 
 # CONTROLS: Stores the storage bucket name value for this module.
 STORAGE_BUCKET_NAME = "study-materials"
+# CONTROLS: Stores the public avatar bucket name for this module.
+AVATAR_BUCKET_NAME = "avatars"
+# CONTROLS: Stores the maximum profile avatar size.
+MAX_AVATAR_FILE_SIZE_BYTES = 2 * 1024 * 1024
 # CONTROLS: Stores the signed url ttl seconds value for this module.
 SIGNED_URL_TTL_SECONDS = 3600
 # CONTROLS: Stores the maximum accepted document size for this module.
@@ -193,6 +198,50 @@ def _bucket_exists(client, bucket_name):
 def _ensure_bucket(client, bucket_name):
     if not _bucket_exists(client, bucket_name):
         client.storage.create_bucket(bucket_name, options={"public": True})
+
+
+# CONTROLS: Uploads a validated profile avatar to the public avatars bucket.
+def upload_avatar(user_id, file_name, file_bytes, content_type):
+    try:
+        profile_user_id = str(uuid.UUID(str(user_id)))
+    except (TypeError, ValueError, AttributeError) as error:
+        raise ValueError("A valid Supabase user profile is required.") from error
+
+    safe_name = secure_filename(str(file_name or "").strip())
+    extension = os.path.splitext(safe_name)[1].lower()
+    allowed_types = {
+        ".png": ("image/png", b"\x89PNG\r\n\x1a\n"),
+        ".jpg": ("image/jpeg", b"\xff\xd8\xff"),
+        ".jpeg": ("image/jpeg", b"\xff\xd8\xff"),
+        ".webp": ("image/webp", b"RIFF"),
+    }
+    image_type = allowed_types.get(extension)
+    if not image_type or content_type != image_type[0]:
+        raise ValueError("Choose a PNG, JPG, JPEG, or WEBP image.")
+    if not isinstance(file_bytes, bytes) or not file_bytes:
+        raise ValueError("The selected avatar image is empty or invalid.")
+    if len(file_bytes) > MAX_AVATAR_FILE_SIZE_BYTES:
+        raise ValueError("Avatar images must be 2 MB or smaller.")
+    if not file_bytes.startswith(image_type[1]):
+        raise ValueError("The selected file is not a valid image.")
+    if extension == ".webp" and file_bytes[8:12] != b"WEBP":
+        raise ValueError("The selected file is not a valid WEBP image.")
+
+    object_path = f"{profile_user_id}/avatar{extension}"
+    client = _client()
+    _ensure_bucket(client, AVATAR_BUCKET_NAME)
+    bucket = client.storage.from_(AVATAR_BUCKET_NAME)
+    bucket.upload(
+        object_path,
+        file_bytes,
+        {
+            "content-type": content_type,
+            "upsert": "true",
+            "cache-control": "3600",
+        },
+    )
+    public_url = bucket.get_public_url(object_path)
+    return f"{public_url}?v={int(time() * 1000)}"
 
 
 # CONTROLS: Reads the temporary file URL from a Supabase response.

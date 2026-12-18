@@ -6,70 +6,233 @@
 {% block title %}Complete Your Profile | NoteVault{% endblock %}
 
 {% block content %}
-<!-- CONTROLS: Account form on the onboarding page. -->
-<section class="auth-section onboarding-section">
-    <!-- CONTROLS: Account form on the onboarding page. -->
-    <div class="auth-card onboarding-card">
-        <span class="dashboard-tag">ONE-TIME SETUP</span>
-        <h1>Complete your profile</h1>
-        <p>Tell us a little about your studies. You’ll only need to do this once.</p>
+<section class="auth-section onboarding-section onboarding-experience">
+    <aside class="onboarding-showcase" aria-labelledby="onboardingWelcome">
+        <div class="onboarding-ambient" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+            <span></span>
+        </div>
 
-        <!-- CONTROLS: Form content on the onboarding page. -->
-        <form method="post" action="{{ url_for('onboarding') }}">
-            <input type="hidden" name="user_id" value="{{ user_id or '' }}">
-            <input type="hidden" name="email" value="{{ email or '' }}">
-            <input type="hidden" name="onboarding_session_token"
-                   value="{{ onboarding_session_token }}">
-            <div class="form-group">
-                <label for="onboardingName">Full Name</label>
-                <input id="onboardingName" name="full_name" type="text" maxlength="100"
-                       autocomplete="name" value="{{ request.form.get('full_name', full_name) }}" required>
+        <a class="onboarding-brand" href="{{ url_for('home') }}">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
+                      stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
+                      stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <span>NoteVault</span>
+        </a>
+
+        <div class="onboarding-welcome-copy">
+            <span class="onboarding-eyebrow">YOUR ACADEMIC COMPANION</span>
+            <h1 id="onboardingWelcome">Let's Complete Your Profile</h1>
+            <p>Just a few details to personalise your NoteVault academic experience.</p>
+        </div>
+
+        <div class="onboarding-cap-illustration" aria-hidden="true">
+            <svg viewBox="0 0 440 330" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <linearGradient id="onboardingCapTop" x1="86" y1="117" x2="349" y2="214"
+                                    gradientUnits="userSpaceOnUse">
+                        <stop stop-color="#FFFFFF"/>
+                        <stop offset="1" stop-color="#B9D9F6"/>
+                    </linearGradient>
+                    <linearGradient id="onboardingCapSide" x1="202" y1="191" x2="274" y2="276"
+                                    gradientUnits="userSpaceOnUse">
+                        <stop stop-color="#75AFE8"/>
+                        <stop offset="1" stop-color="#3979C9"/>
+                    </linearGradient>
+                    <radialGradient id="onboardingCapGlow" cx="0" cy="0" r="1"
+                                    gradientTransform="matrix(0 120 -170 0 216 181)"
+                                    gradientUnits="userSpaceOnUse">
+                        <stop stop-color="#75AFE8" stop-opacity=".45"/>
+                        <stop offset="1" stop-color="#75AFE8" stop-opacity="0"/>
+                    </radialGradient>
+                </defs>
+                <ellipse cx="220" cy="190" rx="178" ry="118" fill="url(#onboardingCapGlow)"/>
+                <circle cx="335" cy="93" r="44" stroke="#D9EBFC" stroke-opacity=".3"/>
+                <circle cx="335" cy="93" r="29" fill="#FFFFFF" fill-opacity=".08"/>
+
+                <g class="onboarding-cap-book">
+                    <path d="M92 235c36-18 71-15 109 4v45c-38-19-73-22-109-4v-45Z"
+                          fill="#D9EBFC" fill-opacity=".18" stroke="#FFFFFF" stroke-opacity=".62"
+                          stroke-width="2"/>
+                    <path d="M201 239c38-19 73-22 109-4v45c-36-18-71-15-109 4v-45Z"
+                          fill="#FFFFFF" fill-opacity=".12" stroke="#FFFFFF" stroke-opacity=".62"
+                          stroke-width="2"/>
+                    <path d="M201 239v45" stroke="#FFFFFF" stroke-opacity=".72" stroke-width="2"/>
+                    <path d="M111 250c25-9 48-7 72 4m-72 10c25-9 48-7 72 4m37-18c24-11 47-13 72-4m-72 14c24-11 47-13 72-4"
+                          stroke="#A8D4FF" stroke-width="3" stroke-linecap="round"/>
+                </g>
+
+                <g class="onboarding-cap">
+                    <path d="m83 132 137-57 137 57-137 57-137-57Z"
+                          fill="url(#onboardingCapTop)" stroke="#FFFFFF" stroke-opacity=".76"
+                          stroke-width="2"/>
+                    <path d="M136 154v57c46 29 99 29 168 0v-57l-84 35-84-35Z"
+                          fill="url(#onboardingCapSide)"/>
+                    <path d="m357 133 2 88" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+                    <circle cx="359" cy="227" r="9" fill="#D9EBFC"/>
+                    <path d="M359 227c-9 8-12 20-7 29 6 9 18 11 26 4"
+                          stroke="#D9EBFC" stroke-width="3" stroke-linecap="round"/>
+                </g>
+
+                <path class="onboarding-cap-spark onboarding-cap-spark-one"
+                      d="m86 88 5 12 12 5-12 5-5 12-5-12-12-5 12-5 5-12Z" fill="#FFFFFF"/>
+                <circle class="onboarding-cap-spark onboarding-cap-spark-two"
+                        cx="317" cy="247" r="5" fill="#A8D4FF"/>
+                <path d="m394 174 5 5m-5 0 5-5" stroke="#D9EBFC" stroke-width="2"
+                      stroke-linecap="round"/>
+            </svg>
+        </div>
+
+        <div class="onboarding-showcase-note">
+            <span class="onboarding-showcase-mark">01</span>
+            <span>A thoughtful first step toward your academic hub.</span>
+        </div>
+    </aside>
+
+    <div class="onboarding-form-panel">
+        <div class="auth-card onboarding-card onboarding-card-premium">
+            <span class="onboarding-card-tag">ONE-TIME SETUP</span>
+            <h2>Your academic details</h2>
+            <p class="onboarding-card-intro">Tell us a little about your studies. You’ll only need to do this once.</p>
+
+            <div class="onboarding-progress" aria-label="Profile completion">
+                <div class="onboarding-progress-heading">
+                    <span>Profile completion</span>
+                    <strong data-profile-progress-label>0%</strong>
+                </div>
+                <div class="onboarding-progress-track" role="progressbar"
+                     aria-label="Required profile details completed"
+                     aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+                     data-profile-progress>
+                    <span data-profile-progress-fill></span>
+                </div>
+                <span class="onboarding-progress-detail" data-profile-progress-detail>
+                    0 of 4 required details complete
+                </span>
             </div>
 
-            <div class="form-group">
-                <label for="onboardingBranch">Branch</label>
-                <select id="onboardingBranch" name="branch" required>
-                    <option value="">Select your branch</option>
-                    {# ITERATES: Shows each branch from branches on the onboarding page. #}
-                    {% for branch in branches %}
-                        <option value="{{ branch.code }}"
-                                {% if request.form.get('branch') == branch.code %}selected{% endif %}>
-                            {{ branch.code }} — {{ branch.name }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
+            <form method="post" action="{{ url_for('onboarding') }}"
+                  data-profile-onboarding>
+                <input type="hidden" name="user_id" value="{{ user_id or '' }}">
+                <input type="hidden" name="email" value="{{ email or '' }}">
+                <input type="hidden" name="onboarding_session_token"
+                       value="{{ onboarding_session_token }}">
 
-            <div class="form-group">
-                <label for="onboardingSemester">Semester</label>
-                <select id="onboardingSemester" name="semester" required>
-                    <option value="">Select your semester</option>
-                    {# ITERATES: Shows each semester from semester_options on the onboarding page. #}
-                    {% for semester in semester_options %}
-                        <option value="{{ semester }}"
-                                {% if request.form.get('semester') == semester|string %}selected{% endif %}>
-                            Sem {{ semester }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
+                <div class="form-group onboarding-field">
+                    <label for="onboardingName">
+                        <span class="onboarding-field-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <circle cx="12" cy="8" r="3.3" stroke="currentColor" stroke-width="1.7"/>
+                                <path d="M5.5 20c.5-3.6 2.7-5.5 6.5-5.5s6 1.9 6.5 5.5"
+                                      stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                            </svg>
+                        </span>
+                        <span>Full Name</span>
+                    </label>
+                    <input id="onboardingName" name="full_name" type="text" maxlength="100"
+                           autocomplete="name" value="{{ request.form.get('full_name', full_name) }}"
+                           aria-describedby="onboardingNameHint" data-profile-required required>
+                    <small id="onboardingNameHint">Use the name you’d like your academic community to see.</small>
+                </div>
 
-            <div class="form-group">
-                <label for="onboardingSection">Section</label>
-                <select id="onboardingSection" name="section" required>
-                    <option value="">Select your section</option>
-                    {# ITERATES: Shows each section from section_options on the onboarding page. #}
-                    {% for section in section_options %}
-                        <option value="{{ section }}"
-                                {% if request.form.get('section') == section %}selected{% endif %}>
-                            {{ section }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
+                <div class="form-group onboarding-field">
+                    <label for="onboardingBranch">
+                        <span class="onboarding-field-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M4 20h16M6 20V8l6-4 6 4v12M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 20v-3h4v3"
+                                      stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                                      stroke-linejoin="round"/>
+                            </svg>
+                        </span>
+                        <span>Branch</span>
+                    </label>
+                    <select id="onboardingBranch" name="branch" aria-describedby="onboardingBranchHint"
+                            data-profile-required required>
+                        <option value="">Select your branch</option>
+                        {% for branch in branches %}
+                            <option value="{{ branch.code }}"
+                                    {% if request.form.get('branch') == branch.code %}selected{% endif %}>
+                                {{ branch.code }} — {{ branch.name }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                    <small id="onboardingBranchHint">Choose your RRCE department.</small>
+                </div>
 
-            <button type="submit" class="auth-submit">Save Profile &amp; Continue</button>
-        </form>
+                <div class="form-group onboarding-field">
+                    <label for="onboardingSemester">
+                        <span class="onboarding-field-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
+                                      stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                                <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
+                                      stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                            </svg>
+                        </span>
+                        <span>Semester</span>
+                    </label>
+                    <select id="onboardingSemester" name="semester" aria-describedby="onboardingSemesterHint"
+                            data-profile-required required>
+                        <option value="">Select your semester</option>
+                        {% for semester in semester_options %}
+                            <option value="{{ semester }}"
+                                    {% if request.form.get('semester') == semester|string %}selected{% endif %}>
+                                Sem {{ semester }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                    <small id="onboardingSemesterHint">Select your current semester.</small>
+                </div>
+
+                <div class="form-group onboarding-field">
+                    <label for="onboardingSection">
+                        <span class="onboarding-field-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"
+                                      stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                            </svg>
+                        </span>
+                        <span>Section</span>
+                    </label>
+                    <select id="onboardingSection" name="section" aria-describedby="onboardingSectionHint"
+                            data-profile-required required>
+                        <option value="">Select your section</option>
+                        {% for section in section_options %}
+                            <option value="{{ section }}"
+                                    {% if request.form.get('section') == section %}selected{% endif %}>
+                                {{ section }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                    <small id="onboardingSectionHint">Choose your assigned section.</small>
+                </div>
+
+                <p class="onboarding-submit-status" data-profile-submit-status aria-live="polite"></p>
+                <button type="submit" class="auth-submit onboarding-submit" data-profile-submit>
+                    <span data-profile-submit-label>Save My Profile</span>
+                    <span class="onboarding-submit-spinner" aria-hidden="true"></span>
+                </button>
+            </form>
+            <p class="onboarding-security-note">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path d="M10 2.5 16 5v4.7c0 3.8-2.5 6.4-6 7.8-3.5-1.4-6-4-6-7.8V5l6-2.5Z"
+                          stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+                    <path d="m7.5 10 1.7 1.7 3.5-3.5"
+                          stroke="currentColor" stroke-width="1.4" stroke-linecap="round"
+                          stroke-linejoin="round"/>
+                </svg>
+                Your details are used to personalise your NoteVault experience.
+            </p>
+        </div>
     </div>
 </section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/onboarding.js') }}" defer></script>
 {% endblock %}
