@@ -2292,18 +2292,34 @@ def dashboard():
         # CONTROLS: Stores the contributor error value for the dashboard workflow.
         contributor_error = "Top contributors are temporarily unavailable."
 
-    # CONTROLS: Stores the syllabus progress value for the dashboard workflow.
-    syllabus_progress = {"completed": 0, "total": 0, "percent": 0}
-    if user is not None and not isinstance(user, dict):
-        try:
-            # CONTROLS: Stores the syllabus progress value for the dashboard workflow.
-            syllabus_progress = syllabus_completion_for_user(user)
-        except Exception as exc:
-            app.logger.exception(
-                "Could not load dashboard syllabus activity (%s)",
-                type(exc).__name__,
-            )
-            db.session.rollback()
+    total_uploads_count = 0
+    try:
+        total_uploads_count = Note.query.count()
+    except Exception as exc:
+        app.logger.exception(
+            "Could not load total dashboard uploads (%s)",
+            type(exc).__name__,
+        )
+        db.session.rollback()
+
+    ai_ready_notes_count = 0
+    try:
+        ai_ready_notes_count = Note.query.filter(
+            Note.is_verified.is_(True),
+            Note.content_type.in_(
+                (
+                    "application/pdf",
+                    "application/vnd.openxmlformats-officedocument."
+                    "wordprocessingml.document",
+                )
+            ),
+        ).count()
+    except Exception as exc:
+        app.logger.exception(
+            "Could not load AI-ready dashboard notes (%s)",
+            type(exc).__name__,
+        )
+        db.session.rollback()
 
     return render_template(
         "dashboard.html",
@@ -2312,9 +2328,10 @@ def dashboard():
         my_notes=my_notes,
         my_uploads_count=my_uploads_count,
         available_notes_count=available_notes_count,
+        total_uploads_count=total_uploads_count,
+        ai_ready_notes_count=ai_ready_notes_count,
         top_contributors=top_contributors,
         contributor_error=contributor_error,
-        syllabus_progress=syllabus_progress,
     )
 
 
@@ -3164,22 +3181,104 @@ def load_ai_note(note_id):
         # CONTROLS: Stores the record value for the load ai note workflow.
         record = get_note_record(note.id)
     except Exception:
-        app.logger.exception("Could not load note %s from Supabase", note.id)
-        return None, None, (
-            jsonify({"error": "Could not load this document from Supabase."}),
-            503,
+        app.logger.warning(
+            "Optional AI cache read failed for note %s; loading its source file.",
+            note.id,
+            exc_info=True,
         )
-    if not record:
-        return None, None, (
-            jsonify({"error": "This document is not available in Supabase."}),
-            404,
-        )
-    if not str(record.get("extracted_text") or "").strip():
+        record = None
+
+    cached_record = record if isinstance(record, dict) else {}
+    if not str(cached_record.get("extracted_text") or "").strip():
+        try:
+            metadata = extract_document_text(
+                note.file_path,
+                note.original_filename,
+            )
+        except Exception:
+            app.logger.exception("Could not load source file for AI note %s", note.id)
+            return None, None, (
+                jsonify({
+                    "error": "Could not retrieve this document for AI study tools. "
+                    "Please try again later."
+                }),
+                503,
+            )
+        extracted_text = str(metadata.get("extracted_text") or "").strip()
+        if not extracted_text:
+            return None, None, (
+                jsonify({"error": "This document has no extractable text."}),
+                422,
+            )
+        cached_record = {
+            **cached_record,
+            "file_hash": (
+                cached_record.get("file_hash")
+                or metadata.get("file_hash")
+                or note.file_hash
+            ),
+            "extracted_text": extracted_text,
+        }
+    if not str(cached_record.get("extracted_text") or "").strip():
         return None, None, (
             jsonify({"error": "This document has no extractable text."}),
             422,
         )
-    return note, record, None
+    cached_record.setdefault("file_hash", note.file_hash)
+    return note, cached_record, None
+
+
+def _cached_flashcards(value, note_id):
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            app.logger.warning(
+                "Stored flashcards for note %s are invalid JSON; regenerating.",
+                note_id,
+            )
+            return None
+    if isinstance(value, dict):
+        value = value.get("flashcards")
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(
+            not isinstance(card, dict)
+            or not isinstance(card.get("question") or card.get("front"), str)
+            or not (card.get("question") or card.get("front")).strip()
+            or not isinstance(card.get("answer") or card.get("back"), str)
+            or not (card.get("answer") or card.get("back")).strip()
+            for card in value
+        )
+    ):
+        app.logger.warning(
+            "Stored flashcards for note %s have an invalid shape; regenerating.",
+            note_id,
+        )
+        return None
+    return [
+        {
+            "question": (card.get("question") or card.get("front")).strip(),
+            "answer": (card.get("answer") or card.get("back")).strip(),
+        }
+        for card in value
+    ]
+
+
+def _is_structured_summary(value):
+    if not isinstance(value, str) or not value.strip():
+        return False
+    headings = {
+        line.strip().lstrip("#").strip().rstrip(":").casefold()
+        for line in value.splitlines()
+    }
+    has_key_sections = {"key concepts", "important details"}.issubset(headings)
+    has_bullets = any(
+        re.match(r"^\s*(?:[-*•]|\d+[.)])\s+", line)
+        for line in value.splitlines()
+    )
+    return has_key_sections and has_bullets
 
 
 
@@ -3194,8 +3293,9 @@ def api_note_summary(note_id):
     note, record, error_response = load_ai_note(note_id)
     if error_response:
         return error_response
-    if record.get("summary_text"):
-        return jsonify({"summary": record["summary_text"], "cached": True})
+    summary_text = record.get("summary_text")
+    if _is_structured_summary(summary_text):
+        return jsonify({"summary": summary_text.strip(), "cached": True})
     try:
         # CONTROLS: Stores the summary value for the api note summary workflow.
         summary = generate_summary(record["extracted_text"])
@@ -3221,15 +3321,9 @@ def api_note_flashcards(note_id):
         return error_response
     if record.get("flashcards_json"):
         # CONTROLS: Stores the flashcards value for the api note flashcards workflow.
-        flashcards = record["flashcards_json"]
-        if isinstance(flashcards, str):
-            try:
-                # CONTROLS: Stores the flashcards value for the api note flashcards workflow.
-                flashcards = json.loads(flashcards)
-            except json.JSONDecodeError:
-                app.logger.exception("Stored flashcards for note %s are invalid JSON", note.id)
-                return jsonify({"error": "Saved flashcards are invalid. Please retry."}), 500
-        return jsonify({"flashcards": flashcards, "cached": True})
+        flashcards = _cached_flashcards(record["flashcards_json"], note.id)
+        if flashcards is not None:
+            return jsonify({"flashcards": flashcards, "cached": True})
     try:
         # CONTROLS: Stores the flashcards value for the api note flashcards workflow.
         flashcards = generate_flashcards(record["extracted_text"])

@@ -87,6 +87,31 @@ class NoteRepositoryContributorTests(unittest.TestCase):
         self.assertIsInstance(record["is_active"], bool)
         self.assertNotIn("drive_file_id", record)
 
+    def test_cache_read_failure_returns_empty_optional_content(self):
+        with patch.object(
+            note_repository,
+            "_client",
+            side_effect=RuntimeError("cache unavailable"),
+        ):
+            result = note_repository.find_cached_content("a" * 64)
+
+        self.assertEqual(
+            result,
+            {"summary_text": None, "flashcards_json": None},
+        )
+
+    def test_cache_write_failure_does_not_raise(self):
+        with patch.object(
+            note_repository,
+            "_client",
+            side_effect=RuntimeError("cache unavailable"),
+        ):
+            note_repository.update_cached_content(
+                "a" * 64,
+                "summary_text",
+                "Generated summary",
+            )
+
     def test_leaderboard_counts_only_real_active_note_records(self):
         self.query.execute.return_value = SimpleNamespace(data=[
             {

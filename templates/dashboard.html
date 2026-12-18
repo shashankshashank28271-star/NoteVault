@@ -1,4 +1,4 @@
-{# Student dashboard, uploads, syllabus progress, and contributors. #}
+{# Student dashboard, recent AI study tools, uploads, and contributors. #}
 {# Changes here can affect the main signed-in landing page. #}
 
 {% extends "base.html" %}
@@ -25,14 +25,8 @@
 {% set recent_notes = recent_notes|default([], true) %}
 {# STORES: The top contributors value used by the dashboard page template. #}
 {% set top_contributors = top_contributors|default([], true) %}
-{# STORES: The syllabus progress value used by the dashboard page template. #}
-{% set syllabus_progress = syllabus_progress|default({}, true) %}
-
 <!-- CONTROLS: Dashboard panel on the dashboard page. -->
 <section class="dashboard dashboard-premium">
-    {% set module_total = syllabus_progress.total|default(0, true)|int %}
-    {% set modules_completed = syllabus_progress.completed|default(0, true)|int %}
-    {% set module_percent = syllabus_progress.percent|default(0, true)|int %}
     <div class="dashboard-atmosphere" aria-hidden="true"></div>
 
     <header class="dashboard-header dashboard-welcome" data-dashboard-reveal>
@@ -149,76 +143,69 @@
         <article class="dashboard-stat-card" data-dashboard-reveal>
             <span class="dashboard-stat-icon" aria-hidden="true">
                 <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
-                    <path d="M3 19.5h18M5 19V9l7-5 7 5v10M9 19v-6h6v6"
+                    <path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"
                           stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
                           stroke-linejoin="round"/>
                 </svg>
             </span>
-            <span class="dashboard-stat-value" data-dashboard-counter="{{ module_total }}"
-                  aria-label="{{ module_total }}">{{ module_total }}</span>
-            <strong>Syllabus Modules</strong>
-            <small>Modules in your branch</small>
+            <span class="dashboard-stat-value" data-dashboard-counter="{{ total_uploads_count|default(0, true)|int }}"
+                  aria-label="{{ total_uploads_count|default(0, true)|int }}">{{ total_uploads_count|default(0, true)|int }}</span>
+            <strong>Total Uploads</strong>
+            <small>All notes uploaded to NoteVault</small>
         </article>
         <article class="dashboard-stat-card" data-dashboard-reveal>
             <span class="dashboard-stat-icon" aria-hidden="true">
-                <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
-                    <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/>
-                    <path d="m8 12.5 2.5 2.5L16.5 9" stroke="currentColor" stroke-width="1.8"
-                          stroke-linecap="round" stroke-linejoin="round"/>
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
+                          stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
+                          stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                 </svg>
             </span>
-            <span class="dashboard-stat-value" data-dashboard-counter="{{ modules_completed }}"
-                  aria-label="{{ modules_completed }}">{{ modules_completed }}</span>
-            <strong>Completed Modules</strong>
-            <small>Marked complete by you</small>
+            <span class="dashboard-stat-value" data-dashboard-counter="{{ ai_ready_notes_count|default(0, true)|int }}"
+                  aria-label="{{ ai_ready_notes_count|default(0, true)|int }}">{{ ai_ready_notes_count|default(0, true)|int }}</span>
+            <strong>AI-Ready Notes</strong>
+            <small>Verified PDFs and DOCX files</small>
         </article>
     </section>
 
     <div class="dashboard-overview-grid">
-        <section class="dashboard-panel dashboard-progress-panel" aria-labelledby="syllabusProgressHeading"
-                 data-dashboard-reveal>
+        <section class="dashboard-panel dashboard-quick-study-panel"
+                 aria-labelledby="quickStudyHeading" data-dashboard-reveal>
             <div class="dashboard-panel-heading">
                 <div>
-                    <span class="dashboard-section-kicker">YOUR ACADEMIC JOURNEY</span>
-                    <h2 id="syllabusProgressHeading">Syllabus progress</h2>
+                    <span class="dashboard-section-kicker">ONE-CLICK STUDY TOOLS</span>
+                    <h2 id="quickStudyHeading">Recently Viewed / Quick AI Study</h2>
                 </div>
-                <a href="{{ url_for('syllabus') }}" class="dashboard-panel-link">Open syllabus →</a>
+                <a href="{{ url_for('find_notes') }}" class="dashboard-panel-link">Find notes →</a>
             </div>
-            <div class="dashboard-progress-layout">
-                <div class="dashboard-progress-ring" role="progressbar"
-                     aria-label="Syllabus completion"
-                     aria-valuenow="{{ module_percent }}" aria-valuemin="0" aria-valuemax="100"
-                     aria-valuetext="{{ module_percent }}% completed"
-                     data-dashboard-ring="{{ module_percent }}">
-                    <svg viewBox="0 0 120 120" aria-hidden="true">
-                        <circle class="dashboard-progress-ring-track" cx="60" cy="60" r="50"/>
-                        <circle class="dashboard-progress-ring-value" cx="60" cy="60" r="50"
-                                stroke-dasharray="314.16"
-                                stroke-dashoffset="{{ 314.16 - (314.16 * module_percent / 100) }}"/>
-                    </svg>
-                    <span><strong>{{ module_percent }}%</strong><small>completed</small></span>
+            <p class="dashboard-quick-study-intro">Open a recent verified note and start studying with AI.</p>
+            {% if recent_notes %}
+                <div class="dashboard-quick-study-list">
+                    {% for note in recent_notes[:3] %}
+                        <article class="dashboard-quick-study-note">
+                            <div class="dashboard-quick-study-note-heading">
+                                <div>
+                                    <h3>{{ note.title|default('Study note', true) }}</h3>
+                                    <p>{{ note.subject_code|default('Study material', true) }}{% if note.module_number %} · {{ note.module_number }}{% endif %}</p>
+                                </div>
+                                <a href="{{ url_for('view_note', note_id=note.id) }}"
+                                   class="dashboard-quick-study-view">View</a>
+                            </div>
+                            <div class="dashboard-quick-study-actions" aria-label="AI study tools">
+                                <button class="note-ai-trigger" type="button" data-ai-action="summary"
+                                        data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Summary</button>
+                                <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
+                                        data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Flashcards</button>
+                                <button class="note-ai-trigger" type="button" data-ai-action="ask"
+                                        data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Ask AI</button>
+                            </div>
+                        </article>
+                    {% endfor %}
                 </div>
-                <div class="dashboard-progress-copy">
-                    <h3>{{ modules_completed }} of {{ module_total }} modules</h3>
-                    <p>
-                        {% if module_total %}
-                            Keep your momentum going—every module brings you closer to your goal.
-                        {% else %}
-                            No syllabus modules are available for your branch yet.
-                        {% endif %}
-                    </p>
-                    <div class="overall-progress-track" role="progressbar"
-                         aria-label="Syllabus modules completed"
-                         aria-valuenow="{{ module_percent }}" aria-valuemin="0" aria-valuemax="100">
-                        <span data-dashboard-progress-bar="{{ module_percent }}"
-                              style="width: {{ module_percent }}%"></span>
-                    </div>
-                    <span class="dashboard-progress-caption">{{ module_percent }}% of available modules completed</span>
-                    <a href="{{ url_for('syllabus') }}" class="primary-btn dashboard-progress-action">
-                        Continue Syllabus Tracking
-                    </a>
-                </div>
-            </div>
+            {% else %}
+                <p class="dashboard-quick-study-empty">No verified notes are available for AI study yet.</p>
+            {% endif %}
         </section>
 
         <section class="dashboard-panel dashboard-contributors-panel" aria-labelledby="contributorsHeading"
@@ -344,9 +331,10 @@
                             <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}" class="note-action-btn">View Note</a>
                             <!-- CONTROLS: Dashboard panel on the dashboard page. -->
                             <form method="POST" action="{{ url_for('delete_note', note_id=note.id|default(0, true)) }}"
-                                  class="dashboard-note-delete-form"
-                                  onsubmit="return confirm('Delete this note from NoteVault?');">
-                                <button type="submit" class="delete-note-button">Delete</button>
+                                  class="dashboard-note-delete-form">
+                                <button type="submit" class="delete-note-button btn-hold-confirm">
+                                    Delete Note
+                                </button>
                             </form>
                         </div>
                         {% include "_note_ai_actions.html" %}

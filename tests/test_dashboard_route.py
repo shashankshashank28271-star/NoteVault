@@ -28,7 +28,18 @@ class DashboardRouteTests(unittest.TestCase):
         verified_query.options.return_value = verified_query
         verified_query.order_by.return_value = verified_query
         verified_query.limit.return_value = verified_query
-        verified_query.all.return_value = []
+        verified_query.all.return_value = [
+            SimpleNamespace(
+                id=88,
+                title="Signal Processing",
+                uploader_role="student",
+                subject_code="B25EC101",
+                module_number="Module 2",
+                page_count=12,
+                average_rating=4.5,
+                rating_count=2,
+            )
+        ]
 
         uploads_query = Mock()
         uploads_query.count.return_value = 2
@@ -38,6 +49,10 @@ class DashboardRouteTests(unittest.TestCase):
         uploads_query.all.return_value = []
 
         note_query = Mock()
+        note_query.count.return_value = 17
+        ai_ready_query = Mock()
+        ai_ready_query.count.return_value = 8
+        note_query.filter.return_value = ai_ready_query
         note_query.filter_by.side_effect = lambda **filters: (
             verified_query if filters == {"is_verified": True} else uploads_query
         )
@@ -69,11 +84,6 @@ class DashboardRouteTests(unittest.TestCase):
                     }],
                     None,
                 )),
-                patch.object(
-                    app_module,
-                    "syllabus_completion_for_user",
-                    return_value={"completed": 2, "total": 5, "percent": 40},
-                ),
                 patch.object(app_module.Note, "query", note_query),
             ):
                 response = self.client.get("/dashboard")
@@ -87,9 +97,19 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn("Section</small><strong>A</strong>", html)
         self.assertIn("https://example.test/ada.png", html)
         self.assertIn('data-dashboard-counter="11"', html)
-        self.assertIn('data-dashboard-counter="5"', html)
         self.assertIn('data-dashboard-counter="2"', html)
-        self.assertIn('aria-valuenow="40"', html)
+        self.assertIn('data-dashboard-counter="17"', html)
+        self.assertIn('data-dashboard-counter="8"', html)
+        self.assertIn("Total Uploads", html)
+        self.assertIn("AI-Ready Notes", html)
+        self.assertNotIn("Syllabus Modules", html)
+        self.assertNotIn("Completed Modules", html)
+        self.assertNotIn("Syllabus progress", html)
+        self.assertIn("Recently Viewed / Quick AI Study", html)
+        self.assertIn("Signal Processing", html)
+        self.assertIn('data-ai-action="summary"', html)
+        self.assertIn('data-ai-action="flashcards"', html)
+        self.assertIn('data-ai-action="ask"', html)
         self.assertIn("Grace Hopper", html)
         self.assertIn("7 Notes Uploaded", html)
         for href in (

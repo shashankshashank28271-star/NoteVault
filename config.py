@@ -25,6 +25,9 @@ class Config:
     IS_VERCEL = IS_VERCEL
     # CONTROLS: Stores the secret key value for the Config database model or settings class.
     SECRET_KEY = SECRET_KEY
+    GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
     # CONTROLS: Stores the instance dir value for the Config database model or settings class.
     INSTANCE_DIR = "/tmp" if IS_VERCEL else os.path.join(BASE_DIR, "instance")
 

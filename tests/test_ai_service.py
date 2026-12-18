@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from unittest.mock import Mock, patch
@@ -35,6 +36,36 @@ class GroqModelTests(unittest.TestCase):
             post.call_args.kwargs["json"]["model"],
             "openai/gpt-oss-120b",
         )
+
+    def test_gemini_completion_uses_current_configured_model(self):
+        response = Mock()
+        response.json.return_value = {
+            "candidates": [{
+                "content": {"parts": [{"text": "Generated content"}]},
+            }],
+        }
+
+        with patch.dict(
+            os.environ,
+            {"GEMINI_MODEL": "gemini-3.8-flash"},
+            clear=False,
+        ), patch.object(ai_service.requests, "post", return_value=response) as post:
+            result = ai_service._gemini_completion(
+                "test-gemini-key",
+                "System prompt",
+                [{"role": "user", "content": "Question"}],
+            )
+
+        self.assertEqual(result, "Generated content")
+        self.assertIn(
+            "/models/gemini-3.8-flash:generateContent",
+            post.call_args.args[0],
+        )
+        self.assertEqual(
+            post.call_args.kwargs["headers"]["x-goog-api-key"],
+            "test-gemini-key",
+        )
+        self.assertNotIn("params", post.call_args.kwargs)
 
     @patch.dict(
         os.environ,
@@ -111,7 +142,7 @@ class GroqModelTests(unittest.TestCase):
 
         with self.assertRaisesRegex(
             ai_service.AIServiceUnavailable,
-            "AI is unavailable right now",
+            "temporarily unavailable",
         ):
             ai_service._generate(
                 "System prompt",
@@ -121,17 +152,147 @@ class GroqModelTests(unittest.TestCase):
         self.assertEqual(groq_completion.call_count, 2)
         gemini_completion.assert_not_called()
 
+    @patch.dict(
+        os.environ,
+        {"GROQ_API_KEY": "test-groq-key", "GEMINI_API_KEY": "test-gemini-key"},
+        clear=True,
+    )
+    @patch.object(ai_service, "_gemini_completion", return_value="Gemini response")
+    @patch.object(ai_service, "_groq_completion")
+    def test_invalid_groq_models_fall_through_to_gemini(
+        self, groq_completion, gemini_completion
+    ):
+        invalid_model = Mock(status_code=404)
+        groq_completion.side_effect = requests.HTTPError(
+            "model not found", response=invalid_model
+        )
+
+        result = ai_service._generate(
+            "System prompt",
+            [{"role": "user", "content": "Question"}],
+        )
+
+        self.assertEqual(result, "Gemini response")
+        self.assertEqual(groq_completion.call_count, 2)
+        gemini_completion.assert_called_once_with(
+            "test-gemini-key",
+            "System prompt",
+            [{"role": "user", "content": "Question"}],
+        )
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_missing_and_example_keys_return_configuration_error(self):
+        with self.assertRaisesRegex(
+            ai_service.AIServiceUnavailable,
+            "not configured",
+        ):
+            ai_service._generate(
+                "System prompt",
+                [{"role": "user", "content": "Question"}],
+            )
+
+        with patch.dict(
+            os.environ,
+            {
+                "GROQ_API_KEY": "your_groq_api_key_here",
+                "GEMINI_API_KEY": "your_gemini_api_key_here",
+            },
+            clear=True,
+        ):
+            with self.assertRaisesRegex(
+                ai_service.AIServiceUnavailable,
+                "not configured",
+            ):
+                ai_service._generate(
+                    "System prompt",
+                    [{"role": "user", "content": "Question"}],
+                )
+
+    @patch.dict(
+        os.environ,
+        {"GROQ_API_KEY": "invalid-key", "GEMINI_API_KEY": ""},
+        clear=True,
+    )
+    @patch.object(ai_service, "_gemini_completion")
+    @patch.object(ai_service, "_groq_completion")
+    def test_rejected_provider_key_returns_friendly_configuration_error(
+        self, groq_completion, gemini_completion
+    ):
+        unauthorized = Mock(status_code=401)
+        groq_completion.side_effect = requests.HTTPError(
+            "unauthorized",
+            response=unauthorized,
+        )
+
+        with self.assertRaisesRegex(
+            ai_service.AIServiceUnavailable,
+            "API key was rejected",
+        ):
+            ai_service._generate(
+                "System prompt",
+                [{"role": "user", "content": "Question"}],
+            )
+
+        groq_completion.assert_called_once()
+        gemini_completion.assert_not_called()
+
+    @patch.object(ai_service, "_generate", return_value="### Key Concepts\n- Study point")
+    def test_summary_requests_structured_key_concepts_and_formulas(self, generate):
+        result = ai_service.generate_summary("Document with formulas")
+
+        self.assertIn("Key Concepts", result)
+        prompt = generate.call_args.args[0]
+        self.assertIn("bullet", prompt)
+        self.assertIn("Formulas & Equations", prompt)
+
+    @patch.object(
+        ai_service,
+        "_generate",
+        return_value=(
+            "Flashcards:\n```json\n"
+            + json.dumps([
+                {"front": f"Question {index}", "back": f"Answer {index}"}
+                for index in range(8)
+            ])
+            + "\n```"
+        ),
+    )
+    def test_flashcards_safely_parse_fenced_json_and_normalize_legacy_fields(self, _):
+        cards = ai_service.generate_flashcards("Document text")
+
+        self.assertEqual(len(cards), 8)
+        self.assertEqual(
+            cards[0],
+            {"question": "Question 0", "answer": "Answer 0"},
+        )
+
+    @patch.object(ai_service, "_generate", return_value="not valid JSON")
+    def test_malformed_flashcards_return_a_clear_validation_error(self, _):
+        with self.assertRaisesRegex(ValueError, "invalid flashcards"):
+            ai_service.generate_flashcards("Document text")
+
     @patch.object(ai_service, "_generate")
     def test_document_questions_use_fast_model(self, generate):
         generate.return_value = "Answer"
+        history = [
+            {"role": "user", "content": "Previous question"},
+            {"role": "assistant", "content": "Previous answer"},
+        ]
 
-        result = ai_service.answer_question("Document text", "Question", [])
+        result = ai_service.answer_question(
+            "Document text",
+            "Question",
+            history,
+        )
 
         self.assertEqual(result, "Answer")
         self.assertEqual(
             generate.call_args.kwargs["model"],
             ai_service.GROQ_FAST_MODEL,
         )
+        self.assertEqual(generate.call_args.args[1][:2], history)
+        self.assertIn("Document text", generate.call_args.args[1][-1]["content"])
+        self.assertIn("Student question:\nQuestion", generate.call_args.args[1][-1]["content"])
 
 
 if __name__ == "__main__":

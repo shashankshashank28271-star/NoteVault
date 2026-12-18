@@ -23,32 +23,37 @@ def _data(response):
 
 # CONTROLS: Finds previously extracted text for a document.
 def find_cached_content(file_hash):
-    # CONTROLS: Stores the client value for the find cached content workflow.
-    client = _client()
     # CONTROLS: Stores the summary value for the find cached content workflow.
     summary = None
     # CONTROLS: Stores the flashcards value for the find cached content workflow.
     flashcards = None
     # CONTROLS: Stores the offset value for the find cached content workflow.
     offset = 0
-    while True:
-        # CONTROLS: Stores the rows value for the find cached content workflow.
-        rows = _data(
-            client.table(TABLE_NAME)
-            .select("summary_text,flashcards_json")
-            .eq("file_hash", file_hash)
-            .range(offset, offset + PAGE_SIZE - 1)
-            .execute()
+    try:
+        client = _client()
+        while True:
+            # CONTROLS: Stores the rows value for the find cached content workflow.
+            rows = _data(
+                client.table(TABLE_NAME)
+                .select("summary_text,flashcards_json")
+                .eq("file_hash", file_hash)
+                .range(offset, offset + PAGE_SIZE - 1)
+                .execute()
+            )
+            for row in rows:
+                # CONTROLS: Stores the summary value for the find cached content workflow.
+                summary = summary or row.get("summary_text")
+                # CONTROLS: Stores the flashcards value for the find cached content workflow.
+                flashcards = flashcards or row.get("flashcards_json")
+            if (summary and flashcards) or len(rows) < PAGE_SIZE:
+                break
+            # CONTROLS: Updates the offset value for the find cached content workflow.
+            offset += PAGE_SIZE
+    except Exception as exc:
+        logger.warning(
+            "Optional note AI cache read failed (%s).",
+            type(exc).__name__,
         )
-        for row in rows:
-            # CONTROLS: Stores the summary value for the find cached content workflow.
-            summary = summary or row.get("summary_text")
-            # CONTROLS: Stores the flashcards value for the find cached content workflow.
-            flashcards = flashcards or row.get("flashcards_json")
-        if (summary and flashcards) or len(rows) < PAGE_SIZE:
-            break
-        # CONTROLS: Updates the offset value for the find cached content workflow.
-        offset += PAGE_SIZE
     return {"summary_text": summary, "flashcards_json": flashcards}
 
 
@@ -152,12 +157,15 @@ def get_note_record(note_id):
     record = rows[0]
     if not record.get("summary_text") or not record.get("flashcards_json"):
         # CONTROLS: Stores the cached value for the get note record workflow.
-        cached = find_cached_content(record["file_hash"])
+        file_hash = record.get("file_hash")
+        cached = find_cached_content(file_hash) if file_hash else {}
         # CONTROLS: Stores the summary text value for the get note record workflow.
-        record["summary_text"] = record.get("summary_text") or cached["summary_text"]
+        record["summary_text"] = (
+            record.get("summary_text") or cached.get("summary_text")
+        )
         # CONTROLS: Stores the flashcards json value for the get note record workflow.
         record["flashcards_json"] = (
-            record.get("flashcards_json") or cached["flashcards_json"]
+            record.get("flashcards_json") or cached.get("flashcards_json")
         )
     return record
 
@@ -166,9 +174,15 @@ def get_note_record(note_id):
 def update_cached_content(file_hash, field, content):
     if field not in {"summary_text", "flashcards_json"}:
         raise ValueError("Unsupported note cache field.")
-    _client().table(TABLE_NAME).update({field: content}).eq(
-        "file_hash", file_hash
-    ).execute()
+    try:
+        _client().table(TABLE_NAME).update({field: content}).eq(
+            "file_hash", file_hash
+        ).execute()
+    except Exception as exc:
+        logger.warning(
+            "Optional note AI cache write failed (%s).",
+            type(exc).__name__,
+        )
 
 
 

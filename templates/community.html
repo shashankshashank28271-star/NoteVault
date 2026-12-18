@@ -55,7 +55,7 @@
                 <span class="community-art-chat">Aa</span>
             </div>
         </div>
-        <nav class="community-feed-tabs" aria-label="Community feed">
+        <nav class="community-feed-tabs" aria-label="Community feed" data-micro-glide>
             <a class="{{ 'is-active' if active_tab == 'home' else '' }}"
                href="{{ url_for('community') }}"
                {% if active_tab == 'home' %}aria-current="page"{% endif %}>Home</a>
@@ -117,7 +117,8 @@
                 </div>
                 <div class="community-image-preview" data-image-preview hidden>
                     <img alt="Selected image preview" loading="lazy">
-                    <button type="button" aria-label="Remove selected image" data-remove-image>×</button>
+                    <button type="button" class="btn-hold-confirm"
+                            aria-label="Remove selected image" data-remove-image>×</button>
                 </div>
             </div>
         </div>
@@ -181,7 +182,8 @@
                              role="group" aria-label="Confirm post deletion" hidden>
                             <span>Delete this post?</span>
                             <div>
-                                <button type="button" class="community-confirm-delete" data-confirm-delete>
+                                <button type="button" class="community-confirm-delete btn-hold-confirm"
+                                        data-confirm-delete>
                                     Confirm Delete
                                 </button>
                                 <button type="button" class="community-post-cancel" data-cancel-delete>

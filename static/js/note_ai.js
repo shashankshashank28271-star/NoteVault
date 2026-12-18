@@ -36,6 +36,21 @@
     // CONTROLS: Keeps track of the active note id.
     let activeNoteId = null;
 
+    async function readResponse(response) {
+        try {
+            const data = await response.json();
+            return data && typeof data === "object" ? data : {};
+        } catch {
+            return {};
+        }
+    }
+
+    function responseError(data, fallback) {
+        return typeof data.error === "string" && data.error.trim()
+            ? data.error
+            : fallback;
+    }
+
     // CONTROLS: Handles show panel behavior for note study tools.
     function showPanel(action) {
         dialog.classList.toggle("is-chat-drawer", action === "ask");
@@ -82,14 +97,16 @@
             // CONTROLS: Keeps track of the content.
             const content = document.createElement("span");
             content.className = "note-ai-card-content";
-            content.textContent = card.front;
+            const question = card.question || card.front;
+            const answer = card.answer || card.back;
+            content.textContent = question;
             button.append(label, content);
             // CONTROLS: Handles the click event for note study tools.
             button.addEventListener("click", () => {
                 // CONTROLS: Keeps track of the flipped.
                 const flipped = button.getAttribute("aria-pressed") !== "true";
                 button.setAttribute("aria-pressed", String(flipped));
-                content.textContent = flipped ? card.back : card.front;
+                content.textContent = flipped ? answer : question;
                 button.classList.toggle("is-flipped", flipped);
             });
             flashcardsContainer.appendChild(button);
@@ -120,12 +137,23 @@
             // CONTROLS: Keeps track of the response.
             const response = await fetch(endpoint, { method: "POST" });
             // CONTROLS: Keeps track of the data.
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || "Could not load this study tool.");
+            const data = await readResponse(response);
+            if (!response.ok) {
+                throw new Error(responseError(
+                    data,
+                    "AI study tools are temporarily unavailable. Please try again."
+                ));
+            }
             if (action === "summary") {
+                if (typeof data.summary !== "string") {
+                    throw new Error("The summary could not be loaded. Please try again.");
+                }
                 summaryText.textContent = data.summary;
                 status.textContent = data.cached ? "Loaded saved summary." : "";
             } else {
+                if (!Array.isArray(data.flashcards)) {
+                    throw new Error("The flashcards could not be loaded. Please try again.");
+                }
                 renderFlashcards(data.flashcards);
                 status.textContent = data.cached ? "Loaded saved flashcards." : "";
             }
@@ -171,8 +199,16 @@
                 body: JSON.stringify({ question, history })
             });
             // CONTROLS: Keeps track of the data.
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || "Could not answer that question.");
+            const data = await readResponse(response);
+            if (!response.ok) {
+                throw new Error(responseError(
+                    data,
+                    "AI study tools are temporarily unavailable. Please try again."
+                ));
+            }
+            if (typeof data.answer !== "string") {
+                throw new Error("The answer could not be loaded. Please try again.");
+            }
             // CONTROLS: Keeps track of the updated history.
             const updatedHistory = [
                 ...history,

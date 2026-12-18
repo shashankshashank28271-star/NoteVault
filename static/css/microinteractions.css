@@ -1,0 +1,169 @@
+:root {
+    --micro-navy: #102B50;
+    --micro-ivory: #F5F0E6;
+    --micro-ice: #EAF3FC;
+    --micro-royal: #3979C9;
+    --micro-glide-surface: rgba(234, 243, 252, .9);
+    --micro-glide-duration: 240ms;
+    --micro-hold-duration: 1200ms;
+    --micro-hold-fill: #EAF3FC;
+    --micro-hold-label: #102B50;
+    --micro-loading-size: 14px;
+    --micro-pill-radius: 999px;
+    --micro-skeleton-base: rgba(16, 43, 80, .08);
+    --micro-skeleton-highlight: rgba(234, 243, 252, .98);
+    --micro-handoff-highlight: rgba(234, 243, 252, .62);
+}
+
+.btn-hold-confirm {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    --micro-hold-progress: 0%;
+    --micro-hold-fill: var(--micro-ice);
+    --micro-hold-label: var(--micro-navy);
+}
+
+.btn-hold-confirm::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0 auto 0 0;
+    width: var(--micro-hold-progress);
+    border-radius: inherit;
+    background: var(--micro-hold-fill);
+    content: "";
+    pointer-events: none;
+    transition: width 24ms linear;
+}
+
+.btn-hold-confirm.is-holding {
+    color: var(--micro-hold-label) !important;
+    cursor: progress;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.btn-hold-confirm.is-hold-ready::before {
+    width: 100%;
+}
+
+.community-confirm-delete.btn-hold-confirm {
+    --micro-hold-fill: var(--micro-navy);
+    --micro-hold-label: #FFFFFF;
+}
+
+.micro-glide-track {
+    position: relative;
+    isolation: isolate;
+}
+
+.micro-glide-indicator {
+    position: absolute;
+    z-index: 0;
+    top: 0;
+    left: 0;
+    width: var(--micro-glide-width, 0px);
+    height: var(--micro-glide-height, 0px);
+    border-radius: var(--micro-pill-radius);
+    background: var(--micro-glide-surface, rgba(234, 243, 252, .9));
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(var(--micro-glide-x, 0px), var(--micro-glide-y, 0px), 0);
+    transition:
+        transform var(--micro-glide-duration) cubic-bezier(.2, .75, .25, 1),
+        width var(--micro-glide-duration) cubic-bezier(.2, .75, .25, 1),
+        height var(--micro-glide-duration) cubic-bezier(.2, .75, .25, 1),
+        opacity 120ms ease;
+}
+
+.micro-glide-track.is-micro-glide-ready .micro-glide-indicator {
+    opacity: 1;
+}
+
+.micro-glide-track > .micro-glide-item {
+    position: relative;
+    z-index: 1;
+}
+
+.community-feed-tabs[data-micro-glide],
+.desktop-nav-links[data-micro-glide],
+.mobile-bottom-nav[data-micro-glide],
+.community-branch-tabs[data-micro-glide],
+.branch-filter-pills[data-micro-glide],
+.semester-filter-pills[data-micro-glide],
+[data-branch-pills],
+[data-semester-pills] {
+    --micro-glide-surface: rgba(234, 243, 252, .9);
+}
+
+[data-micro-progress][aria-busy="true"]:not(.onboarding-submit)::after {
+    width: var(--micro-loading-size);
+    height: var(--micro-loading-size);
+    display: inline-block;
+    flex: 0 0 var(--micro-loading-size);
+    margin-inline-start: .55em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    content: "";
+    vertical-align: middle;
+    animation: micro-progress-spin 700ms linear infinite;
+}
+
+[data-micro-handoff] {
+    position: relative;
+    isolation: isolate;
+}
+
+[data-micro-handoff]::after {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    border-radius: inherit;
+    background:
+        linear-gradient(110deg,
+            var(--micro-skeleton-base) 20%,
+            var(--micro-handoff-highlight) 46%,
+            var(--micro-skeleton-base) 72%);
+    background-size: 220% 100%;
+    content: "";
+    opacity: .8;
+    pointer-events: none;
+    animation: micro-skeleton-shimmer 1.15s ease-in-out infinite;
+    transition: opacity 220ms ease;
+}
+
+[data-micro-handoff].is-micro-ready::after {
+    opacity: 0;
+    animation: none;
+}
+
+.notes-skeleton {
+    background: linear-gradient(100deg,
+        var(--micro-skeleton-base) 20%,
+        var(--micro-skeleton-highlight) 46%,
+        var(--micro-skeleton-base) 72%);
+    background-size: 220% 100%;
+}
+
+@keyframes micro-progress-spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes micro-skeleton-shimmer {
+    to { background-position: -220% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .micro-glide-indicator,
+    [data-micro-handoff]::after,
+    .btn-hold-confirm::before {
+        transition: none !important;
+        animation: none !important;
+    }
+
+    [data-micro-progress][aria-busy="true"]::after,
+    .notes-skeleton {
+        animation: none !important;
+    }
+}
