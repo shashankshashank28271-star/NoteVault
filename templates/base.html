@@ -33,7 +33,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/theme.css', v='25') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='28') }}">
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/microinteractions.css', v='2') }}">
 
@@ -71,14 +71,14 @@
                 </a>
                 <a href="{{ url_for('settings') }}" class="settings-nav-link"
                    title="Settings" aria-label="Settings">
-                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-                        <path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"
-                              stroke="currentColor" stroke-width="1.7"/>
-                        <path d="m19.4 13.5 1.1.9-1.1 1.9-1.4-.5a7.8 7.8 0 0 1-1.5.9l-.2 1.5h-2.2l-.4-1.4a7.6 7.6 0 0 1-1.7 0l-.8 1.3-2-.9.4-1.5a7.5 7.5 0 0 1-1.1-1.4l-1.5.1-.7-2.1 1.3-.8a7.8 7.8 0 0 1 0-1.7l-1.2-.9.9-2 1.5.4a7.5 7.5 0 0 1 1.4-1.1l-.1-1.5 2.1-.7.8 1.3a7.8 7.8 0 0 1 1.7 0l.9-1.2 2 .9-.4 1.5a7.5 7.5 0 0 1 1.1 1.4l1.5-.1.7 2.1-1.3.8a7.8 7.8 0 0 1 0 1.7Z"
-                              stroke="currentColor" stroke-width="1.3" stroke-linecap="round"
-                              stroke-linejoin="round"/>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true" focusable="false">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M10 2.8h4l.6 2.1a7.5 7.5 0 0 1 1.7 1l2-.8 2 3.5-1.6 1.5a7.5 7.5 0 0 1 0 1.9l1.6 1.5-2 3.5-2-.8a7.5 7.5 0 0 1-1.7 1l-.6 2.1h-4l-.6-2.1a7.5 7.5 0 0 1-1.7-1l-2 .8-2-3.5 1.6-1.5a7.5 7.5 0 0 1 0-1.9L3.7 8.6l2-3.5 2 .8a7.5 7.5 0 0 1 1.7-1L10 2.8Z"/>
                     </svg>
                 </a>
+                <a href="{{ url_for('logout') }}" class="login-link logout-nav-link">Logout</a>
             {% else %}
                 <a href="{{ url_for('login') }}" class="login-link">
                     Login
@@ -132,9 +132,9 @@
             </svg>
             <span>Home</span>
         </a>
-        <a class="mobile-nav-item{% if request.endpoint == 'find_notes' %} is-active{% endif %}"
-           href="{{ url_for('find_notes') }}"
-           {% if request.endpoint == 'find_notes' %}aria-current="page"{% endif %}>
+        <a class="mobile-nav-item{% if request.endpoint in ['find_notes', 'notes_catalog'] %} is-active{% endif %}"
+           href="{{ url_for('notes_catalog') }}"
+           {% if request.endpoint in ['find_notes', 'notes_catalog'] %}aria-current="page"{% endif %}>
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <circle cx="10.8" cy="10.8" r="6.8"/>
                 <path d="m16 16 5 5"/>
@@ -142,6 +142,7 @@
             <span>Find Notes</span>
         </a>
         <a class="mobile-nav-item{% if request.endpoint == 'upload_note' %} is-active{% endif %}"
+           data-nav-upload
            href="{{ url_for('upload_note') }}"
            {% if request.endpoint == 'upload_note' %}aria-current="page"{% endif %}>
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

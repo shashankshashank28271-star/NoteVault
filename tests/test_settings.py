@@ -92,6 +92,10 @@ class SettingsRouteTests(unittest.TestCase):
         self.assertIn('name="section"', html)
         self.assertIn('title="Settings" aria-label="Settings"', html)
         self.assertIn('href="/settings"', html)
+        self.assertIn('width="20" height="20" viewBox="0 0 24 24" fill="none"', html)
+        self.assertIn('<circle cx="12" cy="12" r="3"/>', html)
+        self.assertIn('stroke-width="1.8" stroke-linecap="round"', html)
+        self.assertIn('class="login-link logout-nav-link">Logout', html)
 
     def test_settings_profile_updates_supabase_and_session(self):
         active_session = {"active_session_token": "current-device-token"}

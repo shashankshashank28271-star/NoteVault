@@ -150,7 +150,7 @@ class DashboardRouteTests(unittest.TestCase):
             'href="/settings"',
         ):
             self.assertIn(href, html)
-        self.assertNotIn('href="/logout"', html)
+        self.assertIn('href="/logout"', html)
         self.assertIn('id="avatarChangeButton"', html)
         self.assertIn('id="avatarFileInput"', html)
         self.assertIn('data-avatar-action="edit"', html)

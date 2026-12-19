@@ -21,8 +21,24 @@ class UiEssentialsTests(unittest.TestCase):
         self.assertIn('data-toast-region', html)
         self.assertIn('dataset.theme = preference === "dark" ? "dark" : "light"', html)
         self.assertIn('"notevault-theme"', html)
-        self.assertIn("theme.css?v=25", html)
+        self.assertIn("theme.css?v=28", html)
         self.assertIn("microinteractions.css?v=2", html)
+
+    def test_mobile_navigation_uses_notes_route_and_center_upload_action(self):
+        response = self.client.get("/")
+        css_response = self.client.get("/static/css/theme.css?v=28")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(css_response.status_code, 200)
+        html = response.get_data(as_text=True)
+        styles = css_response.get_data(as_text=True)
+        self.assertIn('href="/notes"', html)
+        self.assertIn("data-nav-upload", html)
+        self.assertIn('aria-label="Main navigation"', html)
+        self.assertIn("@media (min-width: 769px)", styles)
+        self.assertIn("@media (max-width: 768px)", styles)
+        self.assertIn("padding-bottom: calc(72px + env(safe-area-inset-bottom))", styles)
+        self.assertIn("bottom: calc(72px + env(safe-area-inset-bottom) + 14px)", styles)
 
     def test_registration_password_fields_have_visibility_controls(self):
         response = self.client.get("/signup")
