@@ -49,7 +49,7 @@ class UploadUiTests(unittest.TestCase):
         self.assertIn(">Knowledge</span>", html)
         self.assertIn("Drag &amp; Drop Your Files Here", html)
         self.assertIn("Upload My Notes", html)
-        self.assertIn("theme.css?v=13", html)
+        self.assertIn("theme.css?v=18", html)
         self.assertIn("upload-progress-v1", html)
         for field in (
             "branch",

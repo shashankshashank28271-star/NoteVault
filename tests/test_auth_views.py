@@ -7,6 +7,13 @@ class AuthViewTests(unittest.TestCase):
     def setUp(self):
         self.client = app_module.app.test_client()
 
+    def test_home_navigation_marks_the_active_page(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertRegex(html, r'<a href="/"\s+aria-current="page">Home</a>')
+
     def test_login_view_preserves_signin_and_oauth_controls(self):
         response = self.client.get("/login")
 
