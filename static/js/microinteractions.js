@@ -2,8 +2,275 @@
     const holdButtons = new WeakMap();
     const activeHoldButtons = new Set();
     const authorizedHoldClicks = new WeakSet();
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = typeof window.matchMedia === "function"
+        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const holdProgressProperty = "--micro-hold-progress";
+    let pendingConfirmation = null;
+
+    const getToastRegion = () => {
+        let region = document.querySelector("[data-toast-region]");
+        if (region) return region;
+        region = document.createElement("div");
+        region.className = "flash-container toast-region";
+        region.dataset.toastRegion = "";
+        region.setAttribute("aria-label", "Notifications");
+        const main = document.querySelector("main");
+        document.body.insertBefore(region, main || document.body.firstChild);
+        return region;
+    };
+
+    const dismissToast = (toast) => {
+        if (!toast || !toast.isConnected) return;
+        toast.classList.add("is-dismissing");
+        window.setTimeout(() => toast.remove(), reduceMotion ? 0 : 180);
+    };
+
+    const initializeToastMessages = () => {
+        const region = getToastRegion();
+        region.querySelectorAll(".alert").forEach((toast) => {
+            if (toast.dataset.toastReady) return;
+            toast.dataset.toastReady = "true";
+            if (toast.classList.contains("success")) {
+                window.setTimeout(() => dismissToast(toast), 6500);
+            }
+        });
+
+        document.addEventListener("click", (event) => {
+            const dismissButton = event.target.closest("[data-toast-dismiss]");
+            if (dismissButton) dismissToast(dismissButton.closest(".alert"));
+        });
+    };
+
+    const showToast = (message, type = "info") => {
+        const text = String(message || "").trim();
+        if (!text) return null;
+        const region = getToastRegion();
+        const toast = document.createElement("div");
+        const kind = ["success", "error", "warning"].includes(type) ? type : "info";
+        toast.className = `alert ${kind}`;
+        toast.setAttribute("role", kind === "error" ? "alert" : "status");
+
+        const copy = document.createElement("span");
+        copy.className = "alert-message";
+        copy.textContent = text;
+        const dismissButton = document.createElement("button");
+        dismissButton.className = "alert-dismiss";
+        dismissButton.type = "button";
+        dismissButton.dataset.toastDismiss = "";
+        dismissButton.setAttribute("aria-label", "Dismiss notification");
+        dismissButton.textContent = "×";
+        toast.append(copy, dismissButton);
+        region.append(toast);
+        if (kind === "success") {
+            window.setTimeout(() => dismissToast(toast), 6500);
+        }
+        return toast;
+    };
+
+    window.noteVaultToast = showToast;
+
+    const initializeMobileMenu = () => {
+        const toggle = document.getElementById("mobileMenuToggle");
+        const drawer = document.getElementById("mobileMenuDrawer");
+        const backdrop = document.querySelector("[data-mobile-menu-close].mobile-menu-backdrop");
+        if (!toggle || !drawer || !backdrop) return;
+
+        let closeTimer = 0;
+        const close = (restoreFocus = true) => {
+            if (drawer.hidden) return;
+            drawer.classList.remove("is-open");
+            backdrop.classList.remove("is-open");
+            toggle.setAttribute("aria-expanded", "false");
+            toggle.setAttribute("aria-label", "Open navigation menu");
+            drawer.setAttribute("aria-hidden", "true");
+            drawer.inert = true;
+            document.body.classList.remove("mobile-menu-open");
+            window.clearTimeout(closeTimer);
+            closeTimer = window.setTimeout(() => {
+                drawer.hidden = true;
+                backdrop.hidden = true;
+            }, reduceMotion ? 0 : 240);
+            if (restoreFocus) toggle.focus();
+        };
+
+        const open = () => {
+            window.clearTimeout(closeTimer);
+            drawer.hidden = false;
+            backdrop.hidden = false;
+            drawer.inert = false;
+            drawer.setAttribute("aria-hidden", "false");
+            toggle.setAttribute("aria-expanded", "true");
+            toggle.setAttribute("aria-label", "Close navigation menu");
+            document.body.classList.add("mobile-menu-open");
+            window.requestAnimationFrame(() => {
+                drawer.classList.add("is-open");
+                backdrop.classList.add("is-open");
+                drawer.querySelector("a")?.focus();
+            });
+        };
+
+        toggle.addEventListener("click", () => {
+            if (drawer.hidden) open();
+            else close();
+        });
+        backdrop.addEventListener("click", () => close());
+        drawer.querySelectorAll("[data-mobile-menu-close]").forEach((button) => {
+            button.addEventListener("click", () => close());
+        });
+        drawer.querySelectorAll("a").forEach((link) => {
+            link.addEventListener("click", () => close(false));
+        });
+        drawer.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                close();
+                return;
+            }
+            if (event.key !== "Tab") return;
+            const focusable = [...drawer.querySelectorAll("a[href], button:not([disabled])")];
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+    };
+
+    const initializeBackToTop = () => {
+        const button = document.getElementById("backToTop");
+        if (!button) return;
+        const updateVisibility = () => {
+            button.hidden = window.scrollY < 300;
+        };
+        window.addEventListener("scroll", updateVisibility, { passive: true });
+        updateVisibility();
+        button.addEventListener("click", () => {
+            window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+        });
+    };
+
+    const initializeStickyHeader = () => {
+        const navbar = document.querySelector(".navbar");
+        if (!navbar) return;
+        const updateState = () => navbar.classList.toggle("is-scrolled", window.scrollY > 8);
+        window.addEventListener("scroll", updateState, { passive: true });
+        updateState();
+    };
+
+    const readCopyValue = (button) => {
+        if (button.dataset.copyText !== undefined) return button.dataset.copyText;
+        if (button.dataset.copyPageUrl !== undefined) return window.location.href;
+        const panel = button.dataset.copyPanel
+            ? document.querySelector(button.dataset.copyPanel)
+            : null;
+        return panel ? panel.innerText.trim() : "";
+    };
+
+    const fallbackCopy = (text) => {
+        const input = document.createElement("textarea");
+        input.value = text;
+        input.setAttribute("readonly", "");
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.append(input);
+        input.select();
+        const copied = document.execCommand("copy");
+        input.remove();
+        if (!copied) throw new Error("Copy is not available in this browser.");
+    };
+
+    const initializeCopyButtons = () => {
+        document.addEventListener("click", async (event) => {
+            const button = event.target.closest("[data-copy-text], [data-copy-panel], [data-copy-page-url]");
+            if (!button || button.disabled) return;
+            const text = readCopyValue(button);
+            if (!text) {
+                showToast("There is nothing to copy yet.", "error");
+                return;
+            }
+
+            if (!button.dataset.copyOriginalLabel) {
+                button.dataset.copyOriginalLabel = button.textContent.trim() || "Copy";
+            }
+            button.disabled = true;
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    try {
+                        await navigator.clipboard.writeText(text);
+                    } catch {
+                        fallbackCopy(text);
+                    }
+                } else {
+                    fallbackCopy(text);
+                }
+                button.textContent = "Copied ✓";
+                showToast("Copied to clipboard.", "success");
+                window.setTimeout(() => {
+                    if (!button.isConnected) return;
+                    button.textContent = button.dataset.copyOriginalLabel;
+                    button.disabled = false;
+                }, 2000);
+            } catch (error) {
+                button.disabled = false;
+                showToast(error.message || "Could not copy this text.", "error");
+            }
+        });
+    };
+
+    const initializeConfirmations = () => {
+        const dialog = document.getElementById("confirmActionDialog");
+        if (!dialog) return;
+        const heading = document.getElementById("confirmActionTitle");
+        const message = document.getElementById("confirmActionMessage");
+        const accept = dialog.querySelector("[data-confirm-accept]");
+        const cancel = dialog.querySelector("[data-confirm-cancel]");
+        if (!heading || !message || !accept || !cancel) return;
+
+        document.addEventListener("click", (event) => {
+            const button = event.target.closest("[data-confirm-message]");
+            if (!button || button.dataset.confirmApproved === "true") return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            pendingConfirmation = button;
+            heading.textContent = button.dataset.confirmTitle || "Confirm this action";
+            message.textContent = button.dataset.confirmMessage;
+            accept.textContent = button.dataset.confirmLabel || "Continue";
+            dialog.showModal();
+            cancel.focus();
+        }, true);
+
+        const close = () => {
+            dialog.close();
+            pendingConfirmation?.focus();
+            pendingConfirmation = null;
+        };
+        cancel.addEventListener("click", close);
+        dialog.addEventListener("click", (event) => {
+            if (event.target === dialog) close();
+        });
+        accept.addEventListener("click", () => {
+            const button = pendingConfirmation;
+            if (!button) {
+                close();
+                return;
+            }
+            close();
+            const form = button.form;
+            if (!form) return;
+            button.dataset.confirmApproved = "true";
+            if (typeof form.requestSubmit === "function") form.requestSubmit(button);
+            else form.submit();
+        });
+        dialog.addEventListener("cancel", () => {
+            pendingConfirmation?.focus();
+            pendingConfirmation = null;
+        });
+    };
 
     const getHoldDuration = (button) => {
         const value = getComputedStyle(button).getPropertyValue("--micro-hold-duration").trim();
@@ -263,6 +530,12 @@
         document.addEventListener("submit", (event) => {
             const button = event.submitter;
             if (!button || !button.classList.contains("btn-hold-confirm")) return;
+            if (button.dataset.confirmApproved === "true") {
+                delete button.dataset.confirmApproved;
+                authorizedHoldClicks.add(button);
+                window.setTimeout(() => authorizedHoldClicks.delete(button), 0);
+                return;
+            }
             if (authorizedHoldClicks.has(button)) {
                 authorizedHoldClicks.delete(button);
                 return;
@@ -312,10 +585,16 @@
     };
 
     const initialize = () => {
+        initializeToastMessages();
+        initializeMobileMenu();
+        initializeBackToTop();
+        initializeStickyHeader();
+        initializeCopyButtons();
         initializeProgressButtons();
         initializeGlideTracks();
         initializeHandoff();
         initializeHoldButtons();
+        initializeConfirmations();
         initializeSubmitProgress();
     };
 

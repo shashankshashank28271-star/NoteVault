@@ -18,8 +18,22 @@
             </div>
             <h1 class="type-page-title">{{ note.title }}</h1>
             <p>{{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}</p>
+            {% if note.created_at %}
+                <p class="reader-updated-date">
+                    <time datetime="{{ note.created_at.isoformat() }}">
+                        Uploaded {{ note.created_at|relative_time }}
+                    </time>
+                </p>
+            {% endif %}
         </div>
-        <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn type-button">Download file</a>
+        <div class="reader-heading-actions">
+            <button type="button" class="secondary-btn" data-copy-page-url>
+                Copy share link
+            </button>
+            <a href="{{ url_for('download_note', note_id=note.id) }}" class="primary-btn type-button">
+                Download file
+            </a>
+        </div>
     </header>
 
     <div class="reader-grid">
@@ -61,7 +75,6 @@
                 </div>
                 <div class="community-metric-row">
                     <span>⬇ {{ note.downloads }} downloads</span>
-                    <span>⭐ {{ note.average_rating }} ({{ note.rating_count }})</span>
                 </div>
                 <button class="upvote-button reader-upvote {% if note.id in my_upvotes %}is-upvoted{% endif %}"
                         type="button" id="readerUpvote" data-note-id="{{ note.id }}"
@@ -70,16 +83,8 @@
                 </button>
                 <div class="reader-rating">
                     <strong>Rate this material</strong>
-                    {% if current_user.id != note.user_id %}
-                        <div class="star-rating-buttons" id="starButtons">
-                            {# ITERATES: Shows each score from range(1, 6) on the note detail page. #}
-                            {% for score in range(1, 6) %}
-                                <button type="button" class="star-btn {% if user_rating >= score %}active{% endif %}"
-                                        data-score="{{ score }}" aria-label="{{ score }} stars">★</button>
-                            {% endfor %}
-                        </div>
-                        <span id="rateStatusMsg" class="reader-status" aria-live="polite"></span>
-                    {% else %}
+                    {% include "_note_rating_control.html" %}
+                    {% if current_user.id == note.user_id %}
                         <span class="reader-status">You uploaded this resource.</span>
                     {% endif %}
                 </div>
@@ -168,36 +173,11 @@ upvoteButton.addEventListener("click", async () => {
         upvoteButton.classList.toggle("is-upvoted", data.upvoted);
         upvoteButton.setAttribute("aria-pressed", String(data.upvoted));
     } catch (error) {
-        window.alert(error.message);
+        window.noteVaultToast?.(error.message || "Upvote failed.", "error");
     } finally {
         upvoteButton.disabled = false;
     }
 });
-
-const rateStatus = document.getElementById("rateStatusMsg");
-if (rateStatus) {
-    const stars = document.querySelectorAll(".star-btn");
-    stars.forEach((button) => {
-        button.addEventListener("click", async () => {
-            rateStatus.textContent = "Saving rating...";
-            try {
-                const response = await fetch(`/notes/rate/${noteId}`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ score: Number(button.dataset.score) })
-                });
-                const data = await response.json();
-                if (!response.ok) throw new Error(data.error || "Could not save rating.");
-                rateStatus.textContent = "Rating saved.";
-                stars.forEach((star) => {
-                    star.classList.toggle("active", Number(star.dataset.score) <= data.user_score);
-                });
-            } catch (error) {
-                rateStatus.textContent = error.message;
-            }
-        });
-    });
-}
 
 </script>
 {% endblock %}

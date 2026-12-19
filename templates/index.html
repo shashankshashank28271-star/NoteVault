@@ -30,16 +30,49 @@
                 {{ site_image("hero_banner", "Glowing open book with floating study notes", "hero-banner-image", "📚") }}
             </div>
             <!-- CONTROLS: Form content on the index page. -->
-            <form class="home-search" role="search" method="GET" action="{{ url_for('notes_catalog') }}">
-                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <circle cx="10.8" cy="10.8" r="6.8"/>
-                    <path d="m16 16 5 5"/>
-                </svg>
-                <label class="sr-only" for="homeSearch">Search notes, subjects, or modules</label>
-                <input id="homeSearch" type="search" name="q"
-                       placeholder="Search notes, subjects, or modules..." maxlength="100">
-                <button type="submit" aria-label="Search">
-                    <span aria-hidden="true">→</span>
+            <form class="home-filter-bar" method="GET" action="{{ url_for('notes_catalog') }}"
+                  data-curriculum-subject-selects>
+                <div class="form-group">
+                    <label class="sr-only" for="homeBranchFilter">Branch</label>
+                    <select id="homeBranchFilter" name="branch" class="form-control"
+                            data-curriculum-branch>
+                        <option value="all">All branches</option>
+                        {% for branch in branch_options %}
+                            <option value="{{ branch }}">{{ branch }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="sr-only" for="homeSemesterFilter">Semester</label>
+                    <select id="homeSemesterFilter" name="semester" class="form-control"
+                            data-curriculum-semester>
+                        <option value="">All semesters</option>
+                        {% for semester in semester_options %}
+                            <option value="{{ semester }}">{{ semester }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="sr-only" for="homeSubjectFilter">Subject</label>
+                    <select id="homeSubjectFilter" name="subject" class="form-control"
+                            data-curriculum-subject data-placeholder="All subjects">
+                        <option value="">All subjects</option>
+                        {% for subject in subject_choices %}
+                            <option value="{{ subject.code }}">{{ subject.code }} - {{ subject.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="sr-only" for="homeNoteTypeFilter">Type of notes</label>
+                    <select id="homeNoteTypeFilter" name="note_type" class="form-control">
+                        <option value="">All note types</option>
+                        {% for value, label in note_type_options %}
+                            <option value="{{ value }}">{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button type="submit" class="primary-btn home-filter-submit">
+                    Browse Notes <span aria-hidden="true">→</span>
                 </button>
             </form>
         </div>
@@ -103,5 +136,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
+<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
 <script src="{{ url_for('static', filename='js/home.js', v='1') }}" defer></script>
 {% endblock %}

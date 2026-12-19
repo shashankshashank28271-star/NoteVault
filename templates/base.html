@@ -10,6 +10,16 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="NoteVault">
     <meta name="theme-color" content="">
+    <script>
+        (() => {
+            try {
+                const preference = localStorage.getItem("notevault-theme");
+                document.documentElement.dataset.theme = preference === "dark" ? "dark" : "light";
+            } catch {
+                document.documentElement.dataset.theme = "light";
+            }
+        })();
+    </script>
 
     <title>{% block title %}NoteVault{% endblock %}</title>
 
@@ -23,14 +33,16 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/theme.css', v='18') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='25') }}">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/microinteractions.css', v='1') }}">
+          href="{{ url_for('static', filename='css/microinteractions.css', v='2') }}">
 
     {% block extra_css %}{% endblock %}
 </head>
 
 <body>
+
+    <a href="#main-content" class="skip-to-content">Skip to content</a>
 
     <!-- CONTROLS: Top navigation bar on the all NoteVault pages. -->
     <nav class="navbar">
@@ -57,16 +69,58 @@
                 <a href="{{ url_for('dashboard') }}" class="login-link">
                     Dashboard
                 </a>
-                <a href="{{ url_for('logout') }}" class="nav-button type-button">
-                    Logout
+                <a href="{{ url_for('settings') }}" class="settings-nav-link"
+                   title="Settings" aria-label="Settings">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+                        <path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"
+                              stroke="currentColor" stroke-width="1.7"/>
+                        <path d="m19.4 13.5 1.1.9-1.1 1.9-1.4-.5a7.8 7.8 0 0 1-1.5.9l-.2 1.5h-2.2l-.4-1.4a7.6 7.6 0 0 1-1.7 0l-.8 1.3-2-.9.4-1.5a7.5 7.5 0 0 1-1.1-1.4l-1.5.1-.7-2.1 1.3-.8a7.8 7.8 0 0 1 0-1.7l-1.2-.9.9-2 1.5.4a7.5 7.5 0 0 1 1.4-1.1l-.1-1.5 2.1-.7.8 1.3a7.8 7.8 0 0 1 1.7 0l.9-1.2 2 .9-.4 1.5a7.5 7.5 0 0 1 1.1 1.4l1.5-.1.7 2.1-1.3.8a7.8 7.8 0 0 1 0 1.7Z"
+                              stroke="currentColor" stroke-width="1.3" stroke-linecap="round"
+                              stroke-linejoin="round"/>
+                    </svg>
                 </a>
             {% else %}
                 <a href="{{ url_for('login') }}" class="login-link">
                     Login
                 </a>
             {% endif %}
+            <button id="mobileMenuToggle" class="nav-menu-toggle" type="button"
+                    aria-label="Open navigation menu" aria-controls="mobileMenuDrawer"
+                    aria-expanded="false">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor"
+                          stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+            </button>
         </div>
     </nav>
+
+    <button class="mobile-menu-backdrop" type="button" data-mobile-menu-close
+            aria-label="Close navigation menu" hidden></button>
+    <aside id="mobileMenuDrawer" class="mobile-menu-drawer" aria-label="Mobile navigation"
+           aria-hidden="true" inert hidden>
+        <header class="mobile-menu-heading">
+            <strong>NoteVault menu</strong>
+            <button type="button" class="mobile-menu-close" data-mobile-menu-close
+                    aria-label="Close navigation menu">×</button>
+        </header>
+        <nav class="mobile-menu-links" aria-label="All pages">
+            <a href="{{ url_for('home') }}">Home</a>
+            <a href="{{ url_for('find_notes') }}">Find Notes</a>
+            <a href="{{ url_for('upload_note') }}">Upload Notes</a>
+            <a href="{{ url_for('syllabus') }}">RRCE Syllabus</a>
+            <a href="{{ url_for('community') }}">Community</a>
+            <a href="{{ url_for('note_requests') }}">Note Requests</a>
+            {% if is_authenticated %}
+                <a href="{{ url_for('dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('profile') }}">My Profile</a>
+                <a href="{{ url_for('settings') }}">Settings</a>
+            {% else %}
+                <a href="{{ url_for('login') }}">Sign in</a>
+                <a href="{{ url_for('signup') }}">Create account</a>
+            {% endif %}
+        </nav>
+    </aside>
 
     <!-- CONTROLS: Mobile navigation on the all NoteVault pages. -->
     <nav class="mobile-bottom-nav" aria-label="Main navigation" data-micro-glide>
@@ -119,12 +173,14 @@
     <div class="page-progress" aria-hidden="true"></div>
 
     <!-- Global Flash Messages Notification Bar -->
-    <div class="flash-container">
+    <div class="flash-container" data-toast-region aria-label="Notifications">
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
                 {% for category, message in messages %}
-                    <div class="alert {{ category }}">
-                        {{ message }}
+                    <div class="alert {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+                        <span class="alert-message">{{ message }}</span>
+                        <button class="alert-dismiss" type="button" data-toast-dismiss
+                                aria-label="Dismiss notification">×</button>
                     </div>
                 {% endfor %}
             {% endif %}
@@ -132,7 +188,7 @@
     </div>
 
     <!-- CONTROLS: Main content on the all NoteVault pages. -->
-    <main>
+    <main id="main-content" tabindex="-1">
         {% block content %}{% endblock %}
     </main>
 
@@ -150,17 +206,59 @@
                 <button id="closeNoteAiDialog" class="note-ai-close" type="button"
                         aria-label="Close study tools">×</button>
             </header>
-            <p id="noteAiStatus" class="reader-status" role="status" aria-live="polite"></p>
+            <nav class="note-ai-tool-nav" aria-label="Study tool">
+                <button class="note-ai-trigger" type="button" data-ai-action="summary"
+                        data-note-id="" data-note-title="">Summarize</button>
+                <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
+                        data-note-id="" data-note-title="">Flashcards</button>
+                <button class="note-ai-trigger" type="button" data-ai-action="ask"
+                        data-note-id="" data-note-title="">Ask AI</button>
+                <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
+                        data-note-id="" data-note-title="">Mind Map</button>
+            </nav>
+            <p id="noteAiStatus" class="reader-status note-ai-status"
+               role="status" aria-live="polite"></p>
             <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiSummaryPanel" class="note-ai-panel" hidden>
-                <h3>Summary</h3>
+                <div class="note-ai-panel-heading">
+                    <h3>Summary</h3>
+                    <div class="note-ai-panel-actions">
+                        <button class="note-ai-copy-button" type="button"
+                                data-copy-panel="#noteAiSummaryText">Copy</button>
+                        <button id="printNoteAiSummary" class="note-ai-copy-button" type="button">
+                            Print summary
+                        </button>
+                    </div>
+                </div>
                 <div id="noteAiSummaryText" class="note-ai-summary-text"></div>
             </section>
             <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiFlashcardsPanel" class="note-ai-panel" hidden>
                 <h3>Flashcards</h3>
-                <!-- CONTROLS: Site notification area on the all NoteVault pages. -->
                 <div id="noteAiFlashcards" class="note-ai-flashcards"></div>
+                <div class="note-ai-deck-controls">
+                    <button id="noteAiPreviousCard" class="secondary-btn" type="button">Previous</button>
+                    <span id="noteAiCardProgress" class="note-ai-card-progress" aria-live="polite">
+                        Card 0 of 0
+                    </span>
+                    <button id="noteAiNextCard" class="secondary-btn" type="button">Next</button>
+                    <button id="noteAiShuffleCards" class="note-ai-trigger" type="button">Shuffle</button>
+                </div>
+            </section>
+            <section id="noteAiMindMapPanel" class="note-ai-panel" hidden>
+                <h3>Mind Map</h3>
+                <div class="note-ai-mind-map-actions">
+                    <button id="downloadNoteAiMindMap" class="primary-btn" type="button" disabled>
+                        Download A4 Mind Map
+                    </button>
+                    <button id="printNoteAiMindMap" class="secondary-btn" type="button" disabled>
+                        Print A4
+                    </button>
+                </div>
+                <div class="note-ai-mind-map-wrap">
+                    <svg id="noteAiMindMap" class="note-ai-mind-map" role="img"
+                         aria-label="A4 mind map for this note" viewBox="0 0 840 1188"></svg>
+                </div>
             </section>
             <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiAskPanel" class="note-ai-panel" hidden>
@@ -177,14 +275,45 @@
         </div>
     </dialog>
 
+    <dialog id="confirmActionDialog" class="nv-confirm-dialog"
+            aria-labelledby="confirmActionTitle" aria-describedby="confirmActionMessage">
+        <div class="nv-confirm-card">
+            <span class="nv-confirm-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 3 21 19H3L12 3Z" stroke="currentColor" stroke-width="1.7"
+                          stroke-linejoin="round"/>
+                    <path d="M12 9v4m0 3h.01" stroke="currentColor" stroke-width="1.9"
+                          stroke-linecap="round"/>
+                </svg>
+            </span>
+            <h2 id="confirmActionTitle">Confirm this action</h2>
+            <p id="confirmActionMessage">This action cannot be undone.</p>
+            <div class="nv-confirm-actions">
+                <button type="button" class="secondary-btn" data-confirm-cancel>Cancel</button>
+                <button type="button" class="primary-btn nv-confirm-accept" data-confirm-accept>
+                    Continue
+                </button>
+            </div>
+        </div>
+    </dialog>
+
+    <button id="backToTop" class="back-to-top" type="button"
+            aria-label="Back to top" title="Back to top" hidden>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m6 14 6-6 6 6M12 8v12" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+    </button>
+
     <!-- CONTROLS: Footer content on the all NoteVault pages. -->
     <footer>
         <p>© 2026 NoteVault — Rajarajeshwari College of Engineering (RRCE). Built for students, powered by sharing.</p>
     </footer>
 
     {% block extra_js %}{% endblock %}
-    <script src="{{ url_for('static', filename='js/note_ai.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/microinteractions.js', v='1') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/note_ratings.js', v='2') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/note_ai.js', v='5') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/microinteractions.js', v='2') }}" defer></script>
     <script>
     (() => {
         const themeColorMeta = document.querySelector('meta[name="theme-color"]');
@@ -214,7 +343,7 @@
             if (url.origin !== window.location.origin || url.href === window.location.href) return;
             const path = url.pathname.replace(/\/+$/, "") || "/";
             const isAuthenticated = document.querySelector(
-                '.nav-actions a[href$="/logout"]'
+                '.nav-actions a[href$="/settings"]'
             );
             if (!isAuthenticated && !["/", "/login", "/signup"].includes(path)) return;
             if (prefetchedUrls.has(url.href)) return;

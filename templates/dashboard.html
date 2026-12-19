@@ -3,6 +3,7 @@
 
 {% extends "base.html" %}
 {% from "_media.html" import site_image with context %}
+{% from "_note_card_metadata.html" import note_card_metadata %}
 
 {% block title %}Dashboard | NoteVault{% endblock %}
 
@@ -63,7 +64,16 @@
                           stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
             </a>
-            <a href="{{ url_for('logout') }}" class="logout-btn dashboard-logout-link">Logout ↗</a>
+            <a href="{{ url_for('settings') }}" class="dashboard-settings-link">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"
+                          stroke="currentColor" stroke-width="1.7"/>
+                    <path d="M19.4 13.5 20.5 14.4l-1.1 1.9-1.4-.5a7.8 7.8 0 0 1-1.5.9l-.2 1.5h-2.2l-.4-1.4a7.6 7.6 0 0 1-1.7 0l-.8 1.3-2-.9.4-1.5a7.5 7.5 0 0 1-1.1-1.4l-1.5.1-.7-2.1 1.3-.8a7.8 7.8 0 0 1 0-1.7l-1.2-.9.9-2 1.5.4a7.5 7.5 0 0 1 1.4-1.1l-.1-1.5 2.1-.7.8 1.3a7.8 7.8 0 0 1 1.7 0l.9-1.2 2 .9-.4 1.5a7.5 7.5 0 0 1 1.1 1.4l1.5-.1.7 2.1-1.3.8a7.8 7.8 0 0 1 0 1.7Z"
+                          stroke="currentColor" stroke-width="1.3" stroke-linecap="round"
+                          stroke-linejoin="round"/>
+                </svg>
+                Settings
+            </a>
         </div>
     </header>
 
@@ -72,7 +82,8 @@
              data-dashboard-reveal>
         <div class="profile-avatar profile-avatar-control">
             <button class="profile-avatar-button" id="avatarChangeButton" type="button"
-                    aria-label="Change profile picture" aria-describedby="avatarUploadStatus">
+                    aria-label="Edit profile picture" aria-haspopup="true"
+                    aria-expanded="false" aria-describedby="avatarUploadStatus">
                 <img id="dashboardAvatarImage" class="profile-avatar-image"
                      {% if user.avatar_url %}src="{{ user.avatar_url }}"{% endif %}
                      alt="{{ user_name }} profile picture"
@@ -90,7 +101,9 @@
                                 stroke="currentColor" stroke-width="1.8"/>
                     </svg>
                 </span>
+                <span class="profile-avatar-edit-overlay" aria-hidden="true">Edit</span>
             </button>
+            {% include "_avatar_action_menu.html" %}
             <input id="avatarFileInput" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden>
         </div>
         <div class="profile-card-content dashboard-profile-content">
@@ -110,6 +123,8 @@
                   role="status" aria-live="polite"></span>
         </div>
     </section>
+
+    {% include "_avatar_crop_modal.html" %}
 
     <section class="dashboard-stat-grid" id="dashboard-overview" aria-label="Academic statistics">
         <article class="dashboard-stat-card" data-dashboard-reveal>
@@ -194,11 +209,13 @@
                             </div>
                             <div class="dashboard-quick-study-actions" aria-label="AI study tools">
                                 <button class="note-ai-trigger" type="button" data-ai-action="summary"
-                                        data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Summary</button>
+                                        data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Summarize</button>
                                 <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
                                         data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Flashcards</button>
                                 <button class="note-ai-trigger" type="button" data-ai-action="ask"
                                         data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Ask AI</button>
+                                <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
+                                        data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Mind Map</button>
                             </div>
                         </article>
                     {% endfor %}
@@ -327,12 +344,20 @@
                         <p class="note-feed-meta">
                             {{ note.subject_code|default('', true) }} · {{ note.branch|default('', true) }} · {{ note.semester|default('', true) }} · {{ note.module_number|default('', true) }}
                         </p>
+                        {% if note.created_at %}
+                            <time class="note-card-date" datetime="{{ note.created_at.isoformat() }}">
+                                Uploaded {{ note.created_at|relative_time }}
+                            </time>
+                        {% endif %}
                         <div class="dashboard-note-actions">
                             <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}" class="note-action-btn">View Note</a>
                             <!-- CONTROLS: Dashboard panel on the dashboard page. -->
                             <form method="POST" action="{{ url_for('delete_note', note_id=note.id|default(0, true)) }}"
                                   class="dashboard-note-delete-form">
-                                <button type="submit" class="delete-note-button btn-hold-confirm">
+                                <button type="submit" class="delete-note-button btn-hold-confirm"
+                                        data-confirm-title="Delete this note?"
+                                        data-confirm-message="This removes the note from NoteVault. This action cannot be undone."
+                                        data-confirm-label="Delete note">
                                     Delete Note
                                 </button>
                             </form>
@@ -354,29 +379,29 @@
         </div>
 
         {% if recent_notes %}
-            <!-- CONTROLS: Div content on the dashboard page. -->
-            <div class="notes-feed-grid">
+            <div class="dashboard-recent-notes-scroll"
+                 role="region" aria-label="Recently shared notes" tabindex="0">
+              <div class="notes-feed-grid dashboard-recent-notes-grid">
                 {# ITERATES: Shows each note from recent_notes on the dashboard page. #}
                 {% for note in recent_notes %}
                     <!-- CONTROLS: Study note card on the dashboard page. -->
                     <div class="note-feed-card">
-                        <!-- CONTROLS: Upload form or file controls on the dashboard page. -->
-                        <div class="note-card-badge {{ note.uploader_role|default('student', true) }}">
-                            {{ '⭐ Faculty Note' if note.uploader_role|default('student', true) == 'teacher' else '🎓 Student Note' }}
-                        </div>
-                        <h4>{{ note.title|default('', true) }}</h4>
-                        <p class="note-feed-meta">
-                            {{ note.subject_code|default('', true) }} · {{ note.module_number|default('', true) }}
-                        </p>
+                        <h4 class="note-title">{{ note.title|default('', true) }}</h4>
+                        {{ note_card_metadata(note) }}
                         <!-- CONTROLS: Study note card on the dashboard page. -->
                         <div class="note-feed-footer">
-                            <span class="note-rating">⭐ {{ note.average_rating|default(0, true) }} ({{ note.rating_count|default(0, true) }})</span>
-                            {% if note.page_count|default(0, true) %}<span class="note-pages">{{ note.page_count }} pages</span>{% endif %}
+                            {% set rating_summary = rating_summaries.get(note.id, {}) %}
+                            {% include "_note_rating_control.html" %}
+                            {% if note.page_count|default(0, true) %}
+                                <span class="note-card-separator" aria-hidden="true">·</span>
+                                <span class="note-pages">{{ note.page_count }} pages</span>
+                            {% endif %}
                             <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}" class="note-action-btn">View Note</a>
                         </div>
                         {% include "_note_ai_actions.html" %}
                     </div>
                 {% endfor %}
+              </div>
             </div>
         {% else %}
             <!-- CONTROLS: Empty-state message on the dashboard page. -->
@@ -394,6 +419,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-upload') }}" defer></script>
+<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-crop-v3') }}" defer></script>
 <script src="{{ url_for('static', filename='js/dashboard.js', v='1') }}" defer></script>
 {% endblock %}

@@ -79,7 +79,8 @@ class CommunityRouteTests(unittest.TestCase):
         self.assertIn(b"A reply", response.data)
         self.assertIn(b"Community member", response.data)
         self.assertIn(b"data-community-post-card", response.data)
-        self.assertIn(b"Search community posts", response.data)
+        self.assertNotIn(b'type="search"', response.data)
+        self.assertNotIn(b"data-community-filter", response.data)
         self.assertIn(b"Reply", response.data)
         self.assertIn(b"Like", response.data)
 

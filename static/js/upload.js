@@ -330,6 +330,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 setProgress(0, "Upload did not complete.");
             }
             setStatus(error.message || "Could not upload the document.", "error");
+            window.noteVaultToast?.(error.message || "Could not upload the document.", "error");
         }
     });
 });

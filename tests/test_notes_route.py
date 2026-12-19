@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -42,6 +43,7 @@ class NotesRouteTests(unittest.TestCase):
         with app_module.app.app_context():
             with (
                 patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
                 patch.object(app_module, "curriculum_subject_catalog", return_value={}),
                 patch.object(app_module, "subject_choices_for", return_value=[]),
                 patch.object(app_module.Note, "query", query),
@@ -61,6 +63,8 @@ class NotesRouteTests(unittest.TestCase):
             module_number="Module 1",
             branch="CE",
             semester="Sem 5",
+            uploader_role="student",
+            uploader=SimpleNamespace(full_name="Test Uploader"),
             exam_year=None,
             downloads=5,
             average_rating=4.5,
@@ -72,21 +76,68 @@ class NotesRouteTests(unittest.TestCase):
             content_type="application/pdf",
             file_path="notes/structural-analysis.pdf",
             original_filename="structural-analysis.pdf",
+            created_at=datetime(2026, 12, 18, tzinfo=timezone.utc),
         )
 
-    def test_find_notes_keeps_search_filters_and_empty_state(self):
-        response = self.render_notes([], "/find-notes?q=signal+processing")
+    def test_find_notes_uses_dropdown_filters_and_empty_state(self):
+        response = self.render_notes([], "/find-notes?note_type=student_note")
 
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
         self.assertIn("Discover Your Learning Resources", html)
-        self.assertIn('placeholder="Search by subject, module, topic or keyword..."', html)
-        self.assertIn('name="q"', html)
-        for field in ("branch", "semester", "subject_code", "module_number", "resource_type", "sort"):
+        self.assertNotIn('type="search"', html)
+        self.assertNotIn('name="q"', html)
+        for field in ("branch", "semester", "subject", "note_type", "module_number", "sort"):
             self.assertIn(f'name="{field}"', html)
-        self.assertIn('value="signal processing"', html)
+        self.assertIn('value="student_note" selected', html)
         self.assertIn("No Notes Found", html)
-        self.assertIn("Try adjusting your search or filters to discover more resources.", html)
+        self.assertIn("Try adjusting your filters to discover more resources.", html)
+
+    def test_note_filters_apply_subject_semester_and_note_type(self):
+        note = self.note_record()
+        note.uploader_role = "teacher"
+        user = SimpleNamespace(id=1, branch_code="CSE")
+        query = self.notes_query([note])
+        upvote_query = Mock()
+        upvote_query.filter.return_value.all.return_value = []
+        catalog = {
+            "CSE": {
+                "Sem 5": [{"code": "B25CE101", "name": "Structural Analysis"}],
+            },
+            "AIML": {
+                "Sem 5": [{"code": "B25CE999", "name": "Structural Analysis"}],
+            },
+        }
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
+                patch.object(app_module, "curriculum_subject_catalog", return_value=catalog),
+                patch.object(
+                    app_module,
+                    "subject_choices_for",
+                    return_value=catalog["CSE"]["Sem 5"],
+                ),
+                patch.object(app_module.Note, "query", query),
+                patch.object(app_module.Upvote, "query", upvote_query),
+            ):
+                response = self.client.get(
+                    "/notes?branch=CSE&semester=Sem+5&subject=B25CE101"
+                    "&note_type=faculty_note&q=ignored"
+                )
+
+        self.assertEqual(response.status_code, 200)
+        query.filter_by.assert_any_call(semester="Sem 5")
+        filter_sql = " ".join(
+            str(argument.compile(compile_kwargs={"literal_binds": True}))
+            for call in query.filter.call_args_list
+            for argument in call.args
+        )
+        self.assertIn("teacher", filter_sql)
+        self.assertIn("Study Notes", filter_sql)
+        self.assertIn("B25CE101", filter_sql)
+        self.assertIn("B25CE999", filter_sql)
 
     def test_note_card_preserves_read_download_and_upvote_actions(self):
         response = self.render_notes([self.note_record()])
@@ -94,11 +145,152 @@ class NotesRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
         self.assertIn("Structural Analysis", html)
-        self.assertIn("B25CE101 · CE · Sem 5", html)
+        self.assertIn("Sem 5", html)
+        self.assertIn("B25CE101", html)
+        self.assertIn("CE", html)
+        self.assertIn("Uploaded by: <strong>Test Uploader</strong>", html)
+        self.assertIn("Student Note", html)
         self.assertIn('href="/notes/42/view"', html)
         self.assertIn('href="/notes/download/42"', html)
         self.assertIn('data-note-id="42"', html)
-        self.assertIn("5 downloads", html)
+        self.assertIn('data-note-rating', html)
+        self.assertIn('data-rating-value="5"', html)
+        self.assertIn('data-ai-action="mind-map"', html)
+
+        faculty_note = self.note_record()
+        faculty_note.uploader_role = "teacher"
+        faculty_response = self.render_notes([faculty_note])
+        self.assertIn(
+            "Faculty Note",
+            faculty_response.get_data(as_text=True),
+        )
+
+    def test_uploader_filter_shows_contributor_banner_and_clear_link(self):
+        note = self.note_record()
+        user = SimpleNamespace(id=1, branch_code="CSE")
+        query = self.notes_query([note])
+        upvote_query = Mock()
+        upvote_query.filter.return_value.all.return_value = []
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
+                patch.object(app_module, "get_notes_for_uploader", return_value={
+                    "name": "Grace Hopper",
+                    "note_ids": [42],
+                }) as get_uploader,
+                patch.object(app_module, "curriculum_subject_catalog", return_value={}),
+                patch.object(app_module, "subject_choices_for", return_value=[]),
+                patch.object(app_module.Note, "query", query),
+                patch.object(app_module.Upvote, "query", upvote_query),
+            ):
+                response = self.client.get("/notes?uploader=grace%40example.com")
+
+        self.assertEqual(response.status_code, 200)
+        get_uploader.assert_called_once_with("grace@example.com")
+        html = response.get_data(as_text=True)
+        self.assertIn("Showing notes uploaded by <strong>Grace Hopper</strong>", html)
+        self.assertIn("Clear filter", html)
+        self.assertIn('name="uploader" value="grace@example.com"', html)
+        self.assertIn('href="/notes"', html)
+        self.assertEqual(len(query.filter.call_args_list), 1)
+        self.assertNotIn("branch", str(query.filter.call_args_list[0].args[0]))
+
+    def test_branch_filter_includes_shared_subject_codes_and_names_only(self):
+        catalog = {
+            "CSE": {
+                "Sem 1": [
+                    {"code": "B25MCS101", "name": "Calculus & Linear Algebra"},
+                ],
+            },
+            "AIML": {
+                "Sem 1": [
+                    {"code": "B25MCS101", "name": "Common Course"},
+                    {"code": "B25MCS999", "name": "Calculus and Linear Algebra"},
+                    {"code": "B25CCS102", "name": "Chemistry for Smart Systems"},
+                ],
+            },
+        }
+
+        shared_scope = app_module.note_branch_filter(
+            "CSE",
+            catalog,
+            include_shared_subjects=True,
+        )
+        shared_sql = str(shared_scope.compile(compile_kwargs={"literal_binds": True}))
+        self.assertIn("B25MCS101", shared_sql)
+        self.assertIn("B25MCS999", shared_sql)
+        self.assertNotIn("B25CCS102", shared_sql)
+
+        explicit_scope = app_module.note_branch_filter("AIML", catalog)
+        explicit_sql = str(explicit_scope.compile(compile_kwargs={"literal_binds": True}))
+        self.assertIn("AIML", explicit_sql)
+        self.assertNotIn("B25MCS101", explicit_sql)
+        self.assertIn("'CV', 'CE'", str(
+            app_module.note_branch_filter("CE", {}).compile(
+                compile_kwargs={"literal_binds": True}
+            )
+        ))
+
+    def test_notes_default_to_account_branch_and_manual_branch_overrides_it(self):
+        catalog = {
+            "CSE": {
+                "Sem 1": [{"code": "B25MCS101", "name": "Calculus & Linear Algebra"}],
+            },
+            "AIML": {
+                "Sem 1": [
+                    {"code": "B25MCS101", "name": "Calculus & Linear Algebra"},
+                    {"code": "B25CCS102", "name": "Chemistry for Smart Systems"},
+                ],
+            },
+        }
+        user = SimpleNamespace(id=1, branch_code="CSE")
+        upvote_query = Mock()
+        upvote_query.filter.return_value.all.return_value = []
+
+        default_query = self.notes_query([self.note_record()])
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
+                patch.object(app_module, "curriculum_subject_catalog", return_value=catalog),
+                patch.object(app_module, "subject_choices_for", return_value=[]),
+                patch.object(app_module.Note, "query", default_query),
+                patch.object(app_module.Upvote, "query", upvote_query),
+            ):
+                default_response = self.client.get("/notes")
+
+        self.assertEqual(default_response.status_code, 200)
+        default_sql = str(
+            default_query.filter.call_args.args[0].compile(
+                compile_kwargs={"literal_binds": True}
+            )
+        )
+        self.assertIn("CSE", default_sql)
+        self.assertIn("B25MCS101", default_sql)
+        self.assertNotIn("B25CCS102", default_sql)
+
+        manual_query = self.notes_query([self.note_record()])
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
+                patch.object(app_module, "curriculum_subject_catalog", return_value=catalog),
+                patch.object(app_module, "subject_choices_for", return_value=[]),
+                patch.object(app_module.Note, "query", manual_query),
+                patch.object(app_module.Upvote, "query", upvote_query),
+            ):
+                manual_response = self.client.get("/notes?branch=AIML")
+
+        self.assertEqual(manual_response.status_code, 200)
+        manual_sql = str(
+            manual_query.filter.call_args.args[0].compile(
+                compile_kwargs={"literal_binds": True}
+            )
+        )
+        self.assertIn("AIML", manual_sql)
+        self.assertNotIn("B25MCS101", manual_sql)
 
     def test_read_link_opens_note_detail(self):
         note = self.note_record()
@@ -114,6 +306,7 @@ class NotesRouteTests(unittest.TestCase):
             with (
                 patch.object(app_module.db.session, "get", return_value=note),
                 patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
                 patch.object(app_module.Rating, "query", rating_query),
                 patch.object(app_module.PersonalNote, "query", scratchpad_query),
                 patch.object(app_module.Upvote, "query", upvote_query),
@@ -127,6 +320,71 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn(b"Structural Analysis", response.data)
         self.assertIn(b"https://example.test/preview.pdf", response.data)
         self.assertIn(b"/notes/download/42", response.data)
+        self.assertIn(b"Copy share link", response.data)
+        self.assertIn(b"Uploaded", response.data)
+
+    def test_supabase_rating_api_returns_updated_summary(self):
+        note = self.note_record()
+        user = SimpleNamespace(
+            id=1,
+            auth_user_id="auth-user-1",
+            email="student@example.com",
+        )
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module.db.session, "get", return_value=note),
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "save_note_rating", return_value={
+                    "average_rating": 4.5,
+                    "rating_count": 4,
+                    "user_rating": 5,
+                }) as save_rating,
+            ):
+                response = self.client.post("/api/notes/42/rate", json={"rating": 5})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {
+            "success": True,
+            "average_rating": 4.5,
+            "rating_count": 4,
+            "user_rating": 5,
+            "user_score": 5,
+        })
+        save_rating.assert_called_once_with(
+            42,
+            "auth-user-1",
+            "student@example.com",
+            5,
+        )
+
+    def test_supabase_rating_api_rejects_bad_scores_and_handles_storage_failure(self):
+        note = self.note_record()
+        user = SimpleNamespace(
+            id=1,
+            auth_user_id="auth-user-1",
+            email="student@example.com",
+        )
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module.db.session, "get", return_value=note),
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "save_note_rating") as save_rating,
+            ):
+                invalid_response = self.client.post(
+                    "/api/notes/42/rate",
+                    json={"rating": 6},
+                )
+                save_rating.assert_not_called()
+                save_rating.side_effect = RuntimeError("Supabase unavailable")
+                failed_response = self.client.post(
+                    "/api/notes/42/rate",
+                    json={"rating": 4},
+                )
+
+        self.assertEqual(invalid_response.status_code, 400)
+        self.assertEqual(failed_response.status_code, 503)
 
     def test_download_link_returns_file_and_counts_download(self):
         note = self.note_record()

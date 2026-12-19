@@ -51,6 +51,7 @@ class ProfileUiTests(unittest.TestCase):
         with app_module.app.app_context():
             with (
                 patch.object(app_module, "get_current_user", return_value=self.user),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
                 patch.object(app_module.Note, "query", query),
             ):
                 response = self.client.get("/profile")
@@ -65,13 +66,21 @@ class ProfileUiTests(unittest.TestCase):
         self.assertIn('data-profile-counter="24"', html)
         self.assertIn("Linear Algebra Notes", html)
         self.assertIn('id="avatarChangeButton"', html)
+        self.assertIn('aria-label="Edit profile picture"', html)
+        self.assertIn('data-avatar-action="edit"', html)
+        self.assertIn("Edit / Resize Current Photo", html)
+        self.assertIn("Upload New Photo", html)
         self.assertIn('id="avatarFileInput"', html)
         self.assertIn('id="avatarCropModal"', html)
         self.assertIn('id="avatarCropPreview"', html)
+        self.assertIn('id="avatarCropRotate"', html)
+        self.assertIn('id="avatarCropChangePhoto"', html)
         self.assertIn("Save &amp; Upload", html)
         self.assertIn("profile.js", html)
         self.assertIn("profile_avatar.js", html)
-        self.assertIn('href="#profileEditSection"', html)
+        self.assertIn("profile_avatar.js?v=avatar-crop-v3", html)
+        self.assertIn('href="/settings"', html)
+        self.assertIn("Account Settings", html)
         self.assertIn('id="profileAcademicYear"', html)
 
     def test_profile_with_existing_year_keeps_empty_state_and_hides_year_update(self):
@@ -82,6 +91,7 @@ class ProfileUiTests(unittest.TestCase):
         with app_module.app.app_context():
             with (
                 patch.object(app_module, "get_current_user", return_value=self.user),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
                 patch.object(app_module.Note, "query", query),
             ):
                 response = self.client.get("/profile")

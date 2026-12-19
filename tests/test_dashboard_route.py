@@ -33,13 +33,17 @@ class DashboardRouteTests(unittest.TestCase):
                 id=88,
                 title="Signal Processing",
                 uploader_role="student",
-                subject_code="B25EC101",
+                uploader=SimpleNamespace(full_name="Morgan Lee"),
+                user_id=73,
+                semester="Sem 1",
+                branch="CV",
+                resource_type="Study Notes",
+                subject_code="B25MCS101",
                 module_number="Module 2",
                 page_count=12,
-                average_rating=4.5,
-                rating_count=2,
             )
         ]
+        verified_query.filter.return_value = verified_query
 
         uploads_query = Mock()
         uploads_query.count.return_value = 2
@@ -70,6 +74,13 @@ class DashboardRouteTests(unittest.TestCase):
         with app_module.app.app_context():
             with (
                 patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "note_rating_summaries", return_value={
+                    88: {
+                        "average_rating": 4.5,
+                        "rating_count": 2,
+                        "user_rating": 0,
+                    },
+                }),
                 patch.object(
                     app_module,
                     "get_user_profile",
@@ -84,6 +95,12 @@ class DashboardRouteTests(unittest.TestCase):
                     }],
                     None,
                 )),
+                patch.object(app_module, "get_contributor_rating_summaries", return_value={
+                    "grace@example.com": {
+                        "average_rating": 4.8,
+                        "rating_count": 12,
+                    },
+                }),
                 patch.object(app_module.Note, "query", note_query),
             ):
                 response = self.client.get("/dashboard")
@@ -106,12 +123,23 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertNotIn("Completed Modules", html)
         self.assertNotIn("Syllabus progress", html)
         self.assertIn("Recently Viewed / Quick AI Study", html)
+        self.assertIn("dashboard-recent-notes-scroll", html)
         self.assertIn("Signal Processing", html)
+        self.assertIn("Uploaded by: <strong>Morgan Lee</strong>", html)
+        self.assertIn("Sem 1", html)
+        self.assertIn("B25MCS101", html)
+        self.assertIn("Student Note", html)
+        self.assertIn('class="note-card-separator"', html)
         self.assertIn('data-ai-action="summary"', html)
         self.assertIn('data-ai-action="flashcards"', html)
         self.assertIn('data-ai-action="ask"', html)
+        self.assertIn('data-ai-action="mind-map"', html)
         self.assertIn("Grace Hopper", html)
         self.assertIn("7 Notes Uploaded", html)
+        self.assertIn("4.8 ★", html)
+        self.assertIn("(12)", html)
+        self.assertIn("View Notes", html)
+        self.assertIn("/notes?uploader=grace@example.com", html)
         for href in (
             'href="/upload"',
             'href="#dashboard-overview"',
@@ -119,11 +147,21 @@ class DashboardRouteTests(unittest.TestCase):
             'href="/syllabus"',
             'href="/profile"',
             'href="/requests"',
-            'href="/logout"',
+            'href="/settings"',
         ):
             self.assertIn(href, html)
+        self.assertNotIn('href="/logout"', html)
         self.assertIn('id="avatarChangeButton"', html)
         self.assertIn('id="avatarFileInput"', html)
+        self.assertIn('data-avatar-action="edit"', html)
+        self.assertIn("Edit / Resize Current Photo", html)
+        self.assertIn("Upload New Photo", html)
+        self.assertIn('id="avatarCropModal"', html)
+        self.assertIn('id="avatarCropRotate"', html)
+        self.assertIn('id="avatarCropChangePhoto"', html)
+        self.assertIn("profile_avatar.js?v=avatar-crop-v3", html)
+        verified_query.limit.assert_not_called()
+        verified_query.filter.assert_called_once()
         note_query.filter_by.assert_has_calls(
             [call(is_verified=True), call(is_verified=True), call(user_id=42), call(user_id=42)]
         )

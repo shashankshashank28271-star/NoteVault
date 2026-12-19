@@ -1,0 +1,48 @@
+import unittest
+
+import app as app_module
+
+
+class UiEssentialsTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app_module.app.test_client()
+
+    def test_shared_shell_includes_accessibility_and_navigation_controls(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('<a href="#main-content" class="skip-to-content">Skip to content</a>', html)
+        self.assertIn('id="main-content"', html)
+        self.assertIn('id="mobileMenuToggle"', html)
+        self.assertIn('id="mobileMenuDrawer"', html)
+        self.assertIn('id="backToTop"', html)
+        self.assertIn('id="confirmActionDialog"', html)
+        self.assertIn('data-toast-region', html)
+        self.assertIn('dataset.theme = preference === "dark" ? "dark" : "light"', html)
+        self.assertIn('"notevault-theme"', html)
+        self.assertIn("theme.css?v=25", html)
+        self.assertIn("microinteractions.css?v=2", html)
+
+    def test_registration_password_fields_have_visibility_controls(self):
+        response = self.client.get("/signup")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertEqual(html.count('class="password-visibility-toggle"'), 2)
+        self.assertIn('aria-label="Show password"', html)
+        self.assertIn("js/auth.js", html)
+
+    def test_ui_keeps_filter_only_browsing_and_omits_prohibited_prompts(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertNotIn('type="search"', html)
+        self.assertNotIn('name="q"', html)
+        self.assertNotIn("Cookie preferences", html)
+        self.assertNotIn("Frequently asked questions", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

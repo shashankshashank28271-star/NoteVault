@@ -1,0 +1,29 @@
+{% set summary = rating_summary|default({}, true) %}
+{% set local_average = note.average_rating|default(0, true) %}
+{% set local_count = note.rating_count|default(0, true) %}
+{% set average = summary.get('average_rating', local_average) %}
+{% set rating_count = summary.get('rating_count', local_count) %}
+{% set active_user_rating = summary.get('user_rating', user_rating|default(0, true)) %}
+<div class="note-rating-widget"
+     data-note-rating
+     data-note-id="{{ note.id }}"
+     data-rate-url="{{ url_for('api_rate_note', note_id=note.id) }}"
+     data-average="{{ average }}"
+     data-count="{{ rating_count }}"
+     data-user-rating="{{ active_user_rating }}">
+    <span class="note-rating-summary" data-rating-summary aria-live="polite">
+        {{ "%.1f"|format(average|float) }} ★ ({{ rating_count }})
+    </span>
+    {% if current_user and current_user.id != note.user_id %}
+        <div class="note-rating-stars" role="group" aria-label="Rate {{ note.title }}">
+            {% for score in range(1, 6) %}
+                <button type="button"
+                        class="note-rating-star{% if active_user_rating|int >= score %} is-selected{% endif %}"
+                        data-rating-value="{{ score }}"
+                        aria-label="{{ score }} stars"
+                        aria-pressed="{{ 'true' if active_user_rating|int == score else 'false' }}">★</button>
+            {% endfor %}
+        </div>
+        <span class="note-rating-status" data-rating-status role="status" aria-live="polite"></span>
+    {% endif %}
+</div>

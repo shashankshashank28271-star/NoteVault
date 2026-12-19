@@ -1,5 +1,4 @@
 document.addEventListener("DOMContentLoaded", () => {
-    const search = document.querySelector("[data-request-search]");
     const statusFilter = document.querySelector("[data-request-status-filter]");
     const cards = Array.from(document.querySelectorAll("[data-request-card]"));
     const sections = Array.from(document.querySelectorAll("[data-request-section]"));
@@ -7,18 +6,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const noResults = document.querySelector("[data-request-no-results]");
     const openCount = document.querySelector("[data-open-request-count]");
 
-    if (!search || !statusFilter || !cards.length) return;
+    if (!statusFilter || !cards.length) return;
 
     const filterRequests = () => {
-        const query = search.value.trim().toLocaleLowerCase();
         const status = statusFilter.value;
         let visibleCount = 0;
         let visibleOpenCount = 0;
 
         cards.forEach((card) => {
-            const matchesText = card.textContent.toLocaleLowerCase().includes(query);
             const matchesStatus = status === "all" || card.dataset.requestStatus === status;
-            const visible = matchesText && matchesStatus;
+            const visible = matchesStatus;
             card.hidden = !visible;
             if (!visible) return;
 
@@ -31,8 +28,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (sectionCards.length) {
                 section.hidden = sectionCards.every((card) => card.hidden);
             } else {
-                section.hidden = Boolean(query) ||
-                    (status !== "all" && section.dataset.requestSection !== status);
+                section.hidden = status !== "all" && section.dataset.requestSection !== status;
             }
         });
 
@@ -42,7 +38,6 @@ document.addEventListener("DOMContentLoaded", () => {
         noResults.hidden = visibleCount > 0;
     };
 
-    search.addEventListener("input", filterRequests);
     statusFilter.addEventListener("change", filterRequests);
     filterRequests();
 });

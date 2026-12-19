@@ -189,6 +189,47 @@ class AIRouteTests(unittest.TestCase):
         )
         self.assertTrue(response.get_json()["cached"])
 
+    def test_mind_map_endpoint_returns_validated_hierarchical_data(self):
+        mind_map = {
+            "title": "Wave Motion",
+            "branches": [
+                {
+                    "label": "Properties",
+                    "items": [{"label": "Frequency", "items": ["Measured in hertz"]}],
+                },
+                {
+                    "label": "Equations",
+                    "items": [{"label": "Wave speed", "items": ["v = fλ"]}],
+                },
+            ],
+        }
+        response = self.request_with(
+            [
+                patch.object(app_module, "get_note_record", return_value=self.record),
+                patch.object(ai_service, "generate_mind_map", return_value=mind_map),
+            ],
+            "/api/notes/42/mind-map",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"mind_map": mind_map})
+
+    def test_mind_map_provider_validation_error_is_a_friendly_response(self):
+        response = self.request_with(
+            [
+                patch.object(app_module, "get_note_record", return_value=self.record),
+                patch.object(
+                    ai_service,
+                    "generate_mind_map",
+                    side_effect=ValueError("Invalid generated structure"),
+                ),
+            ],
+            "/api/notes/42/mind-map",
+        )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Could not create a mind map", response.get_json()["error"])
+
     def test_unavailable_ai_provider_returns_friendly_service_error(self):
         response = self.request_with(
             [

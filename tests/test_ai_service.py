@@ -67,6 +67,28 @@ class GroqModelTests(unittest.TestCase):
         )
         self.assertNotIn("params", post.call_args.kwargs)
 
+    def test_openai_completion_uses_configured_chat_model(self):
+        response = Mock()
+        response.json.return_value = {
+            "choices": [{"message": {"content": "OpenAI response"}}]
+        }
+
+        with patch.object(ai_service.requests, "post", return_value=response) as post:
+            result = ai_service._openai_completion(
+                "test-openai-key",
+                "System prompt",
+                [{"role": "user", "content": "Question"}],
+                model="gpt-test",
+            )
+
+        self.assertEqual(result, "OpenAI response")
+        self.assertEqual(post.call_args.args[0], "https://api.openai.com/v1/chat/completions")
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "gpt-test")
+        self.assertEqual(
+            post.call_args.kwargs["headers"]["Authorization"],
+            "Bearer test-openai-key",
+        )
+
     @patch.dict(
         os.environ,
         {"GROQ_API_KEY": "test-groq-key", "GEMINI_API_KEY": ""},
@@ -142,7 +164,7 @@ class GroqModelTests(unittest.TestCase):
 
         with self.assertRaisesRegex(
             ai_service.AIServiceUnavailable,
-            "temporarily unavailable",
+            "temporarily unavailable|took too long",
         ):
             ai_service._generate(
                 "System prompt",
@@ -179,6 +201,106 @@ class GroqModelTests(unittest.TestCase):
             "System prompt",
             [{"role": "user", "content": "Question"}],
         )
+
+    @patch.dict(
+        os.environ,
+        {
+            "GROQ_API_KEY": "test-groq-key",
+            "GEMINI_API_KEY": "test-gemini-key",
+            "OPENAI_API_KEY": "test-openai-key",
+            "OPENAI_MODEL": "gpt-test",
+        },
+        clear=False,
+    )
+    @patch.object(ai_service, "_openai_completion", return_value="OpenAI response")
+    @patch.object(ai_service, "_gemini_completion")
+    @patch.object(ai_service, "_groq_completion")
+    def test_openai_is_used_after_groq_and_gemini_fail(
+        self,
+        groq_completion,
+        gemini_completion,
+        openai_completion,
+    ):
+        groq_completion.side_effect = requests.Timeout("Groq timed out")
+        gemini_completion.side_effect = requests.HTTPError(
+            "Gemini rate limited",
+            response=Mock(status_code=429),
+        )
+
+        result = ai_service._generate(
+            "System prompt",
+            [{"role": "user", "content": "Question"}],
+        )
+
+        self.assertEqual(result, "OpenAI response")
+        self.assertTrue(groq_completion.called)
+        gemini_completion.assert_called_once()
+        openai_completion.assert_called_once()
+        self.assertEqual(openai_completion.call_args.kwargs["model"], "gpt-test")
+
+    @patch.dict(
+        os.environ,
+        {
+            "GROQ_API_KEY": "test-groq-key",
+            "GEMINI_API_KEY": "test-gemini-key",
+            "OPENAI_API_KEY": "",
+            "VERCEL": "1",
+        },
+        clear=False,
+    )
+    @patch.object(ai_service, "_gemini_completion", return_value="Gemini response")
+    @patch.object(ai_service, "_groq_completion")
+    def test_vercel_provider_failures_use_bounded_timeouts_and_fallback(
+        self,
+        groq_completion,
+        gemini_completion,
+    ):
+        groq_completion.side_effect = requests.HTTPError(
+            "rate limited",
+            response=Mock(status_code=429),
+        )
+
+        result = ai_service._generate(
+            "System prompt",
+            [{"role": "user", "content": "Question"}],
+        )
+
+        self.assertEqual(result, "Gemini response")
+        self.assertLessEqual(
+            groq_completion.call_args.kwargs["timeout"],
+            7.0,
+        )
+        self.assertLessEqual(
+            gemini_completion.call_args.kwargs["timeout"],
+            7.0,
+        )
+
+    @patch.dict(
+        os.environ,
+        {
+            "GROQ_API_KEY": "test-groq-key",
+            "GEMINI_API_KEY": "test-gemini-key",
+            "OPENAI_API_KEY": "",
+            "VERCEL": "1",
+        },
+        clear=False,
+    )
+    @patch.object(ai_service, "_gemini_completion", return_value="Gemini response")
+    @patch.object(ai_service, "_groq_completion", side_effect=requests.Timeout("timed out"))
+    def test_vercel_groq_timeout_falls_through_to_gemini(
+        self,
+        groq_completion,
+        gemini_completion,
+    ):
+        result = ai_service._generate(
+            "System prompt",
+            [{"role": "user", "content": "Question"}],
+        )
+
+        self.assertEqual(result, "Gemini response")
+        groq_completion.assert_called_once()
+        self.assertLessEqual(groq_completion.call_args.kwargs["timeout"], 3.0)
+        gemini_completion.assert_called_once()
 
     @patch.dict(os.environ, {}, clear=True)
     def test_missing_and_example_keys_return_configuration_error(self):
@@ -244,6 +366,47 @@ class GroqModelTests(unittest.TestCase):
         prompt = generate.call_args.args[0]
         self.assertIn("bullet", prompt)
         self.assertIn("Formulas & Equations", prompt)
+        self.assertIn("only factual source", prompt)
+        self.assertIn("do not infer", prompt)
+
+    @patch.object(ai_service, "_generate")
+    def test_mind_map_returns_normalized_hierarchical_json(self, generate):
+        generate.return_value = json.dumps({
+            "title": "Wave Motion",
+            "branches": [
+                {
+                    "label": "Properties",
+                    "items": [
+                        {"label": "Frequency", "items": ["Measured in hertz"]},
+                    ],
+                },
+                {
+                    "label": "Equations",
+                    "items": ["v = f lambda"],
+                },
+            ],
+        })
+
+        result = ai_service.generate_mind_map("Note text with wave equations")
+
+        self.assertEqual(result["title"], "Wave Motion")
+        self.assertEqual(
+            result["branches"][0]["items"][0],
+            {"label": "Frequency", "items": ["Measured in hertz"]},
+        )
+        self.assertEqual(
+            result["branches"][1]["items"][0],
+            {"label": "v = f lambda", "items": []},
+        )
+        self.assertIn(
+            "only the supplied document",
+            generate.call_args.args[0],
+        )
+
+    @patch.object(ai_service, "_generate", return_value='{"title":"Map","branches":[]}')
+    def test_mind_map_rejects_empty_branch_structure(self, _):
+        with self.assertRaisesRegex(ValueError, "invalid mind map"):
+            ai_service.generate_mind_map("Note text")
 
     @patch.object(
         ai_service,
@@ -290,6 +453,8 @@ class GroqModelTests(unittest.TestCase):
             generate.call_args.kwargs["model"],
             ai_service.GROQ_FAST_MODEL,
         )
+        self.assertIn("only with claims directly supported", generate.call_args.args[0])
+        self.assertIn("not provide enough information", generate.call_args.args[0])
         self.assertEqual(generate.call_args.args[1][:2], history)
         self.assertIn("Document text", generate.call_args.args[1][-1]["content"])
         self.assertIn("Student question:\nQuestion", generate.call_args.args[1][-1]["content"])

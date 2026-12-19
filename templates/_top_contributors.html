@@ -12,7 +12,8 @@
         {% set contributor_email = contributor.email|default('', true) %}
         {# STORES: The upload count value used by the  top contributors page template. #}
         {% set upload_count = contributor.upload_count|default(0, true) %}
-        <li>
+        {% set contributor_rating = contributor_rating_summaries.get(contributor_email|lower, {}) %}
+        <li class="top-contributor-row">
             <a href="{{ url_for('notes_catalog', uploader=contributor_email) }}"
                class="top-contributor"
                aria-label="View notes uploaded by {{ contributor_name }}">
@@ -27,10 +28,20 @@
                     <strong>{{ contributor_name }}</strong>
                     <span>{{ contributor_email }}</span>
                 </span>
+            </a>
+            <div class="top-contributor-details">
                 <strong class="top-contributor-count">
                     {{ upload_count }} Note{% if upload_count != 1 %}s{% endif %} Uploaded
                 </strong>
-            </a>
+                {% if contributor_rating %}
+                    <span class="top-contributor-rating">
+                        {{ "%.1f"|format(contributor_rating.average_rating|float) }} ★
+                        ({{ contributor_rating.rating_count }})
+                    </span>
+                {% endif %}
+            </div>
+            <a href="{{ url_for('notes_catalog', uploader=contributor_email) }}"
+               class="top-contributor-view-link">View Notes</a>
         </li>
     {% endfor %}
 </ol>

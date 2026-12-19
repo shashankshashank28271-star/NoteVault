@@ -13,6 +13,13 @@ class AuthViewTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
         self.assertRegex(html, r'<a href="/"\s+aria-current="page">Home</a>')
+        self.assertIn('name="branch"', html)
+        self.assertIn('name="semester"', html)
+        self.assertIn('name="subject"', html)
+        self.assertIn('name="note_type"', html)
+        self.assertIn('value="all">All branches', html)
+        self.assertIn("Browse Notes", html)
+        self.assertNotIn('type="search"', html)
 
     def test_login_view_preserves_signin_and_oauth_controls(self):
         response = self.client.get("/login")

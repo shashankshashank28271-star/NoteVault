@@ -3,6 +3,7 @@
 
 import base64
 import hashlib
+import logging
 import os
 import re
 import secrets
@@ -23,6 +24,10 @@ USER_PROFILE_COLUMNS = (
     "user_id,email,full_name,branch,semester,academic_year,section,"
     "onboarding_completed,avatar_url"
 )
+ACTIVE_SESSION_COLUMNS = (
+    "user_id,active_session_token,active_device_info,last_login_at"
+)
+_ACTIVE_SESSION_SCHEMA_WARNING_LOGGED = False
 # CONTROLS: Stores the section options value for this module.
 SECTION_OPTIONS = ("Section A", "Section B", "Section C", "Section D")
 # CONTROLS: Stores the semester academic year value for this module.
@@ -384,6 +389,126 @@ def get_user_profile(user_id, email=None):
     if _profile_is_complete(email_profile):
         return email_profile
     return user_profile or email_profile
+
+
+def _is_missing_active_session_columns(error):
+    message = str(error).casefold()
+    has_column_name = any(
+        column in message
+        for column in (
+            "active_session_token",
+            "active_device_info",
+            "last_login_at",
+        )
+    )
+    return has_column_name and any(
+        marker in message
+        for marker in (
+            "does not exist",
+            "schema cache",
+            "could not find",
+            "unknown column",
+        )
+    )
+
+
+def _warn_missing_active_session_columns():
+    global _ACTIVE_SESSION_SCHEMA_WARNING_LOGGED
+    if _ACTIVE_SESSION_SCHEMA_WARNING_LOGGED:
+        return
+    logging.getLogger(__name__).warning(
+        "Single-device session columns are unavailable; session locking is disabled "
+        "until the Supabase migration is applied."
+    )
+    _ACTIVE_SESSION_SCHEMA_WARNING_LOGGED = True
+
+
+def get_active_session_info(user_id):
+    try:
+        UUID(str(user_id))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+    try:
+        response = (
+            _profile_admin_client()
+            .table(USER_PROFILES_TABLE)
+            .select(ACTIVE_SESSION_COLUMNS)
+            .eq("user_id", str(user_id))
+            .limit(1)
+            .execute()
+        )
+    except Exception as error:
+        if _is_missing_active_session_columns(error):
+            _warn_missing_active_session_columns()
+            return None
+        raise
+    rows = getattr(response, "data", None) or []
+    return rows[0] if rows else None
+
+
+def store_active_session(user_id, token, device_info, last_login_at):
+    try:
+        UUID(str(user_id))
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+    try:
+        response = (
+            _profile_admin_client()
+            .table(USER_PROFILES_TABLE)
+            .update({
+                "active_session_token": token,
+                "active_device_info": device_info,
+                "last_login_at": last_login_at,
+            })
+            .eq("user_id", str(user_id))
+            .select("user_id")
+            .execute()
+        )
+    except Exception as error:
+        if _is_missing_active_session_columns(error):
+            _warn_missing_active_session_columns()
+            return False
+        raise
+    return bool(getattr(response, "data", None))
+
+
+def clear_active_session(user_id, expected_token):
+    try:
+        UUID(str(user_id))
+    except (TypeError, ValueError, AttributeError):
+        return False
+    if not expected_token:
+        return False
+
+    try:
+        response = (
+            _profile_admin_client()
+            .table(USER_PROFILES_TABLE)
+            .update({
+                "active_session_token": None,
+                "active_device_info": None,
+            })
+            .eq("user_id", str(user_id))
+            .eq("active_session_token", expected_token)
+            .select("user_id")
+            .execute()
+        )
+    except Exception as error:
+        if _is_missing_active_session_columns(error):
+            _warn_missing_active_session_columns()
+            return False
+        raise
+    return bool(getattr(response, "data", None))
+
+
+def delete_supabase_user(user_id):
+    try:
+        UUID(str(user_id))
+    except (TypeError, ValueError, AttributeError) as error:
+        raise ValueError("A valid Supabase account ID is required.") from error
+    return _profile_admin_client().auth.admin.delete_user(str(user_id))
 
 
 # CONTROLS: Saves the dashboard avatar URL on a Supabase user profile.

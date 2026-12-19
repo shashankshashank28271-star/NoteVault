@@ -1,4 +1,4 @@
-// Uploads and previews the signed-in user's dashboard profile picture.
+// Edits and uploads the signed-in user's profile picture.
 document.addEventListener("DOMContentLoaded", () => {
     const changeButton = document.getElementById("avatarChangeButton");
     const fileInput = document.getElementById("avatarFileInput");
@@ -9,13 +9,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const preview = document.getElementById("avatarCropPreview");
     const zoomSlider = document.getElementById("avatarCropZoom");
     const zoomValue = document.getElementById("avatarCropZoomValue");
+    const rotateButton = document.getElementById("avatarCropRotate");
+    const changePhotoButton = document.getElementById("avatarCropChangePhoto");
     const resetButton = document.getElementById("avatarCropReset");
     const cancelButton = document.getElementById("avatarCropCancel");
     const saveButton = document.getElementById("avatarCropSave");
+    const actionMenu = document.querySelector("[data-avatar-action-menu]");
     if (
         !changeButton || !fileInput || !avatarImage || !fallback || !status
-        || !modal || !preview || !zoomSlider || !zoomValue || !resetButton
-        || !cancelButton || !saveButton
+        || !modal || !preview || !zoomSlider || !zoomValue || !rotateButton
+        || !changePhotoButton || !resetButton || !cancelButton || !saveButton
+        || !actionMenu
     ) return;
 
     document.body.appendChild(modal);
@@ -31,114 +35,244 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let sourceImage = null;
     let sourceUrl = null;
+    let revokeSourceUrl = false;
     let offsetX = 0;
     let offsetY = 0;
+    let rotation = 0;
     let dragging = false;
     let lastPointer = null;
     let uploadInProgress = false;
 
-    changeButton.addEventListener("click", () => fileInput.click());
+    const hasCurrentPhoto = () => (
+        !avatarImage.hidden
+        && Boolean(avatarImage.currentSrc || avatarImage.src)
+    );
+
+    const hideActionMenu = () => {
+        actionMenu.hidden = true;
+        changeButton.setAttribute("aria-expanded", "false");
+    };
+
+    const showActionMenu = () => {
+        actionMenu.hidden = false;
+        changeButton.setAttribute("aria-expanded", "true");
+        actionMenu.querySelector("[data-avatar-action='edit']")?.focus();
+    };
+
+    const orientedDimensions = (image = sourceImage) => {
+        if (!image) return { width: 0, height: 0 };
+        const sideways = Math.abs(rotation % 2) === 1;
+        return sideways
+            ? { width: image.naturalHeight, height: image.naturalWidth }
+            : { width: image.naturalWidth, height: image.naturalHeight };
+    };
+
+    const imageScale = () => {
+        const dimensions = orientedDimensions();
+        return Math.max(
+            outputSize / dimensions.width,
+            outputSize / dimensions.height
+        ) * Number(zoomSlider.value);
+    };
+
+    const drawImage = (targetContext, size) => {
+        if (!sourceImage) return;
+        const dimensions = orientedDimensions();
+        const scale = Math.max(size / dimensions.width, size / dimensions.height)
+            * Number(zoomSlider.value);
+        const width = sourceImage.naturalWidth * scale;
+        const height = sourceImage.naturalHeight * scale;
+        targetContext.save();
+        targetContext.translate(size / 2 + offsetX, size / 2 + offsetY);
+        targetContext.rotate(rotation * Math.PI / 2);
+        targetContext.drawImage(sourceImage, -width / 2, -height / 2, width, height);
+        targetContext.restore();
+    };
 
     const drawPreview = () => {
         if (!sourceImage) return;
-        const zoom = Number(zoomSlider.value);
-        const scale = Math.max(
-            outputSize / sourceImage.naturalWidth,
-            outputSize / sourceImage.naturalHeight
-        ) * zoom;
-        const width = sourceImage.naturalWidth * scale;
-        const height = sourceImage.naturalHeight * scale;
-        const centerX = outputSize / 2 + offsetX;
-        const centerY = outputSize / 2 + offsetY;
-
         context.clearRect(0, 0, outputSize, outputSize);
         context.fillStyle = "#F8F5ED";
         context.fillRect(0, 0, outputSize, outputSize);
-        context.drawImage(
-            sourceImage,
-            centerX - width / 2,
-            centerY - height / 2,
-            width,
-            height
+        drawImage(context, outputSize);
+        zoomValue.textContent = `${Number(zoomSlider.value).toFixed(1)}×`;
+    };
+
+    const clampOffsets = () => {
+        if (!sourceImage) return;
+        const dimensions = orientedDimensions();
+        const scale = imageScale();
+        const width = dimensions.width * scale;
+        const height = dimensions.height * scale;
+        offsetX = Math.max(
+            outputSize - width / 2,
+            Math.min(width / 2 - outputSize, offsetX)
         );
-        zoomValue.textContent = `${zoom.toFixed(1)}×`;
+        offsetY = Math.max(
+            outputSize - height / 2,
+            Math.min(height / 2 - outputSize, offsetY)
+        );
+    };
+
+    const resetEditor = () => {
+        offsetX = 0;
+        offsetY = 0;
+        rotation = 0;
+        zoomSlider.value = "1";
+        clampOffsets();
+        drawPreview();
+    };
+
+    const releaseSource = () => {
+        sourceImage = null;
+        if (revokeSourceUrl && sourceUrl) URL.revokeObjectURL(sourceUrl);
+        sourceUrl = null;
+        revokeSourceUrl = false;
     };
 
     const closeModal = () => {
         if (uploadInProgress) return;
         modal.hidden = true;
-        sourceImage = null;
-        if (sourceUrl) URL.revokeObjectURL(sourceUrl);
-        sourceUrl = null;
+        document.body.classList.remove("avatar-crop-open");
+        releaseSource();
         fileInput.value = "";
         changeButton.focus();
     };
 
-    const openEditor = (file) => {
+    const loadImage = (url, { cors = false, revoke = false } = {}) => (
+        new Promise((resolve, reject) => {
+            const image = new Image();
+            if (cors) image.crossOrigin = "anonymous";
+            image.onload = () => {
+                if (!image.naturalWidth || !image.naturalHeight) {
+                    reject(new Error("This photo could not be opened for editing."));
+                    return;
+                }
+                releaseSource();
+                sourceImage = image;
+                sourceUrl = url;
+                revokeSourceUrl = revoke;
+                offsetX = 0;
+                offsetY = 0;
+                rotation = 0;
+                zoomSlider.value = "1";
+                clampOffsets();
+                drawPreview();
+                modal.hidden = false;
+                document.body.classList.add("avatar-crop-open");
+                cancelButton.focus();
+                resolve();
+            };
+            image.onerror = () => reject(new Error(
+                cors
+                    ? "This stored photo can't be edited because its storage permissions block canvas access. Upload a new photo instead."
+                    : "The selected file could not be opened as an image."
+            ));
+            image.src = url;
+        })
+    );
+
+    const openEditor = async (file) => {
         if (!allowedTypes.has(file.type)) {
             status.textContent = "Choose a PNG, JPG, JPEG, or WEBP image.";
             fileInput.value = "";
             return;
         }
-
-        const nextUrl = URL.createObjectURL(file);
-        const image = new Image();
-        image.onload = () => {
-            if (sourceUrl) URL.revokeObjectURL(sourceUrl);
-            sourceUrl = nextUrl;
-            sourceImage = image;
-            offsetX = 0;
-            offsetY = 0;
-            zoomSlider.value = "1";
-            drawPreview();
-            status.textContent = "";
-            modal.hidden = false;
-            cancelButton.focus();
-        };
-        image.onerror = () => {
-            URL.revokeObjectURL(nextUrl);
-            status.textContent = "The selected file could not be opened as an image.";
+        if (file.size > maxFileSize) {
+            status.textContent = "Choose an image smaller than 2 MB.";
             fileInput.value = "";
-        };
-        image.src = nextUrl;
+            return;
+        }
+        const nextUrl = URL.createObjectURL(file);
+        try {
+            await loadImage(nextUrl, { revoke: true });
+            status.textContent = "";
+        } catch (error) {
+            URL.revokeObjectURL(nextUrl);
+            status.textContent = error.message;
+            fileInput.value = "";
+        }
     };
 
-    const clampOffsets = () => {
-        if (!sourceImage) return;
-        const scale = Math.max(
-            outputSize / sourceImage.naturalWidth,
-            outputSize / sourceImage.naturalHeight
-        ) * Number(zoomSlider.value);
-        const width = sourceImage.naturalWidth * scale;
-        const height = sourceImage.naturalHeight * scale;
-        offsetX = Math.max(outputSize - width / 2, Math.min(width / 2 - outputSize, offsetX));
-        offsetY = Math.max(outputSize - height / 2, Math.min(height / 2 - outputSize, offsetY));
+    const openCurrentPhotoEditor = async () => {
+        const currentUrl = avatarImage.currentSrc || avatarImage.src;
+        if (!currentUrl || !hasCurrentPhoto()) {
+            fileInput.click();
+            return;
+        }
+        status.textContent = "Loading your current photo...";
+        try {
+            await loadImage(currentUrl, { cors: true });
+            status.textContent = "";
+        } catch (error) {
+            status.textContent = error.message;
+        }
     };
+
+    const cacheBust = (url) => {
+        try {
+            const parsed = new URL(url, window.location.href);
+            parsed.searchParams.set("t", String(Date.now()));
+            return parsed.href;
+        } catch {
+            const separator = url.includes("?") ? "&" : "?";
+            return `${url}${separator}t=${Date.now()}`;
+        }
+    };
+
+    changeButton.addEventListener("click", () => {
+        if (!hasCurrentPhoto()) {
+            hideActionMenu();
+            fileInput.click();
+            return;
+        }
+        if (actionMenu.hidden) showActionMenu();
+        else hideActionMenu();
+    });
+
+    actionMenu.addEventListener("click", async (event) => {
+        const action = event.target.closest("[data-avatar-action]");
+        if (!action) return;
+        event.preventDefault();
+        const selectedAction = action.dataset.avatarAction;
+        hideActionMenu();
+        if (selectedAction === "edit") await openCurrentPhotoEditor();
+        if (selectedAction === "upload") fileInput.click();
+    });
+
+    document.addEventListener("pointerdown", (event) => {
+        if (
+            !actionMenu.hidden
+            && !actionMenu.contains(event.target)
+            && !changeButton.contains(event.target)
+        ) hideActionMenu();
+    });
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !actionMenu.hidden) {
+            hideActionMenu();
+            changeButton.focus();
+        }
+    });
 
     fileInput.addEventListener("change", () => {
         const file = fileInput.files[0];
         if (!file) return;
-        if (!allowedTypes.has(file.type)) {
-            status.textContent = "Choose a PNG, JPG, JPEG, or WEBP image.";
-            fileInput.value = "";
-            return;
-        }
-
         openEditor(file);
         fileInput.value = "";
     });
 
+    changePhotoButton.addEventListener("click", () => fileInput.click());
     zoomSlider.addEventListener("input", () => {
         clampOffsets();
         drawPreview();
     });
-
-    resetButton.addEventListener("click", () => {
-        zoomSlider.value = "1";
-        offsetX = 0;
-        offsetY = 0;
+    rotateButton.addEventListener("click", () => {
+        rotation = (rotation + 1) % 4;
+        clampOffsets();
         drawPreview();
     });
+    resetButton.addEventListener("click", resetEditor);
 
     preview.addEventListener("pointerdown", (event) => {
         if (!sourceImage || uploadInProgress) return;
@@ -157,14 +291,12 @@ document.addEventListener("DOMContentLoaded", () => {
         drawPreview();
     });
 
-    preview.addEventListener("pointerup", () => {
+    const stopDragging = () => {
         dragging = false;
         lastPointer = null;
-    });
-    preview.addEventListener("pointercancel", () => {
-        dragging = false;
-        lastPointer = null;
-    });
+    };
+    preview.addEventListener("pointerup", stopDragging);
+    preview.addEventListener("pointercancel", stopDragging);
 
     modal.querySelectorAll("[data-avatar-crop-close]").forEach((button) => {
         button.addEventListener("click", closeModal);
@@ -182,26 +314,14 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!outputContext || !sourceImage) {
             throw new Error("Could not prepare the cropped profile picture.");
         }
-
-        const zoom = Number(zoomSlider.value);
-        const scale = Math.max(
-            outputSize / sourceImage.naturalWidth,
-            outputSize / sourceImage.naturalHeight
-        ) * zoom;
-        const width = sourceImage.naturalWidth * scale;
-        const height = sourceImage.naturalHeight * scale;
         outputContext.fillStyle = "#F8F5ED";
         outputContext.fillRect(0, 0, outputSize, outputSize);
-        outputContext.drawImage(
-            sourceImage,
-            outputSize / 2 + offsetX - width / 2,
-            outputSize / 2 + offsetY - height / 2,
-            width,
-            height
-        );
+        drawImage(outputContext, outputSize);
 
         for (const quality of [0.9, 0.78, 0.65, 0.5]) {
-            const blob = await new Promise((resolve) => output.toBlob(resolve, "image/jpeg", quality));
+            const blob = await new Promise((resolve) => {
+                output.toBlob(resolve, "image/jpeg", quality);
+            });
             if (!blob) throw new Error("Could not export the cropped profile picture.");
             if (blob.size <= maxFileSize) {
                 return new File([blob], "avatar.jpg", { type: "image/jpeg" });
@@ -215,6 +335,9 @@ document.addEventListener("DOMContentLoaded", () => {
         uploadInProgress = true;
         saveButton.disabled = true;
         cancelButton.disabled = true;
+        rotateButton.disabled = true;
+        resetButton.disabled = true;
+        changePhotoButton.disabled = true;
         saveButton.setAttribute("aria-busy", "true");
         saveButton.textContent = "Preparing photo...";
         status.textContent = "Preparing your profile picture...";
@@ -237,23 +360,33 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw new Error(result.error || "Could not update your profile picture.");
             }
 
-            avatarImage.src = result.avatar_url;
-            avatarImage.hidden = false;
-            fallback.hidden = true;
+            const updatedUrl = cacheBust(result.avatar_url);
+            document.querySelectorAll(".profile-avatar-image").forEach((image) => {
+                image.src = updatedUrl;
+                image.hidden = false;
+            });
+            document.querySelectorAll(".profile-avatar-fallback").forEach((element) => {
+                element.hidden = true;
+            });
             status.textContent = "Profile picture updated.";
-            uploadInProgress = false;
+            window.noteVaultToast?.("Profile picture updated.", "success");
             modal.hidden = true;
-            sourceImage = null;
-            if (sourceUrl) URL.revokeObjectURL(sourceUrl);
-            sourceUrl = null;
+            document.body.classList.remove("avatar-crop-open");
+            releaseSource();
             fileInput.value = "";
             changeButton.focus();
         } catch (error) {
-            status.textContent = error.message || "Could not update your profile picture.";
+            status.textContent = error.name === "SecurityError"
+                ? "This stored photo can't be edited because its storage permissions block canvas export. Upload a new photo instead."
+                : error.message || "Could not update your profile picture.";
+            window.noteVaultToast?.(status.textContent, "error");
         } finally {
             uploadInProgress = false;
             saveButton.disabled = false;
             cancelButton.disabled = false;
+            rotateButton.disabled = false;
+            resetButton.disabled = false;
+            changePhotoButton.disabled = false;
             saveButton.removeAttribute("aria-busy");
             saveButton.textContent = "Save & Upload";
             changeButton.disabled = false;

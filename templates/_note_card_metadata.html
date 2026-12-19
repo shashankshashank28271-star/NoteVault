@@ -1,0 +1,39 @@
+{% macro note_card_metadata(note) %}
+    {% set uploader_name = note.uploader_name|default('', true) %}
+    {% if not uploader_name %}
+        {% set uploader = note.uploader|default(None) %}
+        {% set uploader_name = uploader.full_name|default('Anonymous', true) if uploader else 'Anonymous' %}
+    {% endif %}
+    {% set semester_value = note.semester|default('', true)|string %}
+    {% if semester_value and not semester_value.upper().startswith('SEM') %}
+        {% set semester_value = 'Sem ' ~ semester_value %}
+    {% endif %}
+    {% set resource_type = note.resource_type|default('', true)|lower %}
+    {% if 'pyq' in resource_type or 'previous year' in resource_type %}
+        {% set note_type = 'PYQ' %}
+    {% elif 'handwritten' in resource_type %}
+        {% set note_type = 'Handwritten' %}
+    {% elif 'lab' in resource_type %}
+        {% set note_type = 'Lab Manual' %}
+    {% elif note.uploader_role|default('student', true)|lower == 'teacher' %}
+        {% set note_type = 'Faculty Note' %}
+    {% else %}
+        {% set note_type = 'Student Note' %}
+    {% endif %}
+    <p class="note-card-uploader">Uploaded by: <strong>{{ uploader_name }}</strong></p>
+    <div class="note-card-academic-meta">
+        {% if semester_value %}<span>{{ semester_value }}</span><span aria-hidden="true">·</span>{% endif %}
+        <span>{{ note.subject_code|default('', true) }}</span>
+        <span aria-hidden="true">·</span>
+        <span>{{ note.branch|default('', true) }}</span>
+        <span aria-hidden="true">·</span>
+        <span class="note-kind-badge {{ note_type|lower|replace(' ', '-') }}">{{ note_type }}</span>
+    </div>
+    {% set note_created = note.created_at|default(none, true) %}
+    {% if note_created %}
+        <time class="note-card-date"
+              datetime="{{ note_created.isoformat() if note_created.isoformat is defined else note_created }}">
+            Uploaded {{ note_created|relative_time }}
+        </time>
+    {% endif %}
+{% endmacro %}

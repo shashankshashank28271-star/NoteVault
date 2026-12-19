@@ -1,0 +1,242 @@
+{# Account profile, device security, preferences, and account actions. #}
+{# Changes here can affect signed-in profile and security management. #}
+
+{% extends "base.html" %}
+{% from "_media.html" import site_image with context %}
+
+{% block title %}Settings | NoteVault{% endblock %}
+
+{% block content %}
+<section class="settings-page" aria-labelledby="settingsHeading">
+    <header class="settings-page-header">
+        <div>
+            <span class="settings-eyebrow">YOUR ACCOUNT</span>
+            <h1 id="settingsHeading">Settings</h1>
+            <p>Manage your academic profile, photo, and account security.</p>
+        </div>
+        <a href="{{ url_for('dashboard') }}" class="settings-back-link">Back to dashboard</a>
+    </header>
+
+    <div class="settings-grid">
+        <section class="settings-card settings-profile-card" aria-labelledby="settingsProfileHeading">
+            <header class="settings-card-heading">
+                <span class="settings-card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="8" r="3.5"/>
+                        <path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>
+                    </svg>
+                </span>
+                <div>
+                    <h2 id="settingsProfileHeading">Profile &amp; Photo</h2>
+                    <p>Keep your profile details and avatar up to date.</p>
+                </div>
+            </header>
+
+            <div class="settings-profile-layout">
+                <div class="settings-avatar-column">
+                    <div class="profile-avatar profile-avatar-control settings-avatar">
+                        <button class="profile-avatar-button" id="avatarChangeButton" type="button"
+                                aria-label="Edit profile picture" aria-haspopup="true"
+                                aria-expanded="false" aria-describedby="avatarUploadStatus">
+                            <img id="dashboardAvatarImage" class="profile-avatar-image"
+                                 {% if settings_profile.avatar_url %}src="{{ settings_profile.avatar_url }}"{% endif %}
+                                 alt="{{ settings_profile.full_name }} profile picture"
+                                 {% if not settings_profile.avatar_url %}hidden{% endif %}>
+                            <span id="dashboardAvatarFallback" class="profile-avatar-fallback"
+                                  {% if settings_profile.avatar_url %}hidden{% endif %}>
+                                {{ settings_profile.full_name|initials }}
+                            </span>
+                            <span class="profile-avatar-camera" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none">
+                                    <path d="M4 8h3l1.5-2h7L17 8h3v11H4V8Z"
+                                          stroke="currentColor" stroke-width="1.8"
+                                          stroke-linejoin="round"/>
+                                    <circle cx="12" cy="13" r="3.2"
+                                            stroke="currentColor" stroke-width="1.8"/>
+                                </svg>
+                            </span>
+                            <span class="profile-avatar-edit-overlay" aria-hidden="true">Edit</span>
+                        </button>
+                        {% include "_avatar_action_menu.html" %}
+                        <input id="avatarFileInput" class="profile-avatar-file" type="file"
+                               accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden>
+                    </div>
+                    <span class="settings-avatar-caption">Click to edit your photo</span>
+                    <p id="avatarUploadStatus" class="profile-avatar-status" role="status"
+                       aria-live="polite"></p>
+                </div>
+
+                <form method="post" action="{{ url_for('settings') }}" class="settings-profile-form">
+                    <div class="settings-fields-grid">
+                        <div class="form-group">
+                            <label for="settingsFullName">Full Name</label>
+                            <input id="settingsFullName" class="form-control" type="text"
+                                   name="full_name" maxlength="100" required
+                                   value="{{ settings_profile.full_name }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="settingsEmail">Email</label>
+                            <input id="settingsEmail" class="form-control" type="email"
+                                   value="{{ settings_profile.email }}" readonly>
+                            <small>Email changes are managed through your sign-in provider.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="settingsBranch">Branch</label>
+                            <select id="settingsBranch" class="form-control" name="branch" required>
+                                {% for branch in branches %}
+                                    <option value="{{ branch.code }}"
+                                            {% if settings_profile.branch == branch.code %}selected{% endif %}>
+                                        {{ branch.code }} — {{ branch.name }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="settingsSemester">Semester</label>
+                            <select id="settingsSemester" class="form-control" name="semester" required>
+                                {% for semester in semester_options %}
+                                    <option value="{{ semester }}"
+                                            {% if settings_profile.semester == semester %}selected{% endif %}>
+                                        Semester {{ semester }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="settingsSection">Section</label>
+                            <select id="settingsSection" class="form-control" name="section" required>
+                                {% for section in section_options %}
+                                    <option value="{{ section }}"
+                                            {% if settings_profile.section == section %}selected{% endif %}>
+                                        {{ section }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <button class="primary-btn settings-save-button" type="submit">
+                        Save Changes
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <section class="settings-card settings-security-card" aria-labelledby="settingsSecurityHeading">
+            <header class="settings-card-heading">
+                <span class="settings-card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <rect x="4" y="10" width="16" height="11" rx="2"/>
+                        <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/>
+                    </svg>
+                </span>
+                <div>
+                    <h2 id="settingsSecurityHeading">Active Device &amp; Security</h2>
+                    <p>Review the device currently signed in to your account.</p>
+                </div>
+            </header>
+
+            <div class="settings-lock-status {% if single_device_lock_available %}is-active{% else %}is-pending{% endif %}"
+                 role="status">
+                <span class="settings-lock-dot" aria-hidden="true"></span>
+                <div>
+                    <strong>Single-Device Lock {% if single_device_lock_available %}Active{% else %}Ready{% endif %}</strong>
+                    <span>1 account = 1 active device</span>
+                </div>
+            </div>
+            {% if not single_device_lock_available %}
+                <p class="settings-migration-note">
+                    Device locking will activate after the account security migration is applied.
+                </p>
+            {% endif %}
+
+            <dl class="settings-device-details">
+                <div>
+                    <dt>Signed-in device</dt>
+                    <dd>{{ device_info }}</dd>
+                </div>
+                <div>
+                    <dt>Last login</dt>
+                    <dd>
+                        {% if last_login_at %}
+                            <time datetime="{{ last_login_at }}">{{ last_login_display }}</time>
+                        {% else %}
+                            {{ last_login_display }}
+                        {% endif %}
+                    </dd>
+                </div>
+            </dl>
+            <a href="{{ url_for('logout') }}" class="secondary-btn settings-logout-button">
+                Log Out
+            </a>
+        </section>
+
+        <section class="settings-card settings-preferences-card" aria-labelledby="settingsPreferencesHeading">
+            <header class="settings-card-heading">
+                <span class="settings-card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M4 7h10m4 0h2M4 17h2m4 0h10"/>
+                        <circle cx="16" cy="7" r="2"/>
+                        <circle cx="8" cy="17" r="2"/>
+                    </svg>
+                </span>
+                <div>
+                    <h2 id="settingsPreferencesHeading">Preferences</h2>
+                    <p>Your current appearance and motion preferences.</p>
+                </div>
+            </header>
+            <div class="settings-preference-row">
+                <span>Appearance</span>
+                <label class="theme-toggle-control" for="themePreferenceToggle">
+                    <span>Navy &amp; ivory / Dark navy</span>
+                    <input id="themePreferenceToggle" type="checkbox" role="switch"
+                           aria-label="Enable dark mode" data-theme-toggle>
+                    <span class="theme-toggle-track" aria-hidden="true">
+                        <span class="theme-toggle-thumb"></span>
+                    </span>
+                </label>
+            </div>
+            <div class="settings-preference-row">
+                <span>Motion</span>
+                <strong data-motion-preference>Checking device preference…</strong>
+            </div>
+            <p class="settings-preferences-note">
+                NoteVault follows your device’s reduced-motion accessibility setting.
+            </p>
+        </section>
+
+        <section class="settings-card settings-danger-card" aria-labelledby="settingsDangerHeading">
+            <header class="settings-card-heading">
+                <span class="settings-card-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M5 7h14m-12 0 .8 13h8.4L17 7m-8 0V4h6v3m-4 4v5m3-5v5"/>
+                    </svg>
+                </span>
+                <div>
+                    <h2 id="settingsDangerHeading">Danger Zone</h2>
+                    <p>Deleting your account cannot be undone.</p>
+                </div>
+            </header>
+            <p class="settings-danger-copy">
+                Your profile and private study data will be removed. Shared notes remain available
+                without your profile details.
+            </p>
+            <form method="post" action="{{ url_for('delete_account') }}" class="settings-delete-form">
+                <button class="btn-hold-confirm settings-delete-button" type="submit"
+                        data-confirm-title="Delete your account?"
+                        data-confirm-message="Your account and private study data will be removed. Shared notes remain available without your profile details."
+                        data-confirm-label="Delete account">
+                    Hold to Delete Account
+                </button>
+                <span class="settings-delete-hint">Press and hold to confirm.</span>
+            </form>
+        </section>
+    </div>
+</section>
+
+{% include "_avatar_crop_modal.html" %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-crop-v3') }}" defer></script>
+<script src="{{ url_for('static', filename='js/settings.js', v='2') }}" defer></script>
+{% endblock %}

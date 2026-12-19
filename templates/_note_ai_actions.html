@@ -1,5 +1,5 @@
 {# Study-tool buttons shown beside uploaded notes. #}
-{# Changes here can affect how students open summaries, flashcards, and Q&A. #}
+{# Changes here can affect how students open summaries, flashcards, mind maps, and Q&A. #}
 
 {% if is_authenticated %}
     <!-- CONTROLS: Study-tool buttons attached to each uploaded note. -->
@@ -10,6 +10,8 @@
                 data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Flashcards</button>
         <button class="note-ai-trigger" type="button" data-ai-action="ask"
                 data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Ask AI</button>
+        <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Mind Map</button>
     </div>
 {% else %}
     <!-- CONTROLS: Sign-in link shown when study tools require an account. -->

@@ -39,7 +39,7 @@ from flask import (
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import load_only, selectinload
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
@@ -72,13 +72,17 @@ from models import (
 from services.auth_service import (
     SECTION_OPTIONS,
     academic_year_for_semester,
+    clear_active_session,
+    delete_supabase_user,
     delete_auth_session,
     exchange_oauth_code,
+    get_active_session_info,
     get_user_profile,
     get_user_from_access_token,
     save_user_profile,
     sign_in_with_password,
     sign_up_with_password,
+    store_active_session,
     store_auth_session,
     start_google_oauth,
     update_user_avatar,
@@ -93,6 +97,11 @@ from services.note_repository import (
     top_contributors as get_top_contributors,
     update_cached_content,
     find_cached_content,
+)
+from services.note_rating_service import (
+    get_contributor_rating_summaries,
+    get_note_rating_summaries,
+    save_note_rating,
 )
 from services.moderation_service import (
     BLOCKED_MESSAGE,
@@ -154,6 +163,13 @@ SEMESTER_OPTIONS = [f"Sem {number}" for number in range(1, 9)]
 BRANCH_OPTIONS = ("CSE", "ISE", "ECE", "AIML", "DS", "ME", "CV", "EEE")
 # CONTROLS: Stores the resource types value for this module.
 RESOURCE_TYPES = ("Study Notes", "PYQ Paper", "Lab Manual")
+NOTE_TYPE_OPTIONS = (
+    ("student_note", "Student Note"),
+    ("faculty_note", "Faculty Note"),
+    ("pyq", "PYQ"),
+    ("handwritten", "Handwritten"),
+    ("lab_manual", "Lab Manual"),
+)
 # CONTROLS: Stores the academic year options value for this module.
 ACADEMIC_YEAR_OPTIONS = ("1st Year", "2nd Year", "3rd Year", "4th Year")
 # CONTROLS: Stores the password special characters value for this module.
@@ -708,6 +724,112 @@ def subject_choices_for(catalog, branch=None, semester=None):
     return choices
 
 
+# CONTROLS: Normalizes civil engineering aliases used by notes and profiles.
+def note_branch_code(raw_value):
+    if not isinstance(raw_value, str):
+        raw_value = getattr(raw_value, "code", raw_value)
+    branch = str(raw_value or "").strip().upper()
+    if branch == "CE":
+        return "CV"
+    return normalize_branch(branch)
+
+
+# CONTROLS: Matches notes to a branch and, optionally, that branch's shared subjects.
+def note_branch_filter(branch, subject_catalog=None, include_shared_subjects=False):
+    branch = note_branch_code(branch)
+    if not branch:
+        return None
+
+    branch_aliases = ("CV", "CE") if branch == "CV" else (branch,)
+    branch_predicate = Note.branch.in_(branch_aliases)
+    if not include_shared_subjects:
+        return branch_predicate
+
+    if subject_catalog is None:
+        subject_catalog = curriculum_subject_catalog()
+
+    curriculum_branch = curriculum_branch_code(branch)
+    own_catalog = subject_catalog.get(branch) or subject_catalog.get(curriculum_branch, {})
+    own_subject_codes = set()
+    own_subject_names = set()
+    for subjects in own_catalog.values():
+        for subject in subjects:
+            code = base_subject_code(subject.get("code"), curriculum_branch)
+            name = normalize_subject_name(subject.get("name"))
+            if code:
+                own_subject_codes.add(code)
+            if name:
+                own_subject_names.add(name)
+
+    shared_subject_codes = set(own_subject_codes)
+    for other_branch, semesters in subject_catalog.items():
+        normalized_other_branch = note_branch_code(other_branch) or str(other_branch).upper()
+        if normalized_other_branch == branch:
+            continue
+        other_curriculum_branch = curriculum_branch_code(normalized_other_branch)
+        for subjects in semesters.values():
+            for subject in subjects:
+                code = base_subject_code(
+                    subject.get("code"),
+                    other_curriculum_branch,
+                )
+                name = normalize_subject_name(subject.get("name"))
+                if code and (code in own_subject_codes or name in own_subject_names):
+                    shared_subject_codes.add(code)
+
+    if not shared_subject_codes:
+        return branch_predicate
+    return or_(
+        branch_predicate,
+        Note.subject_code.in_(sorted(shared_subject_codes)),
+    )
+
+
+# CONTROLS: Normalizes subject names so shared courses match across branches.
+def normalize_subject_name(name):
+    name = str(name or "").upper().replace("&", " AND ")
+    return " ".join(re.sub(r"[^A-Z0-9]+", " ", name).split())
+
+
+def matching_curriculum_subject_codes(subject_code, subject_catalog, preferred_branch=None):
+    target_subject = None
+    target_branch = None
+    branches = list(subject_catalog)
+    if preferred_branch in branches:
+        branches.remove(preferred_branch)
+        branches.insert(0, preferred_branch)
+
+    for branch in branches:
+        for subjects in subject_catalog.get(branch, {}).values():
+            target_subject = next(
+                (subject for subject in subjects if subject.get("code") == subject_code),
+                None,
+            )
+            if target_subject:
+                target_branch = branch
+                break
+        if target_subject:
+            break
+    if not target_subject:
+        return {subject_code}
+
+    target_code = base_subject_code(
+        target_subject.get("code"),
+        curriculum_branch_code(note_branch_code(target_branch)),
+    )
+    target_name = normalize_subject_name(target_subject.get("name"))
+    matching_codes = set()
+    for branch, semesters in subject_catalog.items():
+        curriculum_branch = curriculum_branch_code(note_branch_code(branch))
+        for subjects in semesters.values():
+            for subject in subjects:
+                code = base_subject_code(subject.get("code"), curriculum_branch)
+                name = normalize_subject_name(subject.get("name"))
+                if (target_code and code == target_code) or (target_name and name == target_name):
+                    matching_codes.add(subject.get("code"))
+    return matching_codes or {subject_code}
+
+
 
 # CONTROLS: Converts a submitted resource type to a supported value.
 def normalize_resource_type(raw_value):
@@ -722,6 +844,28 @@ def normalize_resource_type(raw_value):
     # CONTROLS: Stores the value value for the normalize resource type workflow.
     value = legacy_map.get(value.lower(), value)
     return value if value in RESOURCE_TYPES else None
+
+
+def normalize_note_type(raw_value):
+    value = str(raw_value or "").strip().casefold().replace("-", " ").replace("_", " ")
+    aliases = {
+        "student": "student_note",
+        "student note": "student_note",
+        "faculty": "faculty_note",
+        "faculty note": "faculty_note",
+        "teacher note": "faculty_note",
+        "pyq": "pyq",
+        "pyq paper": "pyq",
+        "previous year question": "pyq",
+        "previous year questions": "pyq",
+        "handwritten": "handwritten",
+        "handwritten note": "handwritten",
+        "lab": "lab_manual",
+        "lab manual": "lab_manual",
+    }
+    normalized = aliases.get(value, value.replace(" ", "_"))
+    valid_types = {option[0] for option in NOTE_TYPE_OPTIONS}
+    return normalized if normalized in valid_types else ""
 
 
 
@@ -755,13 +899,186 @@ def resolve_note_pdf_url(note):
 def contributor_data():
     try:
         # CONTROLS: Stores the ranked list of note contributors for the contributor data workflow.
-        contributors = get_top_contributors()
+        contributors = get_top_contributors(limit=3)
         if not isinstance(contributors, list):
             raise TypeError("Top contributors query did not return a list")
         return contributors, None
     except Exception:
         app.logger.exception("Could not load active NoteVault contributors from Supabase")
         return [], "Top contributors are temporarily unavailable."
+
+
+# CONTROLS: Resolves the stable Supabase identity used for note ratings.
+def note_rating_user_id(user):
+    if isinstance(user, dict):
+        auth_user_id = user.get("auth_user_id")
+    else:
+        auth_user_id = getattr(user, "auth_user_id", None)
+    return str(auth_user_id or session.get("user_id") or "")
+
+
+# CONTROLS: Loads optional Supabase rating summaries without blocking page rendering.
+def note_rating_summaries(note_ids, user):
+    normalized_note_ids = set()
+    for note_id in note_ids:
+        try:
+            note_id = int(note_id)
+        except (TypeError, ValueError):
+            continue
+        if note_id > 0:
+            normalized_note_ids.add(note_id)
+    if not normalized_note_ids:
+        return {}
+
+    summaries = {
+        note_id: {
+            "average_rating": 0.0,
+            "rating_count": 0,
+            "user_rating": 0,
+        }
+        for note_id in normalized_note_ids
+    }
+    local_user_id = user.get("id") if isinstance(user, dict) else getattr(user, "id", None)
+    try:
+        note_ids = sorted(normalized_note_ids)
+        for start in range(0, len(note_ids), 500):
+            rows = (
+                db.session.query(
+                    Rating.note_id,
+                    func.avg(Rating.score).label("average_rating"),
+                    func.count(Rating.id).label("rating_count"),
+                    func.max(
+                        case(
+                            (Rating.user_id == local_user_id, Rating.score),
+                            else_=0,
+                        )
+                    ).label("user_rating"),
+                )
+                .filter(Rating.note_id.in_(note_ids[start:start + 500]))
+                .group_by(Rating.note_id)
+                .all()
+            )
+            for row in rows:
+                summaries[row.note_id] = {
+                    "average_rating": round(float(row.average_rating or 0), 1),
+                    "rating_count": int(row.rating_count or 0),
+                    "user_rating": int(row.user_rating or 0),
+                }
+    except Exception:
+        app.logger.exception("Could not load local note rating summaries")
+        db.session.rollback()
+
+    try:
+        summaries.update(
+            get_note_rating_summaries(
+                normalized_note_ids,
+                note_rating_user_id(user),
+            )
+        )
+    except Exception:
+        app.logger.exception("Could not load optional note rating summaries")
+    return summaries
+
+
+def current_device_label():
+    user_agent = request.user_agent
+    raw_browser = (user_agent.browser or "").strip().lower()
+    browser_names = {
+        "chrome": "Chrome",
+        "chromium": "Chromium",
+        "edge": "Edge",
+        "firefox": "Firefox",
+        "safari": "Safari",
+        "opera": "Opera",
+    }
+    browser = browser_names.get(raw_browser, raw_browser.title() or "Browser")
+    raw_platform = (user_agent.platform or "").strip().lower()
+    platform_names = {
+        "android": "Android",
+        "iphone": "iOS",
+        "ipad": "iPadOS",
+        "macos": "macOS",
+        "windows": "Windows",
+        "linux": "Linux",
+    }
+    platform = platform_names.get(raw_platform, raw_platform.title() or "Device")
+    mobile = any(
+        marker in user_agent.string.lower()
+        for marker in ("mobile", "iphone", "ipad", "android")
+    )
+    return f"{browser} on {platform}{' (Mobile)' if mobile else ''}"[:100]
+
+
+def persist_device_session(user_id, token, device_info, last_login_at):
+    try:
+        return store_active_session(
+            user_id,
+            token,
+            device_info,
+            last_login_at,
+        )
+    except Exception:
+        app.logger.exception("Could not save the active device session")
+        return False
+
+
+def verify_active_device_session():
+    if getattr(g, "_active_device_session_checked", False):
+        return getattr(g, "_active_device_session_valid", True)
+
+    user_id = str(session.get("user_id") or "")
+    if not user_id or user_id.isdecimal():
+        return True
+
+    try:
+        active_session = get_active_session_info(user_id)
+    except Exception:
+        app.logger.exception("Could not verify the active device session")
+        g._active_device_session_unavailable = True
+        return False
+
+    g._active_device_session_info = active_session
+    if not active_session:
+        g._active_device_session_checked = True
+        g._active_device_session_valid = True
+        return True
+
+    stored_token = active_session.get("active_session_token")
+    session_token = session.get("device_session_token")
+    if stored_token:
+        valid = (
+            isinstance(session_token, str)
+            and secrets.compare_digest(session_token, str(stored_token))
+        )
+    elif session_token:
+        valid = False
+    else:
+        session_token = secrets.token_urlsafe(32)
+        device_info = current_device_label()
+        last_login_at = datetime.now(timezone.utc).isoformat()
+        if persist_device_session(
+            user_id,
+            session_token,
+            device_info,
+            last_login_at,
+        ):
+            session["device_session_token"] = session_token
+            session["active_device_info"] = device_info
+            session["last_login_at"] = last_login_at
+            g._active_device_session_info = {
+                "user_id": user_id,
+                "active_session_token": session_token,
+                "active_device_info": device_info,
+                "last_login_at": last_login_at,
+            }
+            valid = True
+        else:
+            g._active_device_session_unavailable = True
+            valid = False
+
+    g._active_device_session_checked = True
+    g._active_device_session_valid = valid
+    return valid
 
 
 # CONTROLS: Enforce authentication on protected routes.
@@ -774,11 +1091,25 @@ def login_required(f):
             restore_auth_session_from_cookie()
         if not has_authenticated_session():
             if signed_identity_from_cookies() and get_current_user():
-                return f(*args, **kwargs)
-            if has_pending_onboarding_session() or signed_identity_from_cookies():
+                pass
+            elif has_pending_onboarding_session() or signed_identity_from_cookies():
                 return redirect(url_for("onboarding"))
-            flash("Please sign in to continue.", "error")
-            return redirect(url_for("login", next=request.path))
+            else:
+                flash("Please sign in to continue.", "error")
+                return redirect(url_for("login", next=request.path))
+        if not verify_active_device_session():
+            if getattr(g, "_active_device_session_unavailable", False):
+                return (
+                    "We could not verify your active device. Please try again shortly.",
+                    503,
+                )
+            session.clear()
+            flash(
+                "You were logged out because your account was signed in on another device.",
+                "error",
+            )
+            response = redirect(url_for("login"))
+            return clear_auth_cookie(clear_signed_identity_cookies(response))
         return f(*args, **kwargs)
     return decorated_function
 
@@ -975,7 +1306,26 @@ def set_auth_session(
     local_user_id=None,
     role="student",
     academic_year=None,
+    preserve_device_session=False,
 ):
+    existing_device_token = session.get("device_session_token")
+    existing_device_info = session.get("active_device_info")
+    existing_last_login = session.get("last_login_at")
+    if preserve_device_session and existing_device_token:
+        device_session_token = existing_device_token
+        device_info = existing_device_info or current_device_label()
+        last_login_at = existing_last_login or datetime.now(timezone.utc).isoformat()
+    else:
+        device_session_token = secrets.token_urlsafe(32)
+        device_info = current_device_label()
+        last_login_at = datetime.now(timezone.utc).isoformat()
+        persist_device_session(
+            user_id,
+            device_session_token,
+            device_info,
+            last_login_at,
+        )
+
     session.clear()
     # CONTROLS: Stores the permanent value for the set auth session workflow.
     session.permanent = True
@@ -987,6 +1337,9 @@ def set_auth_session(
     session["full_name"] = str(full_name or "").strip()[:100]
     # CONTROLS: Stores the branch value for the set auth session workflow.
     session["branch"] = branch
+    session["device_session_token"] = device_session_token
+    session["active_device_info"] = device_info
+    session["last_login_at"] = last_login_at
     if role and role != "student":
         # CONTROLS: Stores the role value for the set auth session workflow.
         session["role"] = role
@@ -1011,6 +1364,9 @@ def set_auth_session(
         "email": session["email"],
         "name": session["full_name"],
         "branch": branch,
+        "device_session_token": device_session_token,
+        "active_device_info": device_info,
+        "last_login_at": last_login_at,
     }
     if semester is not None:
         # CONTROLS: Stores the semester value for the set auth session workflow.
@@ -1118,6 +1474,9 @@ def auth_identity_from_cookie():
     role = payload.get("r", "student")
     # CONTROLS: Stores the academic year value for the auth identity from cookie workflow.
     academic_year = payload.get("ay")
+    device_session_token = payload.get("device_session_token")
+    device_info = payload.get("active_device_info")
+    last_login_at = payload.get("last_login_at")
     if (
         not isinstance(user_id, str)
         or not user_id
@@ -1157,6 +1516,22 @@ def auth_identity_from_cookie():
             academic_year is not None
             and (not isinstance(academic_year, str) or len(academic_year) > 20)
         )
+        or (
+            device_session_token is not None
+            and (
+                not isinstance(device_session_token, str)
+                or not device_session_token
+                or len(device_session_token) > 128
+            )
+        )
+        or (
+            device_info is not None
+            and (not isinstance(device_info, str) or len(device_info) > 100)
+        )
+        or (
+            last_login_at is not None
+            and (not isinstance(last_login_at, str) or len(last_login_at) > 64)
+        )
     ):
         return None
     # CONTROLS: Stores the signed-in identity details for the auth identity from cookie workflow.
@@ -1184,6 +1559,12 @@ def auth_identity_from_cookie():
     if academic_year is not None:
         # CONTROLS: Stores the academic year value for the auth identity from cookie workflow.
         identity["academic_year"] = academic_year
+    if device_session_token is not None:
+        identity["device_session_token"] = device_session_token
+    if device_info is not None:
+        identity["active_device_info"] = device_info
+    if last_login_at is not None:
+        identity["last_login_at"] = last_login_at
     return identity
 
 
@@ -1214,6 +1595,9 @@ def restore_auth_session_from_cookie():
         "local_user_id",
         "role",
         "academic_year",
+        "device_session_token",
+        "active_device_info",
+        "last_login_at",
     ):
         if key in identity:
             # CONTROLS: Stores the stored value value for the restore auth session from cookie workflow.
@@ -1523,10 +1907,18 @@ def validate_signup_password(password):
 @app.route("/")
 def home():
     """Landing page."""
+    subject_catalog = curriculum_subject_catalog()
     # CONTROLS: Stores the cacheable value for the home workflow.
     cacheable = not has_authenticated_session() and not session.get("_flashes")
     # CONTROLS: Stores the response value for the home workflow.
-    response = app.make_response(render_template("index.html"))
+    response = app.make_response(render_template(
+        "index.html",
+        branch_options=BRANCH_OPTIONS,
+        semester_options=SEMESTER_OPTIONS,
+        subject_catalog=subject_catalog,
+        subject_choices=subject_choices_for(subject_catalog),
+        note_type_options=NOTE_TYPE_OPTIONS,
+    ))
     if cacheable:
         # CONTROLS: Stores the cache control value for the home workflow.
         response.headers["Cache-Control"] = (
@@ -2078,6 +2470,14 @@ def onboarding():
 @app.route("/logout")
 def logout():
     """Logout current user."""
+    user_id = str(session.get("user_id") or "")
+    active_token = session.get("device_session_token")
+    if user_id and active_token and not user_id.isdecimal():
+        try:
+            clear_active_session(user_id, active_token)
+        except Exception:
+            app.logger.exception("Could not clear the active device session on logout")
+
     # CONTROLS: Stores the auth session id value for the logout workflow.
     auth_session_id = (
         pending_auth_session_id(session.get("user_id"))
@@ -2169,19 +2569,31 @@ def dashboard():
     # CONTROLS: Stores the recent notes value for the dashboard workflow.
     recent_notes = []
     try:
+        recent_notes_query = Note.query.filter_by(is_verified=True)
+        student_branch = note_branch_code(branch_code)
+        if student_branch:
+            recent_notes_query = recent_notes_query.filter(
+                note_branch_filter(
+                    student_branch,
+                    curriculum_subject_catalog(),
+                    include_shared_subjects=True,
+                )
+            )
         # CONTROLS: Stores the recent note records value for the dashboard workflow.
         recent_note_records = (
-            Note.query.filter_by(is_verified=True)
+            recent_notes_query
             .options(load_only(
                 Note.id,
                 Note.title,
                 Note.uploader_role,
                 Note.subject_code,
-                Note.module_number,
+                Note.semester,
+                Note.branch,
+                Note.resource_type,
                 Note.page_count,
-            ))
+                Note.user_id,
+            ), selectinload(Note.uploader).load_only(User.id, User.full_name))
             .order_by(Note.created_at.desc())
-            .limit(6)
             .all()
         )
     except Exception as exc:
@@ -2197,38 +2609,31 @@ def dashboard():
 
 
     for note in recent_note_records:
+        uploader = getattr(note, "uploader", None)
         # CONTROLS: Stores the note data value for the dashboard workflow.
         note_data = {
             "id": getattr(note, "id", None),
             "title": getattr(note, "title", "") or "",
             "uploader_role": getattr(note, "uploader_role", "student") or "student",
+            "uploader_name": getattr(uploader, "full_name", "") or "Anonymous",
             "subject_code": getattr(note, "subject_code", "") or "",
-            "module_number": getattr(note, "module_number", "") or "",
+            "semester": getattr(note, "semester", "") or "",
+            "branch": getattr(note, "branch", "") or "",
+            "resource_type": getattr(note, "resource_type", "") or "",
             "page_count": getattr(note, "page_count", 0) or 0,
+            "user_id": getattr(note, "user_id", None),
         }
-        try:
-            # CONTROLS: Stores the average rating value for the dashboard workflow.
-            note_data["average_rating"] = note.average_rating or 0
-        except Exception as exc:
-            app.logger.exception(
-                "Could not load a dashboard note rating (%s)",
-                type(exc).__name__,
-            )
-            db.session.rollback()
-            # CONTROLS: Stores the average rating value for the dashboard workflow.
-            note_data["average_rating"] = 0
-        try:
-            # CONTROLS: Stores the rating count value for the dashboard workflow.
-            note_data["rating_count"] = note.rating_count or 0
-        except Exception as exc:
-            app.logger.exception(
-                "Could not load a dashboard note rating count (%s)",
-                type(exc).__name__,
-            )
-            db.session.rollback()
-            # CONTROLS: Stores the rating count value for the dashboard workflow.
-            note_data["rating_count"] = 0
         recent_notes.append(note_data)
+
+    recent_rating_summaries = note_rating_summaries(
+        [note["id"] for note in recent_notes],
+        user,
+    )
+    for note_data in recent_notes:
+        summary = recent_rating_summaries.get(note_data["id"], {})
+        note_data["average_rating"] = summary.get("average_rating", 0)
+        note_data["rating_count"] = summary.get("rating_count", 0)
+        note_data["user_rating"] = summary.get("user_rating", 0)
 
     # CONTROLS: Stores the my notes value for the dashboard workflow.
     my_notes = []
@@ -2282,6 +2687,7 @@ def dashboard():
     try:
         # CONTROLS: Stores the values for the top contributors value, the contributor error value for the dashboard workflow.
         top_contributors, contributor_error = contributor_data()
+        top_contributors = top_contributors[:3]
     except Exception as exc:
         app.logger.exception(
             "Could not load dashboard leaderboard (%s)",
@@ -2291,6 +2697,12 @@ def dashboard():
         top_contributors = []
         # CONTROLS: Stores the contributor error value for the dashboard workflow.
         contributor_error = "Top contributors are temporarily unavailable."
+
+    try:
+        contributor_rating_summaries = get_contributor_rating_summaries(top_contributors)
+    except Exception:
+        app.logger.exception("Could not load optional contributor rating summaries")
+        contributor_rating_summaries = {}
 
     total_uploads_count = 0
     try:
@@ -2331,8 +2743,240 @@ def dashboard():
         total_uploads_count=total_uploads_count,
         ai_ready_notes_count=ai_ready_notes_count,
         top_contributors=top_contributors,
+        contributor_rating_summaries=contributor_rating_summaries,
+        rating_summaries=recent_rating_summaries,
+        current_user=user,
         contributor_error=contributor_error,
     )
+
+
+@app.route("/settings", methods=["GET", "POST"])
+@login_required
+def settings():
+    current_user = get_current_user()
+    if not current_user:
+        session.clear()
+        flash("Please sign in to manage your account.", "error")
+        return redirect(url_for("login"))
+
+    def user_value(name, default=None):
+        if isinstance(current_user, dict):
+            return current_user.get(name, default)
+        return getattr(current_user, name, default)
+
+    user_id = str(session.get("user_id") or "")
+    email = str(user_value("email") or session.get("email") or "").strip().lower()
+    try:
+        profile = get_user_profile(user_id, email)
+    except Exception:
+        app.logger.exception("Could not load the user's Settings profile")
+        profile = None
+
+    if request.method == "POST":
+        full_name = request.form.get("full_name", "").strip()
+        branch = request.form.get("branch", "").strip().upper()
+        semester = parse_semester_number(request.form.get("semester"))
+        section = request.form.get("section", "").strip()
+        allowed_branches = {item["code"] for item in BRANCHES_DATA}
+        if (
+            not full_name
+            or len(full_name) > 100
+            or branch not in allowed_branches
+            or not semester
+            or section not in SECTION_OPTIONS
+        ):
+            flash("Enter a name and choose a valid branch, semester, and section.", "error")
+            return redirect(url_for("settings"))
+
+        updated_profile = {
+            "user_id": (profile or {}).get("user_id") or user_id,
+            "email": (profile or {}).get("email") or email,
+            "full_name": full_name,
+            "branch": branch,
+            "semester": semester,
+            "academic_year": academic_year_for_semester(semester),
+            "section": section,
+            "onboarding_completed": True,
+        }
+        if profile and profile.get("avatar_url"):
+            updated_profile["avatar_url"] = profile["avatar_url"]
+
+        try:
+            if user_id.isdecimal():
+                local_user = db.session.get(User, int(user_id))
+                if not local_user:
+                    raise ValueError("Your local account could not be found.")
+                local_user.full_name = full_name
+                local_user.branch_code = branch
+                local_user.semester = semester
+                local_user.academic_year = updated_profile["academic_year"]
+                db.session.commit()
+            else:
+                save_user_profile(updated_profile)
+                _local_user_from_profile(updated_profile, user_id, email)
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), "error")
+            return redirect(url_for("settings"))
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Could not save the user's Settings profile")
+            flash("Could not save your profile changes. Please try again.", "error")
+            return redirect(url_for("settings"))
+
+        role = user_value("role", "student") or "student"
+        local_user_id = (
+            int(user_id)
+            if user_id.isdecimal()
+            else user_value("id")
+        )
+        response = set_auth_session(
+            redirect(url_for("settings")),
+            user_id,
+            email,
+            full_name,
+            normalize_community_branch(branch),
+            semester=semester,
+            section=section,
+            onboarding_complete=True,
+            local_user_id=local_user_id,
+            role=role,
+            academic_year=updated_profile["academic_year"],
+            preserve_device_session=True,
+        )
+        set_signed_identity_cookies(response, user_id, email, full_name)
+        flash("Your profile changes have been saved.", "success")
+        return response
+
+    settings_profile = {
+        "full_name": (profile or {}).get("full_name") or user_value("full_name") or "",
+        "email": (profile or {}).get("email") or email,
+        "branch": (profile or {}).get("branch") or user_value("branch_code") or "",
+        "semester": parse_semester_number(
+            (profile or {}).get("semester") or user_value("semester")
+        ) or 1,
+        "section": (profile or {}).get("section") or session.get("section") or "",
+        "avatar_url": (profile or {}).get("avatar_url") or session.get("avatar_url"),
+    }
+
+    active_session = None
+    if getattr(g, "_active_device_session_checked", False):
+        active_session = getattr(g, "_active_device_session_info", None)
+    else:
+        try:
+            active_session = get_active_session_info(user_id)
+        except Exception:
+            app.logger.exception("Could not load active device details for Settings")
+    device_info = (
+        (active_session or {}).get("active_device_info")
+        or session.get("active_device_info")
+        or current_device_label()
+    )
+    last_login_at = (
+        (active_session or {}).get("last_login_at")
+        or session.get("last_login_at")
+        or ""
+    )
+    last_login_display = "Not available"
+    if last_login_at:
+        try:
+            parsed_login = datetime.fromisoformat(str(last_login_at).replace("Z", "+00:00"))
+            if parsed_login.tzinfo is None:
+                parsed_login = parsed_login.replace(tzinfo=timezone.utc)
+            last_login_display = parsed_login.astimezone(timezone.utc).strftime(
+                "%b %d, %Y at %I:%M %p UTC"
+            )
+        except (TypeError, ValueError):
+            last_login_display = str(last_login_at)
+
+    return render_template(
+        "settings.html",
+        settings_profile=settings_profile,
+        branches=BRANCHES_DATA,
+        semester_options=range(1, 9),
+        section_options=SECTION_OPTIONS,
+        device_info=device_info,
+        last_login_at=last_login_at,
+        last_login_display=last_login_display,
+        single_device_lock_available=bool(active_session),
+    )
+
+
+@app.route("/settings/delete", methods=["POST"])
+@login_required
+def delete_account():
+    current_user = get_current_user()
+    user_id = str(session.get("user_id") or "")
+    if not current_user or not user_id:
+        session.clear()
+        return redirect(url_for("login"))
+
+    if not user_id.isdecimal():
+        try:
+            delete_supabase_user(user_id)
+        except Exception:
+            app.logger.exception("Could not delete the Supabase account")
+            flash("Your account could not be deleted. Please contact support.", "error")
+            return redirect(url_for("settings"))
+
+    try:
+        local_user_id = session.get("local_user_id")
+        local_user = (
+            db.session.get(User, int(local_user_id))
+            if local_user_id is not None
+            else None
+        )
+        if local_user:
+            db.session.query(PersonalNote).filter_by(user_id=local_user.id).delete(
+                synchronize_session=False
+            )
+            db.session.query(Rating).filter_by(user_id=local_user.id).delete(
+                synchronize_session=False
+            )
+            db.session.query(Upvote).filter_by(user_id=local_user.id).delete(
+                synchronize_session=False
+            )
+            db.session.query(SyllabusProgress).filter_by(user_id=local_user.id).delete(
+                synchronize_session=False
+            )
+            db.session.query(NoteRequest).filter_by(user_id=local_user.id).delete(
+                synchronize_session=False
+            )
+            db.session.query(CommunityReply).filter_by(user_id=local_user.id).delete(
+                synchronize_session=False
+            )
+            db.session.query(CommunityLike).filter_by(user_id=local_user.id).delete(
+                synchronize_session=False
+            )
+            for post in CommunityPost.query.filter_by(user_id=local_user.id).all():
+                db.session.delete(post)
+
+            local_user.full_name = "Deleted Account"
+            local_user.email = (
+                f"deleted-{local_user.id}-{uuid.uuid4().hex}@deleted.invalid"
+            )
+            local_user.password_hash = generate_password_hash(secrets.token_urlsafe(32))
+            local_user.auth_user_id = None
+            local_user.branch_code = None
+        db.session.query(SupabaseAuthSession).filter_by(
+            supabase_user_id=user_id
+        ).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not remove local data for the deleted account")
+        session.clear()
+        flash("Your sign-in was removed, but some local account data could not be cleared.", "error")
+        response = redirect(url_for("login"))
+        return clear_auth_cookie(clear_signed_identity_cookies(response))
+
+    session.clear()
+    flash(
+        "Your account has been deleted. Your shared notes remain available without your profile details.",
+        "success",
+    )
+    response = redirect(url_for("home"))
+    return clear_auth_cookie(clear_signed_identity_cookies(response))
 
 
 # CONTROLS: Uploads and saves the current user's profile avatar.
@@ -2427,7 +3071,7 @@ def syllabus_completion_for_user(user):
 @app.route("/notes", endpoint="notes_catalog")
 @login_required
 def find_notes():
-    """Search and filter the verified RRCE notes catalog."""
+    """Filter the verified RRCE notes catalog."""
     try:
         # CONTROLS: Stores the user value for the find notes workflow.
         user = get_current_user()
@@ -2436,36 +3080,48 @@ def find_notes():
         db.session.rollback()
         return "Your session could not be verified. Please try again.", 503
     # CONTROLS: Stores the selected academic branch for the find notes workflow.
-    selected_branch = normalize_branch(request.args.get("branch")) or ""
+    requested_branch = request.args.get("branch", "").strip()
+    show_all_branches = requested_branch.casefold() == "all"
+    selected_branch = normalize_branch(requested_branch) or ""
     # CONTROLS: Stores the selected academic semester for the find notes workflow.
     selected_semester = semester_label(request.args.get("semester")) or ""
     # CONTROLS: Stores the available branch and subject choices for the find notes workflow.
     subject_catalog = curriculum_subject_catalog()
+    student_branch = note_branch_code(
+        getattr(user, "branch_code", None)
+        or getattr(user, "branch", None)
+        or session.get("branch")
+    ) if user else ""
+    # Keep contributor results cross-branch unless a branch was explicitly chosen.
+    uploader_filter = request.args.get("uploader", "").strip()
+    display_branch = selected_branch or (
+        student_branch
+        if not uploader_filter and not show_all_branches
+        else ""
+    )
     # CONTROLS: Stores the subject choices value for the find notes workflow.
     subject_choices = subject_choices_for(
-        subject_catalog, selected_branch or None, selected_semester or None
+        subject_catalog, display_branch or None, selected_semester or None
     )
     # CONTROLS: Stores the selected subject code value for the find notes workflow.
-    selected_subject_code = request.args.get("subject_code", "").strip().upper()
+    selected_subject_code = (
+        request.args.get("subject", "")
+        or request.args.get("subject_code", "")
+    ).strip().upper()
     if selected_subject_code not in {subject["code"] for subject in subject_choices}:
         # CONTROLS: Stores the selected subject code value for the find notes workflow.
         selected_subject_code = ""
-    # CONTROLS: Stores the selected module value for the find notes workflow.
+    selected_note_type = normalize_note_type(
+        request.args.get("note_type")
+    )
     selected_module = request.args.get("module_number", "").strip()
-    if selected_module not in [f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"]:
-        # CONTROLS: Stores the selected module value for the find notes workflow.
+    valid_modules = [f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"]
+    if selected_module not in valid_modules:
         selected_module = ""
-    # CONTROLS: Stores the selected resource value for the find notes workflow.
     selected_resource = normalize_resource_type(request.args.get("resource_type")) or ""
-    # CONTROLS: Stores the keyword value for the find notes workflow.
-    keyword = request.args.get("q", "").strip()[:100]
-    # CONTROLS: Stores the sort by value for the find notes workflow.
     sort_by = request.args.get("sort", "").strip().lower()
     if sort_by not in ("newest", "upvotes"):
-        # CONTROLS: Stores the sort by value for the find notes workflow.
         sort_by = ""
-    # CONTROLS: Stores the uploader filter value for the find notes workflow.
-    uploader_filter = request.args.get("uploader", "").strip()
     # CONTROLS: Stores the uploader name value for the find notes workflow.
     uploader_name = ""
     # CONTROLS: Stores the uploader note ids value for the find notes workflow.
@@ -2491,49 +3147,70 @@ def find_notes():
             query = query.filter(Note.id.in_(uploader_note_ids))
         if selected_branch:
             # CONTROLS: Stores the query value for the find notes workflow.
-            query = query.filter_by(branch=selected_branch)
+            query = query.filter(
+                note_branch_filter(
+                    selected_branch,
+                    subject_catalog,
+                    include_shared_subjects=(
+                        not uploader_filter and selected_branch == student_branch
+                    ),
+                )
+            )
+        elif not uploader_filter and not show_all_branches and student_branch:
+            query = query.filter(
+                note_branch_filter(
+                    student_branch,
+                    subject_catalog,
+                    include_shared_subjects=True,
+                )
+            )
         if selected_semester:
             # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter_by(semester=selected_semester)
-        if selected_subject_code:
-            # CONTROLS: Stores the query value for the find notes workflow.
-            query = query.filter_by(subject_code=selected_subject_code)
         if selected_module:
-            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter_by(module_number=selected_module)
         if selected_resource:
-            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter_by(resource_type=selected_resource)
-        if keyword:
-            # CONTROLS: Stores the term value for the find notes workflow.
-            term = f"%{keyword}%"
+        if selected_subject_code:
             # CONTROLS: Stores the query value for the find notes workflow.
-            query = query.filter(
-                or_(
-                    Note.title.ilike(term),
-                    Note.description.ilike(term),
-                )
+            shared_subject_codes = matching_curriculum_subject_codes(
+                selected_subject_code,
+                subject_catalog,
+                display_branch or None,
             )
+            query = query.filter(Note.subject_code.in_(sorted(shared_subject_codes)))
+        if selected_note_type == "student_note":
+            query = query.filter(
+                Note.uploader_role == "student",
+                Note.resource_type == "Study Notes",
+            )
+        elif selected_note_type == "faculty_note":
+            query = query.filter(
+                Note.uploader_role == "teacher",
+                Note.resource_type == "Study Notes",
+            )
+        elif selected_note_type == "pyq":
+            query = query.filter(Note.resource_type.ilike("%pyq%"))
+        elif selected_note_type == "handwritten":
+            query = query.filter(Note.resource_type.ilike("%handwritten%"))
+        elif selected_note_type == "lab_manual":
+            query = query.filter(Note.resource_type.ilike("%lab%"))
         if sort_by == "upvotes":
-            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.order_by(Note.upvotes.desc(), Note.created_at.desc())
         else:
-            # CONTROLS: Stores the query value for the find notes workflow.
             query = query.order_by(Note.created_at.desc())
         # CONTROLS: Stores the query value for the find notes workflow.
         query = query.options(load_only(
             Note.id,
             Note.title,
-            Note.description,
             Note.resource_type,
+            Note.uploader_role,
             Note.upvotes,
             Note.subject_code,
-            Note.module_number,
             Note.branch,
             Note.semester,
-            Note.exam_year,
-            Note.downloads,
-        ))
+            Note.user_id,
+        ), selectinload(Note.uploader).load_only(User.id, User.full_name))
         # CONTROLS: Stores the notes value for the find notes workflow.
         notes = query.all() if uploader_note_ids is not None else query.limit(50).all()
     except Exception:
@@ -2541,6 +3218,11 @@ def find_notes():
         db.session.rollback()
         # CONTROLS: Stores the notes value for the find notes workflow.
         notes = []
+
+    rating_summaries = note_rating_summaries(
+        [note.id for note in notes],
+        user,
+    )
 
     # CONTROLS: Stores the my upvotes value for the find notes workflow.
     my_upvotes = set()
@@ -2558,60 +3240,47 @@ def find_notes():
             app.logger.exception("Could not load the user's note votes")
             db.session.rollback()
 
-    # CONTROLS: Stores the top upvotes value for the find notes workflow.
-    top_upvotes = {}
-    try:
-        for candidate in (
-            Note.query.filter(Note.is_verified.is_(True), Note.upvotes > 0)
-            .options(load_only(
-                Note.id,
-                Note.subject_code,
-                Note.module_number,
-                Note.upvotes,
-            ))
-            .order_by(Note.upvotes.desc(), Note.created_at.desc(), Note.id.asc())
-            .limit(50)
-            .all()
-        ):
-            top_upvotes.setdefault(
-                (candidate.subject_code, candidate.module_number), candidate.id
-            )
-    except Exception:
-        app.logger.exception("Could not load top-upvoted notes")
-        db.session.rollback()
-
     # CONTROLS: Stores the clear uploader url value for the find notes workflow.
     clear_uploader_url = url_for(
         "notes_catalog",
-        branch=selected_branch or None,
+        branch=("all" if show_all_branches else selected_branch or None),
         semester=selected_semester or None,
-        subject_code=selected_subject_code or None,
+        subject=selected_subject_code or None,
+        note_type=selected_note_type or None,
         module_number=selected_module or None,
         resource_type=selected_resource or None,
-        q=keyword or None,
         sort=sort_by or None,
+    )
+    reset_filters_url = url_for(
+        "notes_catalog",
+        uploader=uploader_filter or None,
     )
     return render_template(
         "notes.html",
         notes=notes,
-        top_upvotes=top_upvotes,
         my_upvotes=my_upvotes,
         branch_options=BRANCH_OPTIONS,
         semester_options=SEMESTER_OPTIONS,
         subject_catalog=subject_catalog,
         subject_choices=subject_choices,
+        note_type_options=NOTE_TYPE_OPTIONS,
         resource_types=RESOURCE_TYPES,
-        module_options=[f"Module {number}" for number in range(1, 6)] + ["Full Syllabus"],
+        module_options=valid_modules,
         selected_branch=selected_branch,
+        show_all_branches=show_all_branches,
+        display_branch=display_branch,
         selected_semester=selected_semester,
         selected_subject_code=selected_subject_code,
+        selected_note_type=selected_note_type,
         selected_module=selected_module,
         selected_resource=selected_resource,
-        keyword=keyword,
         sort_by=sort_by,
         uploader_filter=uploader_filter,
         uploader_name=uploader_name,
         clear_uploader_url=clear_uploader_url,
+        reset_filters_url=reset_filters_url,
+        rating_summaries=rating_summaries,
+        current_user=user,
     )
 
 
@@ -2989,6 +3658,59 @@ def delete_note(note_id):
 # 7. VIEWER, DOWNLOAD & RATINGS ROUTES
 # ==================================================
 
+# CONTROLS: Saves the current user's Supabase-backed rating for a verified note.
+@app.route("/api/notes/<int:note_id>/rate", methods=["POST"])
+@login_required
+def api_rate_note(note_id):
+    note = db.session.get(Note, note_id)
+    if not note or not note.is_verified:
+        return jsonify({"success": False, "error": "Note not found."}), 404
+
+    user = get_current_user()
+    if not user:
+        return jsonify({"success": False, "error": "Authentication required."}), 401
+    if note.user_id == user.id:
+        return jsonify({
+            "success": False,
+            "error": "You cannot rate your own uploaded notes.",
+        }), 400
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"success": False, "error": "A JSON rating is required."}), 400
+    rating = payload.get("rating")
+    if type(rating) is not int or not 1 <= rating <= 5:
+        return jsonify({
+            "success": False,
+            "error": "Rating must be a whole number between 1 and 5.",
+        }), 400
+
+    user_id = note_rating_user_id(user)
+    if not user_id:
+        return jsonify({"success": False, "error": "Authentication required."}), 401
+    user_email = user.get("email") if isinstance(user, dict) else getattr(user, "email", "")
+    try:
+        summary = save_note_rating(note.id, user_id, user_email, rating)
+    except Exception as exc:
+        app.logger.exception(
+            "Could not save Supabase rating for note %s (%s)",
+            note.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            "success": False,
+            "error": "Ratings are temporarily unavailable. Please try again later.",
+        }), 503
+
+    return jsonify({
+        "success": True,
+        "average_rating": summary["average_rating"],
+        "rating_count": summary["rating_count"],
+        "user_rating": summary["user_rating"],
+        "user_score": summary["user_rating"],
+    })
+
+
 # CONTROLS: Flask endpoint /notes/view/<int:note_id>, /notes/<int:note_id>/view for the view note feature.
 @app.route("/notes/view/<int:note_id>")
 @app.route("/notes/<int:note_id>/view")
@@ -3004,6 +3726,7 @@ def view_note(note_id):
 
     # CONTROLS: Stores the existing rating value for the view note workflow.
     existing_rating = Rating.query.filter_by(note_id=note.id, user_id=user.id).first()
+    rating_summary = note_rating_summaries([note.id], user).get(note.id, {})
     # CONTROLS: Stores the scratchpad value for the view note workflow.
     scratchpad = PersonalNote.query.filter_by(user_id=user.id, note_id=note.id).first()
     # CONTROLS: Stores the has upvoted value for the view note workflow.
@@ -3022,6 +3745,8 @@ def view_note(note_id):
         "note_detail.html",
         note=note,
         user_rating=existing_rating.score if existing_rating else 0,
+        rating_summary=rating_summary,
+        current_user=user,
         my_upvotes={note.id} if has_upvoted else set(),
         scratchpad_content=scratchpad.content if scratchpad else "",
         pdf_url=pdf_url,
@@ -3334,6 +4059,32 @@ def api_note_flashcards(note_id):
         app.logger.exception("Could not generate or cache flashcards for note %s", note.id)
         return jsonify({"error": "Could not generate or save flashcards."}), 502
     return jsonify({"flashcards": flashcards, "cached": False})
+
+
+# CONTROLS: Flask endpoint /api/notes/<int:note_id>/mind-map for note mind maps.
+@app.route("/api/notes/<int:note_id>/mind-map", methods=["POST"])
+@login_required
+def api_note_mind_map(note_id):
+    from services.ai_service import AIServiceUnavailable, generate_mind_map
+
+    note, record, error_response = load_ai_note(note_id)
+    if error_response:
+        return error_response
+    try:
+        mind_map = generate_mind_map(record["extracted_text"])
+    except AIServiceUnavailable as exc:
+        return jsonify({"error": str(exc)}), 503
+    except ValueError:
+        app.logger.warning("AI provider returned an invalid mind map for note %s", note.id)
+        return jsonify({
+            "error": "Could not create a mind map from this note. Please try again."
+        }), 502
+    except Exception:
+        app.logger.exception("Could not generate a mind map for note %s", note.id)
+        return jsonify({
+            "error": "Could not create a mind map right now. Please try again."
+        }), 502
+    return jsonify({"mind_map": mind_map})
 
 
 # CONTROLS: Flask endpoint /api/notes/<int:note_id>/ask for the api note ask feature.
@@ -3845,6 +4596,7 @@ def profile():
             local_user_id=user.id,
             role=user.role,
             academic_year=academic_year,
+            preserve_device_session=True,
         )
         flash("Your academic year has been saved.", "success")
         return response
@@ -3855,6 +4607,11 @@ def profile():
         "profile.html",
         user=user,
         notes=my_notes,
+        rating_summaries=note_rating_summaries(
+            [note.id for note in my_notes],
+            user,
+        ),
+        current_user=user,
         academic_year_options=ACADEMIC_YEAR_OPTIONS,
     )
 

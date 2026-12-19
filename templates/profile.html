@@ -35,24 +35,30 @@
         <div class="profile-hero-light" aria-hidden="true"></div>
         <div class="profile-header-flex">
             <div class="profile-avatar-large">
-                <img id="dashboardAvatarImage" class="profile-avatar-image"
-                     src="{{ profile_avatar_url }}"
-                     alt="{{ user.full_name }} profile picture"
-                     {% if not profile_avatar_url %}hidden{% endif %}>
-                <span id="dashboardAvatarFallback" class="profile-avatar-fallback"
-                      {% if profile_avatar_url %}hidden{% endif %}>
-                    {{ user.full_name|initials }}
-                </span>
-                <button id="avatarChangeButton" class="profile-avatar-edit" type="button"
-                        aria-label="Change profile picture" title="Change profile picture">
-                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4v-10Z"
-                              stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                        <circle cx="12" cy="13" r="3.2" stroke="currentColor" stroke-width="1.7"/>
-                    </svg>
+                <button id="avatarChangeButton" class="profile-avatar-button" type="button"
+                        aria-label="Edit profile picture" aria-haspopup="true"
+                        aria-expanded="false" aria-describedby="avatarUploadStatus">
+                    <img id="dashboardAvatarImage" class="profile-avatar-image"
+                         src="{{ profile_avatar_url }}"
+                         alt="{{ user.full_name }} profile picture"
+                         {% if not profile_avatar_url %}hidden{% endif %}>
+                    <span id="dashboardAvatarFallback" class="profile-avatar-fallback"
+                          {% if profile_avatar_url %}hidden{% endif %}>
+                        {{ user.full_name|initials }}
+                    </span>
+                    <span class="profile-avatar-edit profile-avatar-camera" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4v-10Z"
+                                  stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                            <circle cx="12" cy="13" r="3.2" stroke="currentColor"
+                                    stroke-width="1.7"/>
+                        </svg>
+                    </span>
+                    <span class="profile-avatar-edit-overlay" aria-hidden="true">Edit</span>
                 </button>
+                {% include "_avatar_action_menu.html" %}
                 <input id="avatarFileInput" class="profile-avatar-file" type="file"
-                       accept="image/png,image/jpeg,image/webp">
+                       accept="image/png,image/jpeg,image/webp" hidden>
             </div>
             <div class="profile-info-block">
                 <span class="profile-hero-kicker">RRCE STUDENT</span>
@@ -66,15 +72,13 @@
                 <p id="avatarUploadStatus" class="profile-avatar-status" role="status" aria-live="polite"></p>
             </div>
             <div class="profile-action-block">
-                {% if not user.academic_year %}
-                    <a href="#profileEditSection" class="secondary-btn profile-edit-button">
-                        Edit Profile
-                        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                            <path d="m8 4 6 6-6 6M13.5 10H4" stroke="currentColor"
-                                  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                        </svg>
-                    </a>
-                {% endif %}
+                <a href="{{ url_for('settings') }}" class="secondary-btn profile-edit-button">
+                    Account Settings
+                    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="m8 4 6 6-6 6M13.5 10H4" stroke="currentColor"
+                              stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </a>
                 <a href="{{ url_for('upload_note') }}" class="primary-btn profile-share-button">
                     <span aria-hidden="true">+</span> Share New Note
                 </a>
@@ -276,7 +280,8 @@
                             {{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}
                         </p>
                         <div class="note-feed-footer">
-                            <span class="note-rating">★ {{ note.average_rating }} ({{ note.rating_count }})</span>
+                            {% set rating_summary = rating_summaries.get(note.id, {}) %}
+                            {% include "_note_rating_control.html" %}
                             {% if note.page_count %}
                                 <span class="note-pages">▤ {{ note.page_count }} pages</span>
                             {% endif %}
@@ -300,42 +305,11 @@
         {% endif %}
     </section>
 
-    <div id="avatarCropModal" class="avatar-crop-modal" hidden>
-        <div class="avatar-crop-backdrop" data-avatar-crop-close></div>
-        <section class="avatar-crop-dialog" role="dialog" aria-modal="true"
-                 aria-labelledby="avatarCropTitle" aria-describedby="avatarCropDescription">
-            <header class="avatar-crop-header">
-                <div>
-                    <span class="profile-section-kicker">PROFILE PHOTO</span>
-                    <h2 id="avatarCropTitle">Adjust your photo</h2>
-                    <p id="avatarCropDescription">Drag to reposition, then zoom to frame your photo.</p>
-                </div>
-                <button class="avatar-crop-close" type="button" aria-label="Close photo editor"
-                        data-avatar-crop-close>&times;</button>
-            </header>
-            <div class="avatar-crop-preview-wrap">
-                <canvas id="avatarCropPreview" class="avatar-crop-preview" width="400" height="400"
-                        aria-label="Circular preview of your profile photo"></canvas>
-            </div>
-            <label class="avatar-crop-zoom-label" for="avatarCropZoom">
-                <span>Zoom</span>
-                <span id="avatarCropZoomValue">1.0×</span>
-            </label>
-            <input id="avatarCropZoom" class="avatar-crop-zoom" type="range"
-                   min="1" max="3" step="0.01" value="1">
-            <div class="avatar-crop-actions">
-                <button id="avatarCropReset" class="avatar-crop-secondary" type="button">Reset</button>
-                <div>
-                    <button id="avatarCropCancel" class="avatar-crop-secondary" type="button">Cancel</button>
-                    <button id="avatarCropSave" class="avatar-crop-save" type="button">Save &amp; Upload</button>
-                </div>
-            </div>
-        </section>
-    </div>
+    {% include "_avatar_crop_modal.html" %}
 </section>
 {% endblock %}
 
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/profile.js', v='counter-v1') }}" defer></script>
-<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-crop-v1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-crop-v3') }}" defer></script>
 {% endblock %}

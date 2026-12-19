@@ -63,22 +63,6 @@
                href="{{ url_for('community', tab='latest') }}"
                {% if active_tab == 'latest' %}aria-current="page"{% endif %}>Latest</a>
         </nav>
-        {% if posts %}
-            <div class="community-feed-search">
-                <label class="sr-only" for="communityPostSearch">Search community posts</label>
-                <span class="community-search-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none">
-                        <circle cx="10.8" cy="10.8" r="6.8"/>
-                        <path d="m16 16 5 5"/>
-                    </svg>
-                </span>
-                <input id="communityPostSearch" type="search" placeholder="Search posts or classmates..."
-                       autocomplete="off" data-community-filter>
-                <span class="community-search-count" aria-live="polite" data-community-visible-count>
-                    {{ posts|length }} {{ "post" if posts|length == 1 else "posts" }}
-                </span>
-            </div>
-        {% endif %}
     </header>
 
     <!-- CONTROLS: Student Community feed on the community page. -->
@@ -269,14 +253,6 @@
             </div>
         {% endfor %}
     </div>
-    {% if posts %}
-        <div class="community-empty-state community-filter-empty" role="status"
-             data-community-filter-empty hidden>
-            <span aria-hidden="true">⌕</span>
-            <h2>No matching posts</h2>
-            <p>Try a different name or keyword to find a community conversation.</p>
-        </div>
-    {% endif %}
 </section>
 {% endblock %}
 
@@ -288,26 +264,6 @@
     const preview = document.querySelector("[data-image-preview]");
     const imagePreview = preview && preview.querySelector("img");
     const counter = document.querySelector("[data-char-count]");
-    const communityFilter = document.querySelector("[data-community-filter]");
-    const communityPosts = Array.from(document.querySelectorAll("[data-community-post-card]"));
-    const communityFilterEmpty = document.querySelector("[data-community-filter-empty]");
-    const communityVisibleCount = document.querySelector("[data-community-visible-count]");
-
-    if (communityFilter && communityPosts.length) {
-        communityFilter.addEventListener("input", () => {
-            const query = communityFilter.value.trim().toLocaleLowerCase();
-            let visible = 0;
-            communityPosts.forEach((post) => {
-                const matches = post.textContent.toLocaleLowerCase().includes(query);
-                post.hidden = !matches;
-                if (matches) visible += 1;
-            });
-            communityVisibleCount.textContent =
-                `${visible} ${visible === 1 ? "post" : "posts"}`;
-            communityFilterEmpty.hidden = visible > 0;
-        });
-    }
-
     const submitAjaxForm = async (form) => {
         const feedback = form.querySelector(".community-feedback");
         const button = form.querySelector('button[type="submit"]');

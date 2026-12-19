@@ -130,16 +130,7 @@
     </form>
 
     {% if open_requests or recent_fulfilled %}
-        <div class="request-search-panel" role="search" data-request-controls>
-            <label class="sr-only" for="requestSearch">Search note requests</label>
-            <span class="request-search-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none">
-                    <circle cx="10.8" cy="10.8" r="6.8"/>
-                    <path d="m16 16 5 5"/>
-                </svg>
-            </span>
-            <input id="requestSearch" type="search" placeholder="Search title, subject, module or student..."
-                   autocomplete="off" data-request-search>
+        <div class="request-filter-panel" role="group" data-request-controls>
             <label class="sr-only" for="requestStatusFilter">Filter requests by status</label>
             <select id="requestStatusFilter" class="form-control" data-request-status-filter>
                 <option value="all">All statuses</option>
@@ -150,7 +141,7 @@
         </div>
     {% endif %}
     <p class="request-no-results" role="status" data-request-no-results hidden>
-        No requests match your search. Try another keyword or status.
+        No requests match the selected status.
     </p>
 
     <div class="requests-list-section" data-request-section="open">

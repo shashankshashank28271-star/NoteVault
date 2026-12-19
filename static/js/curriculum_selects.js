@@ -104,7 +104,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             // CONTROLS: Keeps track of the branches.
-            const branches = branchSelect.value
+            const branches = branchSelect.value && branchSelect.value !== "all"
                 ? [branchSelect.value]
                 : Object.keys(catalog);
             // CONTROLS: Keeps track of the semesters.
