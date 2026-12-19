@@ -18,7 +18,7 @@
                class="top-contributor"
                aria-label="View notes uploaded by {{ contributor_name }}">
                 {% if contributor.avatar_url %}
-                    <img class="top-contributor-avatar"
+                    <img class="top-contributor-avatar" loading="lazy" decoding="async"
                          src="{{ contributor.avatar_url }}"
                          alt="">
                 {% else %}

@@ -21,15 +21,16 @@ class UiEssentialsTests(unittest.TestCase):
         self.assertIn('data-toast-region', html)
         self.assertIn('dataset.theme = preference === "dark" ? "dark" : "light"', html)
         self.assertIn('"notevault-theme"', html)
-        self.assertIn("theme.css?v=28", html)
-        self.assertIn("microinteractions.css?v=2", html)
+        self.assertIn("theme.css?v=39", html)
+        self.assertIn("microinteractions.css?v=3", html)
 
     def test_mobile_navigation_uses_notes_route_and_center_upload_action(self):
         response = self.client.get("/")
-        css_response = self.client.get("/static/css/theme.css?v=28")
+        css_response = self.client.get("/static/css/theme.css?v=39")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(css_response.status_code, 200)
+        self.assertIn("max-age=86400", css_response.headers["Cache-Control"])
         html = response.get_data(as_text=True)
         styles = css_response.get_data(as_text=True)
         self.assertIn('href="/notes"', html)

@@ -17,6 +17,8 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     auth_user_id = db.Column(db.String(36), unique=True, nullable=True, index=True)
     role = db.Column(db.String(20), default="student", nullable=False)  # student, teacher, admin
+    designation = db.Column(db.String(100), nullable=True)
+    gender = db.Column(db.String(10), default="boy", nullable=False)
     branch_code = db.Column(db.String(10), db.ForeignKey("branches.code"), nullable=True)
     semester = db.Column(db.Integer, default=1, nullable=False)
     academic_year = db.Column(db.String(20), nullable=True)
@@ -155,7 +157,11 @@ class Note(db.Model):
     page_count = db.Column(db.Integer, default=0, nullable=False)
     upvotes = db.Column(db.Integer, default=0, nullable=False)
     downloads = db.Column(db.Integer, default=0, nullable=False)
+    views = db.Column(db.Integer, default=0, nullable=False)
+    student_downloads = db.Column(db.Integer, default=0, nullable=False)
     is_verified = db.Column(db.Boolean, default=True, nullable=False)
+    is_teacher_verified = db.Column(db.Boolean, default=False, nullable=False)
+    is_pinned = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
     ratings = db.relationship(
@@ -203,10 +209,23 @@ class Note(db.Model):
             "page_count": self.page_count,
             "upvotes": self.upvotes,
             "downloads": self.downloads,
+            "views": self.views,
+            "student_downloads": self.student_downloads,
             "average_rating": self.average_rating,
             "rating_count": self.rating_count,
             "created_at": self.created_at.strftime("%b %d, %Y") if self.created_at else "",
         }
+
+
+class Announcement(db.Model):
+    __tablename__ = "announcements"
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    branch = db.Column(db.String(10), nullable=False, index=True)
+    semester = db.Column(db.String(10), nullable=False, index=True)
+    message = db.Column(db.String(280), nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
 
 class Rating(db.Model):

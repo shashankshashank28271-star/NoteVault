@@ -8,7 +8,8 @@
 {% block title %}NoteVault | Learn Together{% endblock %}
 
 {% block content %}
-<div class="home-page">
+{% set home_gender = gender|default('boy', true) %}
+<div class="home-page workspace-page">
     <!-- CONTROLS: Home page introduction on the index page. -->
     <section class="home-hero" aria-labelledby="homeHeading">
         <div class="home-hero-inner">
@@ -24,6 +25,12 @@
                 <div class="home-hero-actions">
                     <a href="{{ url_for('signup') }}" class="primary-btn type-button">Get Started</a>
                     <a href="{{ url_for('find_notes') }}" class="secondary-btn type-button">Browse Notes</a>
+                </div>
+                <div class="home-mascot-preview">
+                    {% with mascot_gender=home_gender, mascot_show_toggle=true %}
+                        {% include "_mascot.html" %}
+                    {% endwith %}
+                    <span>Meet your NoteVault learning companion</span>
                 </div>
             </div>
             <div class="home-hero-visual">
@@ -137,6 +144,6 @@
 
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
-<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
-<script src="{{ url_for('static', filename='js/home.js', v='1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/home.js', v='2') }}" defer></script>
 {% endblock %}

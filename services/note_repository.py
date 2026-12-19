@@ -2,6 +2,9 @@
 # Changes here can affect note discovery, uploader filters, and the dashboard leaderboard.
 
 import logging
+from copy import deepcopy
+from threading import Lock
+from time import monotonic
 
 from services.storage_service import _client
 
@@ -12,6 +15,31 @@ logger = logging.getLogger(__name__)
 TABLE_NAME = "note_ai_cache"
 # CONTROLS: Stores the page size value for this module.
 PAGE_SIZE = 1000
+_PUBLIC_READ_CACHE_LOCK = Lock()
+_PUBLIC_READ_CACHE = {}
+
+
+def _cached_public_read(key, ttl_seconds, load_value):
+    with _PUBLIC_READ_CACHE_LOCK:
+        now = monotonic()
+        cached = _PUBLIC_READ_CACHE.get(key)
+        if cached and cached[0] > now:
+            return deepcopy(cached[1])
+
+        value = load_value()
+        _PUBLIC_READ_CACHE[key] = (monotonic() + ttl_seconds, deepcopy(value))
+        if len(_PUBLIC_READ_CACHE) > 256:
+            for cache_key, entry in list(_PUBLIC_READ_CACHE.items()):
+                if entry[0] <= now:
+                    _PUBLIC_READ_CACHE.pop(cache_key, None)
+            while len(_PUBLIC_READ_CACHE) > 256:
+                _PUBLIC_READ_CACHE.pop(next(iter(_PUBLIC_READ_CACHE)))
+        return deepcopy(value)
+
+
+def _invalidate_public_read_cache():
+    with _PUBLIC_READ_CACHE_LOCK:
+        _PUBLIC_READ_CACHE.clear()
 
 
 # CONTROLS: Handles data for the current NoteVault workflow.
@@ -78,11 +106,13 @@ def insert_note_record(note, user, extracted_text, cached_content):
         record,
         on_conflict="note_id",
     ).execute()
+    _invalidate_public_read_cache()
 
 
 # CONTROLS: Removes a note metadata record from Supabase.
 def remove_note_record(note_id):
     _client().table(TABLE_NAME).delete().eq("note_id", note_id).execute()
+    _invalidate_public_read_cache()
 
 
 # CONTROLS: Changes whether a note appears in the active catalog.
@@ -90,6 +120,7 @@ def set_note_active(note_id, is_active):
     _client().table(TABLE_NAME).update({"is_active": is_active}).eq(
         "note_id", note_id
     ).execute()
+    _invalidate_public_read_cache()
 
 
 # CONTROLS: Finds active note records uploaded by one student.
@@ -99,6 +130,14 @@ def get_notes_for_uploader(email):
     if not email:
         return {"name": "", "note_ids": []}
 
+    return _cached_public_read(
+        ("uploader-notes", email.casefold()),
+        30,
+        lambda: _load_notes_for_uploader(email),
+    )
+
+
+def _load_notes_for_uploader(email):
     # CONTROLS: Stores the client value for the get notes for uploader workflow.
     client = _client()
     # CONTROLS: Stores the matching study-note identifiers for the get notes for uploader workflow.
@@ -188,6 +227,14 @@ def update_cached_content(file_hash, field, content):
 
 # CONTROLS: Returns the active note contributors ranked by uploaded-note count.
 def top_contributors(limit=50):
+    return _cached_public_read(
+        ("top-contributors", int(limit)),
+        45,
+        lambda: _load_top_contributors(limit),
+    )
+
+
+def _load_top_contributors(limit):
     # CONTROLS: Stores the ranked list of note contributors for the top contributors workflow.
     contributors = {}
     # CONTROLS: Stores the offset value for the top contributors workflow.

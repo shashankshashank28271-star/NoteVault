@@ -19,6 +19,23 @@
 
         <!-- CONTROLS: Form content on the register page. -->
         <form method="POST" action="{{ url_for('register') }}">
+            <div class="role-segment" role="group" aria-label="Choose account role"
+                 data-register-role-toggle>
+                <input type="hidden" name="role" value="student">
+                <button type="button" data-role-choice="student" aria-pressed="true">Student</button>
+                <button type="button" data-role-choice="teacher" aria-pressed="false">Teacher</button>
+            </div>
+            <div class="form-group">
+                <span class="form-field-label">Mascot style</span>
+                <div class="role-segment gender-segment" role="group"
+                     aria-label="Choose a boy or girl mascot" data-gender-toggle>
+                    <input type="hidden" name="gender" value="{{ request.form.get('gender', 'boy') }}">
+                    <button type="button" data-gender-choice="boy"
+                            aria-pressed="{{ 'false' if request.form.get('gender') == 'girl' else 'true' }}">Boy</button>
+                    <button type="button" data-gender-choice="girl"
+                            aria-pressed="{{ 'true' if request.form.get('gender') == 'girl' else 'false' }}">Girl</button>
+                </div>
+            </div>
 
             <div class="form-group">
                 <label>Full Name</label>
@@ -30,17 +47,9 @@
                 <input type="email" name="email" class="form-control" placeholder="Enter your email" required>
             </div>
 
-            <div class="form-group">
-                <label>Role</label>
-                <select name="role" class="form-control" required>
-                    <option value="student" selected>Student</option>
-                    <option value="teacher">Teacher / Faculty</option>
-                </select>
-            </div>
-
-            <div class="form-group">
+            <div class="form-group" data-student-profile-field>
                 <label>Engineering Branch</label>
-                <select name="branch" class="form-control" required>
+                <select name="branch" class="form-control" required data-student-required>
                     <option value="">Select Branch</option>
                     {% if branches %}
                         {# ITERATES: Shows each b from branches on the register page. #}
@@ -59,14 +68,35 @@
                 </select>
             </div>
 
-            <div class="form-group">
+            <div class="form-group" data-student-profile-field>
                 <label>Semester</label>
-                <select name="semester" class="form-control" required>
+                <select name="semester" class="form-control" required data-student-required>
                     <option value="">Select Semester</option>
                     {# ITERATES: Shows each number from range(1, 9) on the register page. #}
                     {% for number in range(1, 9) %}
                         <option value="{{ number }}">Semester {{ number }}</option>
                     {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group" data-teacher-profile-field hidden>
+                <label for="registerDepartment">Department / Branch (optional)</label>
+                <select id="registerDepartment" name="branch" class="form-control" disabled>
+                    <option value="">Select department</option>
+                    {% for b in branches|default([], true) %}
+                        <option value="{{ b.code }}">{{ b.code }} — {{ b.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group" data-teacher-profile-field hidden>
+                <label for="registerDesignation">Designation (optional)</label>
+                <select id="registerDesignation" name="designation" class="form-control" disabled>
+                    <option value="">Select designation</option>
+                    <option>Assistant Professor</option>
+                    <option>Associate Professor</option>
+                    <option>Professor</option>
+                    <option>HOD</option>
+                    <option>Other Faculty</option>
                 </select>
             </div>
 
@@ -119,4 +149,35 @@
 
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/auth.js', v='2') }}" defer></script>
+<script>
+const registerRoleToggle = document.querySelector("[data-register-role-toggle]");
+if (registerRoleToggle) {
+    const roleInput = registerRoleToggle.querySelector('input[name="role"]');
+    const setRegisterRole = (role) => {
+        roleInput.value = role;
+        registerRoleToggle.querySelectorAll("[data-role-choice]").forEach((button) => {
+            button.setAttribute("aria-pressed", String(button.dataset.roleChoice === role));
+        });
+        document.querySelectorAll("[data-student-profile-field]").forEach((field) => {
+            field.hidden = role !== "student";
+            field.querySelectorAll("input, select, textarea").forEach((control) => {
+                control.disabled = role !== "student";
+                if (control.hasAttribute("data-student-required")) {
+                    control.required = role === "student";
+                }
+            });
+        });
+        document.querySelectorAll("[data-teacher-profile-field]").forEach((field) => {
+            field.hidden = role !== "teacher";
+            field.querySelectorAll("input, select, textarea").forEach((control) => {
+                control.disabled = role !== "teacher";
+            });
+        });
+    };
+    registerRoleToggle.querySelectorAll("[data-role-choice]").forEach((button) => {
+        button.addEventListener("click", () => setRegisterRole(button.dataset.roleChoice));
+    });
+    setRegisterRole("student");
+}
+</script>
 {% endblock %}

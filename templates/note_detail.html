@@ -15,6 +15,13 @@
             <div class="reader-badges">
                 <span class="resource-badge {{ note.resource_type|lower|replace(' ', '-') }}">{{ note.resource_type }}</span>
                 {% if note.exam_year %}<span class="exam-year-badge">{{ note.exam_year }} exam</span>{% endif %}
+                {% if note.uploader_role == 'teacher' %}
+                    <span class="faculty-note-badge">Faculty Note</span>
+                    <span class="verified-faculty-badge">✓ Verified Faculty</span>
+                {% elif note.is_teacher_verified|default(false, true) %}
+                    <span class="verified-student-note-badge">✓ Teacher Verified</span>
+                {% endif %}
+                {% if note.is_pinned|default(false, true) %}<span class="pinned-note-badge">Pinned</span>{% endif %}
             </div>
             <h1 class="type-page-title">{{ note.title }}</h1>
             <p>{{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}</p>
@@ -35,6 +42,36 @@
             </a>
         </div>
     </header>
+
+    {% set teacher_branch = current_user.branch_code|default(current_user.branch|default('', true), true) %}
+    {% if current_user.role|default('student', true) == 'teacher'
+          and note.uploader_role == 'student'
+          and (teacher_branch == note.branch or (teacher_branch in ['CE', 'CV'] and note.branch in ['CE', 'CV'])) %}
+        <section class="teacher-note-moderation reader-moderation" aria-label="Teacher note moderation">
+            <form method="post" action="{{ url_for('moderate_note', note_id=note.id) }}">
+                <input type="hidden" name="action"
+                       value="{{ 'unverify' if note.is_teacher_verified|default(false, true) else 'verify' }}">
+                <button class="secondary-btn" type="submit">
+                    {{ '✓ Verified' if note.is_teacher_verified|default(false, true) else '✓ Mark Verified' }}
+                </button>
+            </form>
+            <form method="post" action="{{ url_for('moderate_note', note_id=note.id) }}">
+                <input type="hidden" name="action"
+                       value="{{ 'unpin' if note.is_pinned|default(false, true) else 'pin' }}">
+                <button class="secondary-btn" type="submit">
+                    {{ 'Unpin Note' if note.is_pinned|default(false, true) else 'Pin to Top' }}
+                </button>
+            </form>
+            <form method="post" action="{{ url_for('delete_note', note_id=note.id) }}">
+                <button type="submit" class="btn-hold-confirm"
+                        data-confirm-title="Remove this student note?"
+                        data-confirm-message="This permanently removes the note from your branch."
+                        data-confirm-label="Remove note">
+                    Hold to Remove
+                </button>
+            </form>
+        </section>
+    {% endif %}
 
     <div class="reader-grid">
         <!-- CONTROLS: Note reading panel on the note detail page. -->

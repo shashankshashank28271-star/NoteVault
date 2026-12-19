@@ -33,6 +33,12 @@
             <p class="auth-showcase-description">
                 Discover, share and grow together with your academic community.
             </p>
+            <div class="auth-mascot-preview">
+                {% with mascot_gender='boy', mascot_show_toggle=true %}
+                    {% include "_mascot.html" %}
+                {% endwith %}
+                <span>Choose your learning companion</span>
+            </div>
         </div>
 
         <div class="auth-illustration" aria-hidden="true">
@@ -165,6 +171,27 @@
             {% if auth_view == 'signup' %}
                 <!-- CONTROLS: Form content on the login page. -->
                 <form method="post" action="{{ url_for('signup') }}" data-signup-form>
+                    <div class="role-segment" role="group" aria-label="Choose account role"
+                         data-role-toggle>
+                        <input type="hidden" name="role"
+                               value="{{ selected_role|default(request.form.get('role', 'student'), true) }}">
+                        <button type="button" data-role-choice="student"
+                                aria-pressed="{{ 'false' if selected_role|default(request.form.get('role', 'student'), true) == 'teacher' else 'true' }}">Student</button>
+                        <button type="button" data-role-choice="teacher"
+                                aria-pressed="{{ 'true' if selected_role|default(request.form.get('role', 'student'), true) == 'teacher' else 'false' }}">Teacher</button>
+                    </div>
+                    <div class="form-group">
+                        <span class="form-field-label">Mascot style</span>
+                        <div class="role-segment gender-segment" role="group"
+                             aria-label="Choose a boy or girl mascot" data-gender-toggle>
+                            <input type="hidden" name="gender"
+                                   value="{{ request.form.get('gender', 'boy') }}">
+                            <button type="button" data-gender-choice="boy"
+                                    aria-pressed="{{ 'false' if request.form.get('gender') == 'girl' else 'true' }}">Boy</button>
+                            <button type="button" data-gender-choice="girl"
+                                    aria-pressed="{{ 'true' if request.form.get('gender') == 'girl' else 'false' }}">Girl</button>
+                        </div>
+                    </div>
                     <div class="form-group">
                         <label for="signupEmail">Email Address</label>
                         <input id="signupEmail" type="email" name="email" autocomplete="email"
@@ -220,6 +247,15 @@
             {% else %}
                 <!-- CONTROLS: Form content on the login page. -->
                 <form method="post" action="{{ url_for('login') }}">
+                    <div class="role-segment" role="group" aria-label="Choose account role"
+                         data-role-toggle>
+                        <input type="hidden" name="role"
+                               value="{{ selected_role|default(request.form.get('role', 'student'), true) }}">
+                        <button type="button" data-role-choice="student"
+                                aria-pressed="{{ 'false' if selected_role|default(request.form.get('role', 'student'), true) == 'teacher' else 'true' }}">Student</button>
+                        <button type="button" data-role-choice="teacher"
+                                aria-pressed="{{ 'true' if selected_role|default(request.form.get('role', 'student'), true) == 'teacher' else 'false' }}">Teacher</button>
+                    </div>
                     <div class="form-group">
                         <label for="signinEmail">Email Address</label>
                         <input id="signinEmail" type="email" name="email" autocomplete="email"
@@ -260,4 +296,17 @@
 
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/auth.js') }}" defer></script>
+<script>
+document.querySelectorAll("[data-role-toggle]").forEach((toggle) => {
+    const roleInput = toggle.querySelector('input[name="role"]');
+    toggle.querySelectorAll("[data-role-choice]").forEach((button) => {
+        button.addEventListener("click", () => {
+            roleInput.value = button.dataset.roleChoice;
+            toggle.querySelectorAll("[data-role-choice]").forEach((choice) => {
+                choice.setAttribute("aria-pressed", String(choice === button));
+            });
+        });
+    });
+});
+</script>
 {% endblock %}

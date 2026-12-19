@@ -1,4 +1,5 @@
 from .models import (
+    Announcement,
     Branch,
     CommunityLike,
     CommunityPost,
@@ -19,6 +20,7 @@ from .models import (
 
 __all__ = [
     "db",
+    "Announcement",
     "User",
     "Branch",
     "Subject",

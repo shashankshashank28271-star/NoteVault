@@ -20,6 +20,8 @@ class AuthViewTests(unittest.TestCase):
         self.assertIn('value="all">All branches', html)
         self.assertIn("Browse Notes", html)
         self.assertNotIn('type="search"', html)
+        self.assertIn('data-mascot-preview', html)
+        self.assertIn('data-mascot-choice="girl"', html)
 
     def test_login_view_preserves_signin_and_oauth_controls(self):
         response = self.client.get("/login")
@@ -34,6 +36,7 @@ class AuthViewTests(unittest.TestCase):
         self.assertIn('class="password-visibility-toggle"', html)
         self.assertIn('href="/auth/google"', html)
         self.assertIn('href="/signup"', html)
+        self.assertIn('data-mascot-preview', html)
 
     def test_signup_view_preserves_registration_fields_and_validation_hooks(self):
         response = self.client.get("/signup")
@@ -50,4 +53,7 @@ class AuthViewTests(unittest.TestCase):
         for rule in ("length", "uppercase", "number", "special"):
             self.assertIn(f'data-password-rule="{rule}"', html)
         self.assertIn("data-confirm-password", html)
+        self.assertIn('name="gender"', html)
+        self.assertIn('data-gender-choice="boy"', html)
+        self.assertIn('data-gender-choice="girl"', html)
         self.assertIn('href="/auth/google"', html)

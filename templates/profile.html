@@ -41,6 +41,7 @@
                     <img id="dashboardAvatarImage" class="profile-avatar-image"
                          src="{{ profile_avatar_url }}"
                          alt="{{ user.full_name }} profile picture"
+                         loading="lazy" decoding="async"
                          {% if not profile_avatar_url %}hidden{% endif %}>
                     <span id="dashboardAvatarFallback" class="profile-avatar-fallback"
                           {% if profile_avatar_url %}hidden{% endif %}>

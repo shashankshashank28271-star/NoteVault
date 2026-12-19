@@ -8,7 +8,8 @@
     {% set image_version = "hero-3" if name == "hero_banner" else "2" %}
     {% if image_filename %}
         <img class="{{ classes }}" src="{{ url_for('static', filename='images/' ~ image_filename, v=image_version) }}"
-             alt="{{ alt }}" loading="lazy">
+             alt="{{ alt }}" decoding="async"
+             {% if name == "hero_banner" %}loading="eager" fetchpriority="high"{% else %}loading="lazy"{% endif %}>
     {% else %}
         <span class="{{ classes }} media-fallback-icon" aria-hidden="true">{{ fallback }}</span>
     {% endif %}

@@ -22,6 +22,14 @@ USER_PROFILES_TABLE = "user_profiles"
 # CONTROLS: Stores the user profile columns value for this module.
 USER_PROFILE_COLUMNS = (
     "user_id,email,full_name,branch,semester,academic_year,section,"
+    "onboarding_completed,avatar_url,role,designation,gender"
+)
+ROLE_USER_PROFILE_COLUMNS = (
+    "user_id,email,full_name,branch,semester,academic_year,section,"
+    "onboarding_completed,avatar_url,role,designation"
+)
+LEGACY_USER_PROFILE_COLUMNS = (
+    "user_id,email,full_name,branch,semester,academic_year,section,"
     "onboarding_completed,avatar_url"
 )
 ACTIVE_SESSION_COLUMNS = (
@@ -117,11 +125,23 @@ def sign_in_with_password(email, password):
 
 
 # CONTROLS: Creates a Supabase account and sends its verification email.
-def sign_up_with_password(email, password, email_redirect_to):
+def sign_up_with_password(
+    email,
+    password,
+    email_redirect_to,
+    role="student",
+    profile_metadata=None,
+):
+    role = "teacher" if str(role).lower() == "teacher" else "student"
+    user_metadata = dict(profile_metadata or {})
+    user_metadata["role"] = role
     return _auth_client().auth.sign_up({
         "email": email,
         "password": password,
-        "options": {"email_redirect_to": email_redirect_to},
+        "options": {
+            "email_redirect_to": email_redirect_to,
+            "data": user_metadata,
+        },
     })
 
 
@@ -318,13 +338,23 @@ def _profile_admin_client():
 # CONTROLS: Finds profile for the current NoteVault workflow.
 def _find_profile(client, user_id):
     # CONTROLS: Stores the response value for the find profile workflow.
-    response = (
-        client.table(USER_PROFILES_TABLE)
-        .select(USER_PROFILE_COLUMNS)
-        .eq("user_id", str(user_id))
-        .limit(1)
-        .execute()
-    )
+    try:
+        response = (
+            client.table(USER_PROFILES_TABLE)
+            .select(USER_PROFILE_COLUMNS)
+            .eq("user_id", str(user_id))
+            .limit(1)
+            .execute()
+        )
+    except Exception as error:
+        if not _is_missing_profile_columns(error):
+            raise
+        response = _find_profile_with_legacy_columns(
+            client,
+            "user_id",
+            str(user_id),
+            error,
+        )
     # CONTROLS: Stores the rows value for the find profile workflow.
     rows = getattr(response, "data", None) or []
     return rows[0] if rows else None
@@ -342,16 +372,78 @@ def _find_profile_by_email(client, email):
         .replace("_", "\\_")
     )
     # CONTROLS: Stores the response value for the find profile by email workflow.
-    response = (
-        client.table(USER_PROFILES_TABLE)
-        .select(USER_PROFILE_COLUMNS)
-        .ilike("email", escaped_email)
-        .limit(1)
-        .execute()
-    )
+    try:
+        response = (
+            client.table(USER_PROFILES_TABLE)
+            .select(USER_PROFILE_COLUMNS)
+            .ilike("email", escaped_email)
+            .limit(1)
+            .execute()
+        )
+    except Exception as error:
+        if not _is_missing_profile_columns(error):
+            raise
+        response = _find_profile_with_legacy_columns(
+            client,
+            "email",
+            escaped_email,
+            error,
+            email_lookup=True,
+        )
     # CONTROLS: Stores the rows value for the find profile by email workflow.
     rows = getattr(response, "data", None) or []
     return rows[0] if rows else None
+
+
+def _is_missing_profile_columns(error):
+    message = str(error).casefold()
+    return (
+        any(column in message for column in ("role", "designation", "gender"))
+        and any(marker in message for marker in (
+            "does not exist", "schema cache", "could not find", "unknown column"
+        ))
+    )
+
+
+def _is_missing_profile_role_columns(error):
+    message = str(error).casefold()
+    return (
+        any(column in message for column in ("role", "designation"))
+        and any(marker in message for marker in (
+            "does not exist", "schema cache", "could not find", "unknown column"
+        ))
+    )
+
+
+def _find_profile_with_legacy_columns(
+    client,
+    lookup_column,
+    lookup_value,
+    original_error,
+    email_lookup=False,
+):
+    message = str(original_error).casefold()
+    columns = (
+        ROLE_USER_PROFILE_COLUMNS
+        if "gender" in message and not _is_missing_profile_role_columns(original_error)
+        else LEGACY_USER_PROFILE_COLUMNS
+    )
+
+    def execute_lookup(selected_columns):
+        query = client.table(USER_PROFILES_TABLE).select(selected_columns)
+        query = (
+            query.ilike(lookup_column, lookup_value)
+            if email_lookup
+            else query.eq(lookup_column, lookup_value)
+        )
+        return query.limit(1).execute()
+
+    try:
+        return execute_lookup(columns)
+    except Exception as error:
+        if columns != ROLE_USER_PROFILE_COLUMNS or not _is_missing_profile_role_columns(error):
+            raise
+        return execute_lookup(LEGACY_USER_PROFILE_COLUMNS)
 
 
 
@@ -359,7 +451,10 @@ def _find_profile_by_email(client, email):
 def _profile_is_complete(profile):
     return bool(
         profile
-        and str(profile.get("branch") or "").strip()
+        and (
+            str(profile.get("role") or "student").lower() == "teacher"
+            or str(profile.get("branch") or "").strip()
+        )
         and str(profile.get("semester") or "").strip()
     )
 
@@ -601,12 +696,26 @@ def save_user_profile(profile):
     # CONTROLS: Stores the branch value for the save user profile workflow.
     profile_payload["branch"] = str(profile_payload.get("branch") or "").strip().upper()
     # CONTROLS: Stores the semester value for the save user profile workflow.
-    profile_payload["semester"] = int(profile_payload.get("semester") or 0)
+    profile_payload["role"] = (
+        "teacher" if str(profile_payload.get("role") or "student").lower() == "teacher"
+        else "student"
+    )
+    profile_payload["designation"] = (
+        str(profile_payload.get("designation") or "").strip()[:100] or None
+    )
+    profile_payload["gender"] = (
+        "girl" if str(profile_payload.get("gender") or "boy").strip().lower() == "girl"
+        else "boy"
+    )
+    profile_payload["semester"] = int(profile_payload.get("semester") or 1)
     if (
         not profile_payload["user_id"]
         or not profile_payload["email"]
         or not profile_payload["full_name"]
-        or not profile_payload["branch"]
+        or (
+            profile_payload["role"] == "student"
+            and not profile_payload["branch"]
+        )
         or not 1 <= profile_payload["semester"] <= 8
     ):
         raise ValueError("A complete user profile is required.")
@@ -614,8 +723,13 @@ def save_user_profile(profile):
     profile_payload["academic_year"] = academic_year_for_semester(
         profile_payload.get("semester")
     )
-    if profile_payload.get("section") not in SECTION_OPTIONS:
+    if (
+        profile_payload["role"] == "student"
+        and profile_payload.get("section") not in SECTION_OPTIONS
+    ):
         raise ValueError("Choose a valid section.")
+    if not profile_payload["branch"]:
+        profile_payload["branch"] = None
     # CONTROLS: Stores the onboarding completed value for the save user profile workflow.
     profile_payload["onboarding_completed"] = True
 
@@ -626,11 +740,8 @@ def save_user_profile(profile):
     # CONTROLS: Stores the email profile value for the save user profile workflow.
     email_profile = _find_profile_by_email(client, profile_payload["email"])
     try:
-        return _write_existing_profile(
-            client,
-            profile_payload,
-            user_profile,
-            email_profile,
+        return _write_profile_with_compatibility(
+            client, profile_payload, user_profile, email_profile
         )
     except Exception as error:
         if not _is_unique_violation(error):
@@ -645,9 +756,43 @@ def save_user_profile(profile):
             "The profile conflicted with an existing user or email, but no "
             "matching profile could be found."
         )
-    return _write_existing_profile(
-        client,
-        profile_payload,
-        user_profile,
-        email_profile,
+    return _write_profile_with_compatibility(
+        client, profile_payload, user_profile, email_profile
     )
+
+
+def _write_profile_with_compatibility(
+    client,
+    profile_payload,
+    user_profile,
+    email_profile,
+):
+    try:
+        return _write_existing_profile(
+            client, profile_payload, user_profile, email_profile
+        )
+    except Exception as error:
+        if "gender" in str(error).casefold() and _is_missing_profile_columns(error):
+            profile_payload.pop("gender", None)
+            logging.getLogger(__name__).warning(
+                "The user_profiles gender column is unavailable; saved profile without it."
+            )
+            try:
+                return _write_existing_profile(
+                    client, profile_payload, user_profile, email_profile
+                )
+            except Exception as retry_error:
+                if not _is_missing_profile_role_columns(retry_error):
+                    raise
+                error = retry_error
+        if _is_missing_profile_role_columns(error):
+            profile_payload.pop("gender", None)
+            profile_payload.pop("role", None)
+            profile_payload.pop("designation", None)
+            logging.getLogger(__name__).warning(
+                "Role profile columns are unavailable; saved profile using the legacy schema."
+            )
+            return _write_existing_profile(
+                client, profile_payload, user_profile, email_profile
+            )
+        raise error

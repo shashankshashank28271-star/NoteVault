@@ -20,6 +20,7 @@
 {# STORES: The user semester value used by the dashboard page template. #}
 {% set user_semester = user.semester|default(0, true) %}
 {% set user_section = user.section|default('', true) %}
+{% set user_gender = user.gender|default('boy', true) %}
 {# STORES: The my notes value used by the dashboard page template. #}
 {% set my_notes = my_notes|default([], true) %}
 {# STORES: The recent notes value used by the dashboard page template. #}
@@ -27,7 +28,7 @@
 {# STORES: The top contributors value used by the dashboard page template. #}
 {% set top_contributors = top_contributors|default([], true) %}
 <!-- CONTROLS: Dashboard panel on the dashboard page. -->
-<section class="dashboard dashboard-premium">
+<section class="dashboard dashboard-premium workspace-page">
     <div class="dashboard-atmosphere" aria-hidden="true"></div>
 
     <header class="dashboard-header dashboard-welcome" data-dashboard-reveal>
@@ -46,6 +47,11 @@
                 </svg>
             </h1>
             <p>Welcome to your personal NoteVault academic workspace for RRCE 2026–2027.</p>
+            <div class="dashboard-mascot">
+                {% with mascot_gender=user_gender, mascot_show_toggle=false %}
+                    {% include "_mascot.html" %}
+                {% endwith %}
+            </div>
         </div>
 
         <div class="dashboard-header-actions">
@@ -87,6 +93,7 @@
                 <img id="dashboardAvatarImage" class="profile-avatar-image"
                      {% if user.avatar_url %}src="{{ user.avatar_url }}"{% endif %}
                      alt="{{ user_name }} profile picture"
+                     loading="lazy" decoding="async"
                      {% if not user.avatar_url %}hidden{% endif %}>
                 <span id="dashboardAvatarFallback" class="profile-avatar-fallback"
                       {% if user.avatar_url %}hidden{% endif %}>
@@ -112,12 +119,18 @@
                     <h2>{{ user_name }}</h2>
                     <p class="dashboard-profile-email">{{ user_email }}</p>
                 </div>
-                <span class="dashboard-role-pill">{{ user_role|replace('_', ' ') }}</span>
+                <span class="dashboard-role-pill {% if user_role == 'teacher' %}is-teacher{% else %}is-student{% endif %}">
+                    {{ 'Faculty / Teacher' if user_role == 'teacher' else 'Student' }}
+                </span>
             </div>
             <div class="dashboard-profile-meta">
                 <span><small>Branch</small><strong>{{ user_branch|default('—', true) }}</strong></span>
-                <span><small>Semester</small><strong>{{ user_semester|default('—', true) }}</strong></span>
-                <span><small>Section</small><strong>{{ user_section|default('—', true) }}</strong></span>
+                {% if user_role == 'teacher' %}
+                    <span><small>Designation</small><strong>{{ user.designation|default('Faculty', true) }}</strong></span>
+                {% else %}
+                    <span><small>Semester</small><strong>{{ user_semester|default('—', true) }}</strong></span>
+                    <span><small>Section</small><strong>{{ user_section|default('—', true) }}</strong></span>
+                {% endif %}
             </div>
             <span id="avatarUploadStatus" class="profile-avatar-status"
                   role="status" aria-live="polite"></span>
@@ -126,7 +139,77 @@
 
     {% include "_avatar_crop_modal.html" %}
 
+    {% if dashboard_announcements %}
+        <section class="class-announcements" aria-label="Class announcements">
+            {% for announcement in dashboard_announcements %}
+                <article class="class-announcement-banner">
+                    <span class="class-announcement-label">CLASS ANNOUNCEMENT</span>
+                    <p>{{ announcement.message }}</p>
+                    <small>{{ announcement.branch }} · {{ announcement.semester }}</small>
+                </article>
+            {% endfor %}
+        </section>
+    {% endif %}
+
+    {% if user_role == 'teacher' %}
+        <section class="dashboard-panel teacher-announcement-panel" aria-labelledby="announcementHeading">
+            <div class="dashboard-panel-heading">
+                <div>
+                    <span class="dashboard-section-kicker">REACH YOUR CLASS</span>
+                    <h2 id="announcementHeading">Post an announcement</h2>
+                </div>
+            </div>
+            <form method="post" action="{{ url_for('post_announcement') }}" class="teacher-announcement-form">
+                <label for="announcementBranch">Branch</label>
+                <select id="announcementBranch" name="branch" required>
+                    {% for branch in branches %}
+                        <option value="{{ branch.code }}"
+                                {% if branch.code == user_branch %}selected{% endif %}>
+                            {{ branch.code }} — {{ branch.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <label for="announcementSemester">Semester</label>
+                <select id="announcementSemester" name="semester" required>
+                    {% for semester in range(1, 9) %}
+                        <option value="Sem {{ semester }}"
+                                {% if semester|string == user_semester|string %}selected{% endif %}>
+                            Semester {{ semester }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <label for="announcementMessage">Message</label>
+                <textarea id="announcementMessage" name="message" maxlength="280" rows="2"
+                          placeholder="e.g. Module 3 Quiz on Friday — revise the attached PDF" required></textarea>
+                <button class="primary-btn" type="submit">Post announcement</button>
+            </form>
+        </section>
+    {% endif %}
+
     <section class="dashboard-stat-grid" id="dashboard-overview" aria-label="Academic statistics">
+        {% if user_role == 'teacher' %}
+            {% set stats = teacher_stats|default({}, true) %}
+            <article class="dashboard-stat-card" data-dashboard-reveal>
+                <span class="dashboard-stat-value">{{ stats.notes_published|default(0, true)|int }}</span>
+                <strong>Notes Published</strong>
+                <small>Your faculty resources</small>
+            </article>
+            <article class="dashboard-stat-card" data-dashboard-reveal>
+                <span class="dashboard-stat-value">{{ stats.verified_student_notes|default(0, true)|int }}</span>
+                <strong>Verified Student Notes</strong>
+                <small>Student materials you verified</small>
+            </article>
+            <article class="dashboard-stat-card" data-dashboard-reveal>
+                <span class="dashboard-stat-value">{{ stats.open_note_requests|default(0, true)|int }}</span>
+                <strong>Open Note Requests</strong>
+                <small>Requests in your branch</small>
+            </article>
+            <article class="dashboard-stat-card" data-dashboard-reveal>
+                <span class="dashboard-stat-value">{{ stats.student_views_downloads|default(0, true)|int }}</span>
+                <strong>Student Views / Downloads</strong>
+                <small>Downloads tracked to date</small>
+            </article>
+        {% else %}
         <article class="dashboard-stat-card" data-dashboard-reveal>
             <span class="dashboard-stat-icon" aria-hidden="true">
                 <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
@@ -182,6 +265,7 @@
             <strong>AI-Ready Notes</strong>
             <small>Verified PDFs and DOCX files</small>
         </article>
+        {% endif %}
     </section>
 
     <div class="dashboard-overview-grid">
@@ -338,7 +422,7 @@
                     <div class="note-feed-card">
                         <!-- CONTROLS: Upload form or file controls on the dashboard page. -->
                         <div class="note-card-badge {{ note.uploader_role|default('student', true) }}">
-                            {{ '⭐ Faculty Note' if note.uploader_role|default('student', true) == 'teacher' else '🎓 Student Note' }}
+                            {{ '✓ Verified Faculty · Faculty Note' if note.uploader_role|default('student', true) == 'teacher' else '🎓 Student Note' }}
                         </div>
                         <h4>{{ note.title|default('', true) }}</h4>
                         <p class="note-feed-meta">

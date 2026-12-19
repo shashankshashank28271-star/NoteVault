@@ -2,7 +2,7 @@
     --micro-navy: #102B50;
     --micro-ivory: #F5F0E6;
     --micro-ice: #EAF3FC;
-    --micro-royal: #3979C9;
+    --micro-royal: #1E3A5F;
     --micro-glide-surface: rgba(234, 243, 252, .9);
     --micro-glide-duration: 240ms;
     --micro-hold-duration: 1200ms;
@@ -565,6 +565,46 @@ body.mobile-menu-open .back-to-top {
     .toast-region .alert,
     .note-ai-copy-button,
     .back-to-top {
+        transition: none !important;
+    }
+}
+
+@media (hover: hover) {
+    :is(
+        .home-filter-submit,
+        .branch-filter-pills button,
+        .semester-filter-pills button,
+        .community-branch-tabs button,
+        .home-action-card,
+        .primary-btn,
+        .secondary-btn
+    ) {
+        transition: transform 180ms ease, opacity 180ms ease;
+    }
+
+    :is(
+        .home-filter-submit,
+        .branch-filter-pills button,
+        .semester-filter-pills button,
+        .community-branch-tabs button,
+        .primary-btn,
+        .secondary-btn
+    ):active {
+        opacity: .88;
+        transform: scale(.98);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :is(
+        .home-filter-submit,
+        .branch-filter-pills button,
+        .semester-filter-pills button,
+        .community-branch-tabs button,
+        .home-action-card,
+        .primary-btn,
+        .secondary-btn
+    ) {
         transition: none !important;
     }
 }

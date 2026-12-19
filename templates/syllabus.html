@@ -383,6 +383,6 @@
 
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
-<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
-<script src="{{ url_for('static', filename='js/syllabus.js', v='progress-v1') }}"></script>
+<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/syllabus.js', v='progress-v1') }}" defer></script>
 {% endblock %}

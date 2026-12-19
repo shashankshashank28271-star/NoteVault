@@ -1,8 +1,14 @@
 {% set summary = rating_summary|default({}, true) %}
-{% set local_average = note.average_rating|default(0, true) %}
-{% set local_count = note.rating_count|default(0, true) %}
-{% set average = summary.get('average_rating', local_average) %}
-{% set rating_count = summary.get('rating_count', local_count) %}
+{% if 'average_rating' in summary %}
+    {% set average = summary['average_rating'] %}
+{% else %}
+    {% set average = note.average_rating|default(0, true) %}
+{% endif %}
+{% if 'rating_count' in summary %}
+    {% set rating_count = summary['rating_count'] %}
+{% else %}
+    {% set rating_count = note.rating_count|default(0, true) %}
+{% endif %}
 {% set active_user_rating = summary.get('user_rating', user_rating|default(0, true)) %}
 <div class="note-rating-widget"
      data-note-rating

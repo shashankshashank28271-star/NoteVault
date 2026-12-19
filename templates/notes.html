@@ -8,7 +8,7 @@
 {% block title %}Find Notes | NoteVault{% endblock %}
 
 {% block content %}
-<section class="find-notes-section find-notes-premium">
+<section class="find-notes-section find-notes-premium workspace-page">
     <form method="GET" action="{{ url_for('notes_catalog') }}"
           class="notes-discovery-form notes-filter-form" data-notes-filter-form
           data-curriculum-subject-selects>
@@ -16,74 +16,82 @@
             <input type="hidden" name="uploader" value="{{ uploader_filter }}">
         {% endif %}
 
-        <header class="notes-discovery-hero">
-            <div class="notes-discovery-copy">
+        <header class="notes-workspace-header">
+            <div class="notes-workspace-title">
+                <nav class="notes-breadcrumb" aria-label="Breadcrumb">
+                    <a href="{{ url_for('notes_catalog') }}">All Notes</a>
+                    <span aria-hidden="true">/</span>
+                    <span>
+                        {{ display_branch|default('All branches', true) }}
+                        {% if selected_semester %} · {{ selected_semester }}{% endif %}
+                    </span>
+                </nav>
                 <span class="notes-discovery-eyebrow">RRCE ACADEMIC LIBRARY</span>
-                <h1>Discover Your Learning Resources</h1>
-                <p>Explore notes, study materials and academic resources shared by your RRCE community.</p>
-
+                <h1>Find Notes</h1>
+                <p>Browse study resources shared by your RRCE community.</p>
             </div>
-
-            <div class="notes-discovery-art" aria-hidden="true">
-                <svg viewBox="0 0 430 310" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <defs>
-                        <linearGradient id="discoveryPage" x1="120" y1="150" x2="340" y2="260"
-                                        gradientUnits="userSpaceOnUse">
-                            <stop stop-color="#FFFFFF"/>
-                            <stop offset="1" stop-color="#D9EBFC"/>
-                        </linearGradient>
-                        <linearGradient id="discoveryCover" x1="105" y1="200" x2="350" y2="288"
-                                        gradientUnits="userSpaceOnUse">
-                            <stop stop-color="#75AFE8"/>
-                            <stop offset="1" stop-color="#3979C9"/>
-                        </linearGradient>
-                        <radialGradient id="discoveryGlow" cx="0" cy="0" r="1"
-                                        gradientTransform="matrix(0 128 -170 0 218 164)"
-                                        gradientUnits="userSpaceOnUse">
-                            <stop stop-color="#75AFE8" stop-opacity=".42"/>
-                            <stop offset="1" stop-color="#75AFE8" stop-opacity="0"/>
-                        </radialGradient>
-                    </defs>
-                    <ellipse cx="218" cy="170" rx="170" ry="130" fill="url(#discoveryGlow)"/>
-                    <circle cx="326" cy="75" r="43" stroke="#D8EBFC" stroke-opacity=".35"/>
-                    <circle cx="326" cy="75" r="30" fill="#FFFFFF" fill-opacity=".08"/>
-
-                    <g class="notes-art-sheet">
-                        <rect x="292" y="95" width="72" height="96" rx="10" transform="rotate(9 292 95)"
-                              fill="#FFFFFF" fill-opacity=".94"/>
-                        <path d="m308 121 37 6m-40 12 38 6m-41 12 24 4"
-                              stroke="#75AFE8" stroke-width="4" stroke-linecap="round"/>
-                        <path d="m332 164 6 6 11-13" stroke="#3979C9" stroke-width="3"
-                              stroke-linecap="round" stroke-linejoin="round"/>
-                    </g>
-
-                    <g class="notes-art-book">
-                        <path d="M92 181c44-22 85-16 126 7v81c-41-22-82-28-126-7v-81Z"
-                              fill="url(#discoveryCover)"/>
-                        <path d="M218 188c41-23 82-29 126-7v81c-44-21-85-15-126 7v-81Z"
-                              fill="#245A9B"/>
-                        <path d="M103 174c39-18 76-13 115 7v77c-39-19-76-24-115-7v-77Z"
-                              fill="url(#discoveryPage)"/>
-                        <path d="M218 181c39-20 76-25 115-7v77c-39-17-76-12-115 7v-77Z"
-                              fill="#FFFFFF"/>
-                        <path d="M218 181v77m-99-57c29-10 57-8 85 5m-85 12c29-10 57-8 85 5m-85 12c29-10 57-8 85 5"
-                              stroke="#75AFE8" stroke-width="4" stroke-linecap="round"/>
-                        <path d="M235 186c28-13 56-15 85-5m-85 22c28-13 56-15 85-5m-85 22c28-13 56-15 85-5"
-                              stroke="#3979C9" stroke-width="4" stroke-linecap="round"/>
-                        <path d="M93 262c42-21 84-15 125 7 41-22 83-28 125-7l-17 18c-36-17-72-12-108 8-36-20-72-25-108-8l-17-18Z"
-                              fill="#102B50" fill-opacity=".86"/>
-                    </g>
-
-                    <g class="notes-art-magnifier">
-                        <circle cx="107" cy="91" r="29" fill="#EAF3FC" fill-opacity=".18"
-                                stroke="#FFFFFF" stroke-opacity=".72" stroke-width="3"/>
-                        <path d="m128 113 20 20" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-                        <path d="M98 91h18m-9-9v18" stroke="#D9EBFC" stroke-width="3" stroke-linecap="round"/>
-                    </g>
-                    <circle class="notes-art-spark notes-art-spark-one" cx="274" cy="53" r="4" fill="#D9EBFC"/>
-                    <path class="notes-art-spark notes-art-spark-two"
-                          d="m375 220 5 11 11 5-11 5-5 11-5-11-11-5 11-5 5-11Z" fill="#FFFFFF"/>
-                </svg>
+            <div class="notes-header-controls">
+                <div class="notes-header-filters">
+                    <div class="form-group">
+                        <label for="branchFilter">Branch</label>
+                        <select id="branchFilter" name="branch" class="form-control"
+                                data-curriculum-branch data-placeholder="All branches">
+                            <option value="all" {% if show_all_branches or not display_branch %}selected{% endif %}>
+                                All branches
+                            </option>
+                            {% for branch in branch_options %}
+                                <option value="{{ branch }}" {% if display_branch == branch %}selected{% endif %}>
+                                    {{ branch }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="semesterFilter">Semester</label>
+                        <select id="semesterFilter" name="semester" class="form-control"
+                                data-curriculum-semester>
+                            <option value="" {% if not selected_semester %}selected{% endif %}>
+                                All semesters
+                            </option>
+                            {% for semester in semester_options %}
+                                <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
+                                    {{ semester }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="subjectFilter">Subject</label>
+                        <select id="subjectFilter" name="subject" class="form-control"
+                                data-curriculum-subject data-placeholder="All subjects">
+                            <option value="" {% if not selected_subject_code %}selected{% endif %}>
+                                All subjects
+                            </option>
+                            {% for subject in subject_choices %}
+                                <option value="{{ subject.code }}"
+                                        {% if selected_subject_code == subject.code %}selected{% endif %}>
+                                    {{ subject.code }} - {{ subject.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="noteTypeFilter">Note Type</label>
+                        <select id="noteTypeFilter" name="note_type" class="form-control">
+                            <option value="" {% if not selected_note_type %}selected{% endif %}>
+                                All note types
+                            </option>
+                            {% for value, label in note_type_options %}
+                                <option value="{{ value }}" {% if selected_note_type == value %}selected{% endif %}>
+                                    {{ label }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <a class="notes-upload-button" href="{{ url_for('upload_note') }}">
+                    <span aria-hidden="true">+</span> Upload Note
+                </a>
             </div>
         </header>
 
@@ -97,70 +105,14 @@
         <section class="selection-card notes-filter-panel" aria-label="Filter academic resources">
             <div class="notes-filter-heading">
                 <div>
-                    <span class="notes-filter-eyebrow">REFINE YOUR DISCOVERY</span>
-                    <h2>Find the right resource</h2>
-                    <p>Narrow results by your course, subject and study needs.</p>
+                    <span class="notes-filter-eyebrow">MORE FILTERS</span>
+                    <h2>Module and sort order</h2>
+                    <p>Refine your results by module or recency.</p>
                 </div>
                 <a href="{{ reset_filters_url }}" class="notes-clear-filters">Reset</a>
             </div>
 
             <div class="filter-grid notes-filter-grid">
-                <div class="form-group">
-                    <label for="branchFilter">Branch</label>
-                    <select id="branchFilter" name="branch" class="form-control"
-                            data-curriculum-branch data-placeholder="All branches">
-                        <option value="all" {% if show_all_branches or not display_branch %}selected{% endif %}>
-                            All branches
-                        </option>
-                        {% for branch in branch_options %}
-                            <option value="{{ branch }}" {% if display_branch == branch %}selected{% endif %}>
-                                {{ branch }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="semesterFilter">Semester</label>
-                    <select id="semesterFilter" name="semester" class="form-control"
-                            data-curriculum-semester>
-                        <option value="" {% if not selected_semester %}selected{% endif %}>
-                            All semesters
-                        </option>
-                        {% for semester in semester_options %}
-                            <option value="{{ semester }}" {% if selected_semester == semester %}selected{% endif %}>
-                                {{ semester }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="subjectFilter">Subject</label>
-                    <select id="subjectFilter" name="subject" class="form-control"
-                            data-curriculum-subject data-placeholder="All subjects">
-                        <option value="" {% if not selected_subject_code %}selected{% endif %}>
-                            All subjects
-                        </option>
-                        {% for subject in subject_choices %}
-                            <option value="{{ subject.code }}"
-                                    {% if selected_subject_code == subject.code %}selected{% endif %}>
-                                {{ subject.code }} - {{ subject.name }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="noteTypeFilter">Type of notes</label>
-                    <select id="noteTypeFilter" name="note_type" class="form-control">
-                        <option value="" {% if not selected_note_type %}selected{% endif %}>
-                            All note types
-                        </option>
-                        {% for value, label in note_type_options %}
-                            <option value="{{ value }}" {% if selected_note_type == value %}selected{% endif %}>
-                                {{ label }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
                 <div class="form-group">
                     <label for="moduleFilter">Module</label>
                     <select id="moduleFilter" name="module_number" class="form-control">
@@ -216,6 +168,17 @@
                         <h3 class="note-title">
                             <a href="{{ url_for('view_note', note_id=note.id) }}">{{ note.title }}</a>
                         </h3>
+                        <div class="note-trust-badges">
+                            {% if note.uploader_role == 'teacher' %}
+                                <span class="faculty-note-badge">Faculty Note</span>
+                                <span class="verified-faculty-badge">✓ Verified Faculty</span>
+                            {% elif note.is_teacher_verified|default(false, true) %}
+                                <span class="verified-student-note-badge">✓ Teacher Verified</span>
+                            {% endif %}
+                            {% if note.is_pinned|default(false, true) %}
+                                <span class="pinned-note-badge">Pinned</span>
+                            {% endif %}
+                        </div>
                         {{ note_card_metadata(note) }}
                         <div class="note-stats-row community-stats">
                             {% set rating_summary = rating_summaries.get(note.id, {}) %}
@@ -230,6 +193,35 @@
                             <a href="{{ url_for('view_note', note_id=note.id) }}" class="view-btn">View Note</a>
                             <a href="{{ url_for('download_note', note_id=note.id) }}" class="download-btn">Download file</a>
                         </div>
+                        {% set teacher_branch = current_user.branch_code|default(current_user.branch|default('', true), true) %}
+                        {% if current_user.role|default('student', true) == 'teacher'
+                              and note.uploader_role == 'student'
+                              and (teacher_branch == note.branch or (teacher_branch in ['CE', 'CV'] and note.branch in ['CE', 'CV'])) %}
+                            <div class="teacher-note-moderation">
+                                <form method="post" action="{{ url_for('moderate_note', note_id=note.id) }}">
+                                    <input type="hidden" name="action"
+                                           value="{{ 'unverify' if note.is_teacher_verified|default(false, true) else 'verify' }}">
+                                    <button class="secondary-btn" type="submit">
+                                        {{ '✓ Verified' if note.is_teacher_verified|default(false, true) else '✓ Mark Verified' }}
+                                    </button>
+                                </form>
+                                <form method="post" action="{{ url_for('moderate_note', note_id=note.id) }}">
+                                    <input type="hidden" name="action"
+                                           value="{{ 'unpin' if note.is_pinned|default(false, true) else 'pin' }}">
+                                    <button class="secondary-btn" type="submit">
+                                        {{ 'Unpin Note' if note.is_pinned|default(false, true) else 'Pin to Top' }}
+                                    </button>
+                                </form>
+                                <form method="post" action="{{ url_for('delete_note', note_id=note.id) }}">
+                                    <button type="submit" class="btn-hold-confirm"
+                                            data-confirm-title="Remove this student note?"
+                                            data-confirm-message="This permanently removes the note from your branch."
+                                            data-confirm-label="Remove note">
+                                        Hold to Remove
+                                    </button>
+                                </form>
+                            </div>
+                        {% endif %}
                         {% include "_note_ai_actions.html" %}
                     </article>
                 {% endfor %}
@@ -261,7 +253,7 @@
 
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
-<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
+<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}" defer></script>
 <script>
 const notesFilterForm = document.querySelector("[data-notes-filter-form]");
 const notesResults = document.querySelector("[data-notes-results]");

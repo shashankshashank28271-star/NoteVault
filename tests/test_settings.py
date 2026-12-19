@@ -20,6 +20,7 @@ class SettingsRouteTests(unittest.TestCase):
             branch_code="CE",
             semester=3,
             role="student",
+            gender="boy",
         )
         self.profile = {
             "user_id": USER_ID,
@@ -29,6 +30,7 @@ class SettingsRouteTests(unittest.TestCase):
             "semester": 3,
             "section": "Section A",
             "avatar_url": "https://example.test/ada.png",
+            "gender": "boy",
             "onboarding_completed": True,
         }
         with self.client.session_transaction() as browser_session:
@@ -76,6 +78,8 @@ class SettingsRouteTests(unittest.TestCase):
             "1 account = 1 active device",
             "Log Out",
             "Preferences",
+            "Mascot style",
+            'data-gender-choice="girl"',
             'data-theme-toggle',
             "Danger Zone",
             "Hold to Delete Account",
@@ -118,6 +122,7 @@ class SettingsRouteTests(unittest.TestCase):
                         "branch": "CSE",
                         "semester": "4",
                         "section": "Section B",
+                        "gender": "girl",
                     },
                 )
 
@@ -128,12 +133,14 @@ class SettingsRouteTests(unittest.TestCase):
         self.assertEqual(saved["branch"], "CSE")
         self.assertEqual(saved["semester"], 4)
         self.assertEqual(saved["section"], "Section B")
+        self.assertEqual(saved["gender"], "girl")
         self.assertEqual(saved["avatar_url"], self.profile["avatar_url"])
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["full_name"], "Ada Byron")
             self.assertEqual(browser_session["branch"], "CSE")
             self.assertEqual(browser_session["semester"], 4)
             self.assertEqual(browser_session["section"], "Section B")
+            self.assertEqual(browser_session["gender"], "girl")
             self.assertEqual(
                 browser_session["device_session_token"],
                 "current-device-token",

@@ -7,6 +7,8 @@ from services import note_repository
 
 class NoteRepositoryContributorTests(unittest.TestCase):
     def setUp(self):
+        with note_repository._PUBLIC_READ_CACHE_LOCK:
+            note_repository._PUBLIC_READ_CACHE.clear()
         self.client = Mock()
         self.query = Mock()
         self.client.table.return_value = self.query

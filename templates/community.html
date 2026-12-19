@@ -100,7 +100,7 @@
                     <button type="submit" class="community-post-button">Post</button>
                 </div>
                 <div class="community-image-preview" data-image-preview hidden>
-                    <img alt="Selected image preview" loading="lazy">
+                    <img alt="Selected image preview" loading="lazy" decoding="async">
                     <button type="button" class="btn-hold-confirm"
                             aria-label="Remove selected image" data-remove-image>×</button>
                 </div>
@@ -180,7 +180,7 @@
                     {% endif %}
                     {% if post.image_url %}
                         <img class="community-post-image" src="{{ post.image_url }}"
-                             alt="Image attached to post" loading="lazy">
+                             alt="Image attached to post" loading="lazy" decoding="async">
                     {% endif %}
                     <div class="community-post-actions">
                         <button class="community-action-button" type="button"

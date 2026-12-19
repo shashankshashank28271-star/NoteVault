@@ -6,6 +6,9 @@
 {% block title %}Complete Your Profile | NoteVault{% endblock %}
 
 {% block content %}
+{% set selected_branch = request.form.get('branch', session.get('branch', '')) %}
+{% set selected_semester = request.form.get('semester', session.get('semester', '')|string) %}
+{% set selected_designation = request.form.get('designation', session.get('designation', '')) %}
 <section class="auth-section onboarding-section onboarding-experience">
     <aside class="onboarding-showcase" aria-labelledby="onboardingWelcome">
         <div class="onboarding-ambient" aria-hidden="true">
@@ -112,12 +115,12 @@
                     <span data-profile-progress-fill></span>
                 </div>
                 <span class="onboarding-progress-detail" data-profile-progress-detail>
-                    0 of 4 required details complete
+                    0 of {{ 1 if role|default('student', true) == 'teacher' else 4 }} required details complete
                 </span>
             </div>
 
             <form method="post" action="{{ url_for('onboarding') }}"
-                  data-profile-onboarding>
+                  data-profile-onboarding data-account-role="{{ role|default('student', true) }}">
                 <input type="hidden" name="user_id" value="{{ user_id or '' }}">
                 <input type="hidden" name="email" value="{{ email or '' }}">
                 <input type="hidden" name="onboarding_session_token"
@@ -152,16 +155,22 @@
                         <span>Branch</span>
                     </label>
                     <select id="onboardingBranch" name="branch" aria-describedby="onboardingBranchHint"
-                            data-profile-required required>
+                            {% if role|default('student', true) == 'student' %}data-profile-required required{% endif %}>
                         <option value="">Select your branch</option>
                         {% for branch in branches %}
                             <option value="{{ branch.code }}"
-                                    {% if request.form.get('branch') == branch.code %}selected{% endif %}>
+                                    {% if selected_branch == branch.code %}selected{% endif %}>
                                 {{ branch.code }} — {{ branch.name }}
                             </option>
                         {% endfor %}
                     </select>
-                    <small id="onboardingBranchHint">Choose your RRCE department.</small>
+                    <small id="onboardingBranchHint">
+                        {% if role|default('student', true) == 'teacher' %}
+                            Optional; set a department to scope moderation and announcements.
+                        {% else %}
+                            Choose your RRCE department.
+                        {% endif %}
+                    </small>
                 </div>
 
                 <div class="form-group onboarding-field">
@@ -177,18 +186,43 @@
                         <span>Semester</span>
                     </label>
                     <select id="onboardingSemester" name="semester" aria-describedby="onboardingSemesterHint"
-                            data-profile-required required>
+                            {% if role|default('student', true) == 'student' %}data-profile-required required{% endif %}>
                         <option value="">Select your semester</option>
                         {% for semester in semester_options %}
                             <option value="{{ semester }}"
-                                    {% if request.form.get('semester') == semester|string %}selected{% endif %}>
+                                    {% if selected_semester == semester|string %}selected{% endif %}>
                                 Sem {{ semester }}
                             </option>
                         {% endfor %}
                     </select>
-                    <small id="onboardingSemesterHint">Select your current semester.</small>
+                    <small id="onboardingSemesterHint">
+                        {% if role|default('student', true) == 'teacher' %}
+                            Optional default semester for class announcements.
+                        {% else %}
+                            Select your current semester.
+                        {% endif %}
+                    </small>
                 </div>
 
+                {% if role|default('student', true) == 'teacher' %}
+                    <div class="form-group onboarding-field">
+                        <label for="onboardingDesignation">
+                            <span class="onboarding-field-icon" aria-hidden="true">✦</span>
+                            <span>Designation (optional)</span>
+                        </label>
+                        <select id="onboardingDesignation" name="designation">
+                            <option value="">Select designation</option>
+                            {% for designation in ('Assistant Professor', 'Associate Professor', 'Professor', 'HOD', 'Other Faculty') %}
+                                <option value="{{ designation }}"
+                                        {% if selected_designation == designation %}selected{% endif %}>
+                                    {{ designation }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                {% endif %}
+
+                {% if role|default('student', true) == 'student' %}
                 <div class="form-group onboarding-field">
                     <label for="onboardingSection">
                         <span class="onboarding-field-icon" aria-hidden="true">
@@ -204,13 +238,14 @@
                         <option value="">Select your section</option>
                         {% for section in section_options %}
                             <option value="{{ section }}"
-                                    {% if request.form.get('section') == section %}selected{% endif %}>
+                                    {% if request.form.get('section', session.get('section', '')) == section %}selected{% endif %}>
                                 {{ section }}
                             </option>
                         {% endfor %}
                     </select>
                     <small id="onboardingSectionHint">Choose your assigned section.</small>
                 </div>
+                {% endif %}
 
                 <p class="onboarding-submit-status" data-profile-submit-status aria-live="polite"></p>
                 <button type="submit" class="auth-submit onboarding-submit" data-profile-submit>

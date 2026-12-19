@@ -79,12 +79,36 @@ class NotesRouteTests(unittest.TestCase):
             created_at=datetime(2026, 12, 18, tzinfo=timezone.utc),
         )
 
+    def test_public_note_id_cache_reuses_only_short_lived_identifiers(self):
+        cache_key = ("test-public-note-ids", id(self))
+        loads = []
+        loader = lambda: loads.append(True) or [SimpleNamespace(id=42)]
+
+        with app_module._NOTE_CATALOG_CACHE_LOCK:
+            app_module._NOTE_CATALOG_CACHE.pop(cache_key, None)
+        first_ids, first_notes = app_module._cached_public_note_ids(cache_key, loader)
+        second_ids, second_notes = app_module._cached_public_note_ids(cache_key, loader)
+        app_module._clear_public_note_cache()
+
+        self.assertEqual(first_ids, [42])
+        self.assertEqual(first_notes[0].id, 42)
+        self.assertEqual(second_ids, [42])
+        self.assertIsNone(second_notes)
+        self.assertEqual(len(loads), 1)
+
     def test_find_notes_uses_dropdown_filters_and_empty_state(self):
         response = self.render_notes([], "/find-notes?note_type=student_note")
 
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
-        self.assertIn("Discover Your Learning Resources", html)
+        self.assertIn("Find Notes", html)
+        self.assertIn('aria-label="Breadcrumb"', html)
+        self.assertIn('class="notes-header-filters"', html)
+        self.assertIn('class="notes-upload-button"', html)
+        self.assertLess(
+            html.index('class="notes-workspace-header"'),
+            html.index('id="branchFilter"'),
+        )
         self.assertNotIn('type="search"', html)
         self.assertNotIn('name="q"', html)
         for field in ("branch", "semester", "subject", "note_type", "module_number", "sort"):

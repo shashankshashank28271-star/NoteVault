@@ -308,7 +308,12 @@
                 <span class="upload-notice-icon" aria-hidden="true">✦</span>
                 <div>
                     <strong>Contributing as {{ user.full_name }}</strong>
-                    <p>Your document uploads directly from your browser. Study tools are available when extracted document text is present.</p>
+                    {% if user.role == 'teacher' %}
+                        <span class="verified-faculty-badge">✓ Verified Faculty · Faculty Note</span>
+                        <p>Your upload is tagged as a Faculty Note and prioritized for students in its branch.</p>
+                    {% else %}
+                        <p>Your document uploads directly from your browser. Study tools are available when extracted document text is present.</p>
+                    {% endif %}
                 </div>
             </div>
 
@@ -341,6 +346,6 @@
 
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
-<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}"></script>
-<script src="{{ url_for('static', filename='js/upload.js', v='upload-progress-v2') }}"></script>
+<script src="{{ url_for('static', filename='js/curriculum_selects.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/upload.js', v='upload-progress-v2') }}" defer></script>
 {% endblock %}

@@ -29,6 +29,9 @@
                 <div>
                     <h2 id="settingsProfileHeading">Profile &amp; Photo</h2>
                     <p>Keep your profile details and avatar up to date.</p>
+                    <span class="dashboard-role-pill {% if settings_profile.role == 'teacher' %}is-teacher{% else %}is-student{% endif %}">
+                        {{ 'Faculty / Teacher' if settings_profile.role == 'teacher' else 'Student' }}
+                    </span>
                 </div>
             </header>
 
@@ -41,6 +44,7 @@
                             <img id="dashboardAvatarImage" class="profile-avatar-image"
                                  {% if settings_profile.avatar_url %}src="{{ settings_profile.avatar_url }}"{% endif %}
                                  alt="{{ settings_profile.full_name }} profile picture"
+                                 loading="lazy" decoding="async"
                                  {% if not settings_profile.avatar_url %}hidden{% endif %}>
                             <span id="dashboardAvatarFallback" class="profile-avatar-fallback"
                                   {% if settings_profile.avatar_url %}hidden{% endif %}>
@@ -81,8 +85,26 @@
                             <small>Email changes are managed through your sign-in provider.</small>
                         </div>
                         <div class="form-group">
+                            <span class="form-field-label">Mascot style</span>
+                            <div class="role-segment gender-segment" role="group"
+                                 aria-label="Choose a boy or girl mascot" data-gender-toggle>
+                                <input type="hidden" name="gender"
+                                       value="{{ settings_profile.gender|default('boy', true) }}">
+                                <button type="button" data-gender-choice="boy"
+                                        aria-pressed="{{ 'false' if settings_profile.gender == 'girl' else 'true' }}">Boy</button>
+                                <button type="button" data-gender-choice="girl"
+                                        aria-pressed="{{ 'true' if settings_profile.gender == 'girl' else 'false' }}">Girl</button>
+                            </div>
+                        </div>
+                        <div class="form-group">
                             <label for="settingsBranch">Branch</label>
-                            <select id="settingsBranch" class="form-control" name="branch" required>
+                            <select id="settingsBranch" class="form-control" name="branch"
+                                    {% if settings_profile.role != 'teacher' %}required{% endif %}>
+                                {% if settings_profile.role == 'teacher' %}
+                                    <option value="" {% if not settings_profile.branch %}selected{% endif %}>
+                                        Not set (optional)
+                                    </option>
+                                {% endif %}
                                 {% for branch in branches %}
                                     <option value="{{ branch.code }}"
                                             {% if settings_profile.branch == branch.code %}selected{% endif %}>
@@ -102,6 +124,21 @@
                                 {% endfor %}
                             </select>
                         </div>
+                        {% if settings_profile.role == 'teacher' %}
+                            <div class="form-group">
+                                <label for="settingsDesignation">Designation</label>
+                                <select id="settingsDesignation" class="form-control" name="designation">
+                                    <option value="">Select designation (optional)</option>
+                                    {% for designation in ('Assistant Professor', 'Associate Professor', 'Professor', 'HOD', 'Other Faculty') %}
+                                        <option value="{{ designation }}"
+                                                {% if settings_profile.designation == designation %}selected{% endif %}>
+                                            {{ designation }}
+                                        </option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        {% endif %}
+                        {% if settings_profile.role != 'teacher' %}
                         <div class="form-group">
                             <label for="settingsSection">Section</label>
                             <select id="settingsSection" class="form-control" name="section" required>
@@ -113,6 +150,7 @@
                                 {% endfor %}
                             </select>
                         </div>
+                        {% endif %}
                     </div>
                     <button class="primary-btn settings-save-button" type="submit">
                         Save Changes
