@@ -1,18 +1,18 @@
 :root {
     --micro-navy: #102B50;
-    --micro-ivory: #F5F0E6;
-    --micro-ice: #EAF3FC;
-    --micro-royal: #1E3A5F;
-    --micro-glide-surface: rgba(234, 243, 252, .9);
+    --micro-ivory: #FBF3DC;
+    --micro-ice: #FBF3DC;
+    --micro-royal: #173B73;
+    --micro-glide-surface: rgba(251, 243, 220, .9);
     --micro-glide-duration: 240ms;
     --micro-hold-duration: 1200ms;
-    --micro-hold-fill: #EAF3FC;
+    --micro-hold-fill: #FBF3DC;
     --micro-hold-label: #102B50;
     --micro-loading-size: 14px;
     --micro-pill-radius: 999px;
     --micro-skeleton-base: rgba(16, 43, 80, .08);
-    --micro-skeleton-highlight: rgba(234, 243, 252, .98);
-    --micro-handoff-highlight: rgba(234, 243, 252, .62);
+    --micro-skeleton-highlight: rgba(248, 250, 252, .98);
+    --micro-handoff-highlight: rgba(251, 243, 220, .62);
 }
 
 .btn-hold-confirm {
@@ -444,7 +444,7 @@ body.mobile-menu-open .mobile-menu-drawer {
 }
 
 .back-to-top:hover {
-    background: #245A9B;
+    background: #1D4ED8;
     transform: translateY(-3px);
 }
 
@@ -482,10 +482,10 @@ body.mobile-menu-open .mobile-menu-drawer {
     display: grid;
     place-items: center;
     margin-bottom: 15px;
-    border: 1px solid #E8D5A3;
+    border: 1px solid #D4AF37;
     border-radius: 13px;
-    background: #FBF7EA;
-    color: #8A6400;
+    background: #FBF3DC;
+    color: #916713;
 }
 
 .nv-confirm-mark svg {

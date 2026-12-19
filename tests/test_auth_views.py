@@ -23,6 +23,22 @@ class AuthViewTests(unittest.TestCase):
         self.assertIn('data-mascot-preview', html)
         self.assertIn('data-mascot-choice="girl"', html)
 
+    def test_home_mascot_defaults_to_logged_in_gender(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["user_id"] = "supabase-user"
+            browser_session["email"] = "student@example.com"
+            browser_session["gender"] = "girl"
+
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('data-gender="girl"', html)
+        girl_figure = html.split('<g data-mascot-figure="girl"', 1)[1].split(">", 1)[0]
+        boy_figure = html.split('<g data-mascot-figure="boy"', 1)[1].split(">", 1)[0]
+        self.assertNotIn("hidden", girl_figure)
+        self.assertIn("hidden", boy_figure)
+
     def test_login_view_preserves_signin_and_oauth_controls(self):
         response = self.client.get("/login")
 

@@ -69,6 +69,7 @@ class DashboardRouteTests(unittest.TestCase):
             semester=5,
             section="A",
             role="student",
+            gender="girl",
         )
 
         with app_module.app.app_context():
@@ -110,6 +111,9 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn("Hello, <span class=\"dashboard-welcome-name\">Ada Lovelace</span>!", html)
         self.assertIn("ada@example.com", html)
         self.assertIn("CV", html)
+        self.assertIn('data-gender="girl"', html)
+        girl_figure = html.split('<g data-mascot-figure="girl"', 1)[1].split(">", 1)[0]
+        self.assertNotIn("hidden", girl_figure)
         self.assertIn("Semester</small><strong>5</strong>", html)
         self.assertIn("Section</small><strong>A</strong>", html)
         self.assertIn("https://example.test/ada.png", html)
@@ -122,7 +126,8 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertNotIn("Syllabus Modules", html)
         self.assertNotIn("Completed Modules", html)
         self.assertNotIn("Syllabus progress", html)
-        self.assertIn("Recently Viewed / Quick AI Study", html)
+        self.assertIn("Recently Shared / Quick AI Study", html)
+        self.assertIn('class="dashboard-overview-grid dashboard-bento-row"', html)
         self.assertIn("dashboard-recent-notes-scroll", html)
         self.assertIn("Signal Processing", html)
         self.assertIn("Uploaded by: <strong>Morgan Lee</strong>", html)

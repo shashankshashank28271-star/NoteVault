@@ -21,12 +21,12 @@ class UiEssentialsTests(unittest.TestCase):
         self.assertIn('data-toast-region', html)
         self.assertIn('dataset.theme = preference === "dark" ? "dark" : "light"', html)
         self.assertIn('"notevault-theme"', html)
-        self.assertIn("theme.css?v=39", html)
-        self.assertIn("microinteractions.css?v=3", html)
+        self.assertIn("theme.css?v=44", html)
+        self.assertIn("microinteractions.css?v=4", html)
 
     def test_mobile_navigation_uses_notes_route_and_center_upload_action(self):
         response = self.client.get("/")
-        css_response = self.client.get("/static/css/theme.css?v=39")
+        css_response = self.client.get("/static/css/theme.css?v=44")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(css_response.status_code, 200)
@@ -40,6 +40,13 @@ class UiEssentialsTests(unittest.TestCase):
         self.assertIn("@media (max-width: 768px)", styles)
         self.assertIn("padding-bottom: calc(72px + env(safe-area-inset-bottom))", styles)
         self.assertIn("bottom: calc(72px + env(safe-area-inset-bottom) + 14px)", styles)
+        self.assertIn("--brand-primary: #173B73", styles)
+        self.assertIn("--gold-primary: #C9972C", styles)
+        self.assertIn("--bg-page: #0A1628", styles)
+        self.assertIn("grid-template-areas:", styles)
+        self.assertIn("@media (max-width: 320px)", styles)
+        self.assertIn("top: -52px", styles)
+        self.assertIn("grid-template-columns: minmax(0, 1fr) 60px", styles)
 
     def test_registration_password_fields_have_visibility_controls(self):
         response = self.client.get("/signup")
@@ -55,6 +62,25 @@ class UiEssentialsTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
+        for home_feature in (
+            "Study Smarter.",
+            "Share Faster.",
+            "Verified Notes",
+            "AI Summaries",
+            "3D Flashcards",
+            "A4 Mind Maps",
+            "AI-Ready Notes",
+            "RRCE Trusted",
+            "home-ai-showcase",
+        ):
+            self.assertIn(home_feature, html)
+        for filter_id in (
+            "homeBranchFilter",
+            "homeSemesterFilter",
+            "homeSubjectFilter",
+            "homeNoteTypeFilter",
+        ):
+            self.assertIn(f'id="{filter_id}"', html)
         self.assertNotIn('type="search"', html)
         self.assertNotIn('name="q"', html)
         self.assertNotIn("Cookie preferences", html)

@@ -268,13 +268,13 @@
         {% endif %}
     </section>
 
-    <div class="dashboard-overview-grid">
-        <section class="dashboard-panel dashboard-quick-study-panel"
+    <div class="dashboard-overview-grid dashboard-bento-row">
+        <section class="dashboard-panel dashboard-quick-study-panel dashboard-bento-wide"
                  aria-labelledby="quickStudyHeading" data-dashboard-reveal>
             <div class="dashboard-panel-heading">
                 <div>
-                    <span class="dashboard-section-kicker">ONE-CLICK STUDY TOOLS</span>
-                    <h2 id="quickStudyHeading">Recently Viewed / Quick AI Study</h2>
+                    <span class="dashboard-section-kicker">RECENT &amp; RELEVANT</span>
+                    <h2 id="quickStudyHeading">Recently Shared / Quick AI Study</h2>
                 </div>
                 <a href="{{ url_for('find_notes') }}" class="dashboard-panel-link">Find notes →</a>
             </div>
@@ -309,7 +309,8 @@
             {% endif %}
         </section>
 
-        <section class="dashboard-panel dashboard-contributors-panel" aria-labelledby="contributorsHeading"
+        <section class="dashboard-panel dashboard-contributors-panel dashboard-bento-contributors"
+                 aria-labelledby="contributorsHeading"
                  data-dashboard-reveal>
             <div class="dashboard-panel-heading">
                 <div>
@@ -434,7 +435,10 @@
                             </time>
                         {% endif %}
                         <div class="dashboard-note-actions">
-                            <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}" class="note-action-btn">View Note</a>
+                            <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}"
+                               class="note-action-btn" aria-label="View {{ note.title|default('study note', true) }}">
+                                View
+                            </a>
                             <!-- CONTROLS: Dashboard panel on the dashboard page. -->
                             <form method="POST" action="{{ url_for('delete_note', note_id=note.id|default(0, true)) }}"
                                   class="dashboard-note-delete-form">
@@ -480,7 +484,10 @@
                                 <span class="note-card-separator" aria-hidden="true">·</span>
                                 <span class="note-pages">{{ note.page_count }} pages</span>
                             {% endif %}
-                            <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}" class="note-action-btn">View Note</a>
+                            <a href="{{ url_for('view_note', note_id=note.id|default(0, true)) }}"
+                               class="note-action-btn" aria-label="View {{ note.title|default('study note', true) }}">
+                                View
+                            </a>
                         </div>
                         {% include "_note_ai_actions.html" %}
                     </div>

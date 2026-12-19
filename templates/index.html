@@ -3,138 +3,199 @@
 
 
 {% extends "base.html" %}
-{% from "_media.html" import site_image with context %}
 
 {% block title %}NoteVault | Learn Together{% endblock %}
 
 {% block content %}
 {% set home_gender = gender|default('boy', true) %}
 <div class="home-page workspace-page">
-    <!-- CONTROLS: Home page introduction on the index page. -->
     <section class="home-hero" aria-labelledby="homeHeading">
         <div class="home-hero-inner">
             <div class="home-hero-copy">
                 <span class="home-badge type-badge">Your Academic Companion at RRCE</span>
                 <h1 id="homeHeading" class="type-hero-title">
-                    Your Knowledge.<br>Your Community.<br><span class="home-title-accent">One Vault.</span>
+                    Study Smarter.<br>Share Faster.<br>
+                    <span class="home-title-accent">One Vault.</span>
                 </h1>
                 <p class="home-subtitle type-subtitle">
-                    Find, share, and explore the study materials that move you forward.
+                    Find trusted RRCE study materials, learn with AI, and share what you know.
                 </p>
-                <!-- CONTROLS: Home page introduction on the index page. -->
                 <div class="home-hero-actions">
                     <a href="{{ url_for('signup') }}" class="primary-btn type-button">Get Started</a>
                     <a href="{{ url_for('find_notes') }}" class="secondary-btn type-button">Browse Notes</a>
                 </div>
-                <div class="home-mascot-preview">
-                    {% with mascot_gender=home_gender, mascot_show_toggle=true %}
-                        {% include "_mascot.html" %}
-                    {% endwith %}
-                    <span>Meet your NoteVault learning companion</span>
-                </div>
+                <form class="home-filter-bar" method="GET" action="{{ url_for('notes_catalog') }}"
+                      aria-label="Filter notes by curriculum" data-curriculum-subject-selects>
+                    <div class="form-group">
+                        <label class="home-filter-label" for="homeBranchFilter">Branch</label>
+                        <select id="homeBranchFilter" name="branch" class="form-control"
+                                data-curriculum-branch>
+                            <option value="all">All branches</option>
+                            {% for branch in branch_options %}
+                                <option value="{{ branch }}">{{ branch }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="home-filter-label" for="homeSemesterFilter">Semester</label>
+                        <select id="homeSemesterFilter" name="semester" class="form-control"
+                                data-curriculum-semester>
+                            <option value="">All semesters</option>
+                            {% for semester in semester_options %}
+                                <option value="{{ semester }}">{{ semester }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="home-filter-label" for="homeSubjectFilter">Subject</label>
+                        <select id="homeSubjectFilter" name="subject" class="form-control"
+                                data-curriculum-subject data-placeholder="All subjects">
+                            <option value="">All subjects</option>
+                            {% for subject in subject_choices %}
+                                <option value="{{ subject.code }}">{{ subject.code }} - {{ subject.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="home-filter-label" for="homeNoteTypeFilter">Note Type</label>
+                        <select id="homeNoteTypeFilter" name="note_type" class="form-control">
+                            <option value="">All note types</option>
+                            {% for value, label in note_type_options %}
+                                <option value="{{ value }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <button type="submit" class="primary-btn home-filter-submit">
+                        Browse Notes <span aria-hidden="true">↗</span>
+                    </button>
+                </form>
             </div>
-            <div class="home-hero-visual">
-                {{ site_image("hero_banner", "Glowing open book with floating study notes", "hero-banner-image", "📚") }}
+
+            <div class="home-hero-visual" aria-label="NoteVault study tools">
+                <div class="home-mascot-orbit">
+                    <span class="home-orbit-label">YOUR STUDY COMPANION</span>
+                    <div class="home-mascot-preview home-hero-mascot">
+                        {% with mascot_gender=home_gender, mascot_show_toggle=true %}
+                            {% include "_mascot.html" %}
+                        {% endwith %}
+                        <span>Ready when you are</span>
+                    </div>
+                </div>
+
+                <a class="home-bento-card home-bento-stat" href="{{ url_for('find_notes') }}"
+                   data-home-reveal aria-label="Browse notes to find AI-ready study resources">
+                    <span class="home-bento-overline">STUDY TOOLS</span>
+                    <strong>AI-Ready Notes</strong>
+                    <span>Choose a resource to begin</span>
+                    <svg class="home-bento-bars" viewBox="0 0 76 24" aria-hidden="true">
+                        <rect x="1" y="13" width="9" height="10" rx="3"/>
+                        <rect x="17" y="8" width="9" height="15" rx="3"/>
+                        <rect x="33" y="3" width="9" height="20" rx="3"/>
+                        <rect x="49" y="10" width="9" height="13" rx="3"/>
+                        <rect x="65" y="1" width="9" height="22" rx="3"/>
+                    </svg>
+                </a>
+
+                <div class="home-bento-tool-stack" aria-label="Available AI study tools">
+                    <a href="{{ url_for('find_notes') }}" class="home-tool-pill" data-home-reveal>
+                        <span aria-hidden="true">✦</span> Summary
+                    </a>
+                    <a href="{{ url_for('find_notes') }}" class="home-tool-pill" data-home-reveal>
+                        <span aria-hidden="true">▧</span> 3D Flashcards
+                    </a>
+                    <a href="{{ url_for('find_notes') }}" class="home-tool-pill" data-home-reveal>
+                        <span aria-hidden="true">↗</span> Ask AI
+                    </a>
+                    <a href="{{ url_for('find_notes') }}" class="home-tool-pill" data-home-reveal>
+                        <span aria-hidden="true">⌘</span> A4 Mind Map
+                    </a>
+                </div>
+
+                <a href="{{ url_for('find_notes') }}" class="home-bento-card home-bento-verified"
+                   data-home-reveal>
+                    <span class="home-verified-mark" aria-hidden="true">✓</span>
+                    <span><strong>RRCE Trusted</strong><small>Verified faculty notes</small></span>
+                </a>
             </div>
-            <!-- CONTROLS: Form content on the index page. -->
-            <form class="home-filter-bar" method="GET" action="{{ url_for('notes_catalog') }}"
-                  data-curriculum-subject-selects>
-                <div class="form-group">
-                    <label class="sr-only" for="homeBranchFilter">Branch</label>
-                    <select id="homeBranchFilter" name="branch" class="form-control"
-                            data-curriculum-branch>
-                        <option value="all">All branches</option>
-                        {% for branch in branch_options %}
-                            <option value="{{ branch }}">{{ branch }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label class="sr-only" for="homeSemesterFilter">Semester</label>
-                    <select id="homeSemesterFilter" name="semester" class="form-control"
-                            data-curriculum-semester>
-                        <option value="">All semesters</option>
-                        {% for semester in semester_options %}
-                            <option value="{{ semester }}">{{ semester }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label class="sr-only" for="homeSubjectFilter">Subject</label>
-                    <select id="homeSubjectFilter" name="subject" class="form-control"
-                            data-curriculum-subject data-placeholder="All subjects">
-                        <option value="">All subjects</option>
-                        {% for subject in subject_choices %}
-                            <option value="{{ subject.code }}">{{ subject.code }} - {{ subject.name }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label class="sr-only" for="homeNoteTypeFilter">Type of notes</label>
-                    <select id="homeNoteTypeFilter" name="note_type" class="form-control">
-                        <option value="">All note types</option>
-                        {% for value, label in note_type_options %}
-                            <option value="{{ value }}">{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <button type="submit" class="primary-btn home-filter-submit">
-                    Browse Notes <span aria-hidden="true">→</span>
-                </button>
-            </form>
         </div>
     </section>
 
-    <!-- CONTROLS: Section content on the index page. -->
     <section class="home-quick-actions" aria-labelledby="quickActionsHeading">
-        <!-- CONTROLS: Header content on the index page. -->
         <header class="home-section-heading" data-home-reveal>
             <div>
-                <span>GET STARTED</span>
-                <h2 id="quickActionsHeading">Quick Actions</h2>
+                <span>THE NOTEVAULT METHOD</span>
+                <h2 id="quickActionsHeading">A clearer path to confident learning.</h2>
             </div>
-            <p>Your essential study tools, all in one place.</p>
+            <p>Four simple ways to find, understand, and remember your course materials.</p>
         </header>
-        <div class="home-action-grid">
+        <nav class="home-action-grid home-editorial-grid" aria-label="Explore NoteVault">
             <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
-                <span class="home-action-icon" aria-hidden="true">
-                    <svg width="22" height="22" viewBox="0 0 24 24">
-                        <path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 1 5 17.5z"/>
-                        <path d="M5 17.5A2.5 2.5 0 0 1 7.5 15H20M9 7h7M9 10h7"/>
-                    </svg>
-                </span>
-                <strong>Find Notes</strong>
-                <small>Browse study materials</small>
+                <span class="home-editorial-number">01</span>
+                <span class="home-editorial-arrow" aria-hidden="true">↗</span>
+                <strong>Verified Notes</strong>
+                <small>Explore faculty resources, then filter by branch and shared subject.</small>
             </a>
-            <a href="{{ url_for('upload_note') }}" class="home-action-card" data-home-reveal>
-                <span class="home-action-icon" aria-hidden="true">
-                    <svg width="22" height="22" viewBox="0 0 24 24">
-                        <path d="M12 16V4m0 0L7 9m5-5 5 5"/>
-                        <path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
-                    </svg>
-                </span>
-                <strong>Upload Notes</strong>
-                <small>Share what you know</small>
+            <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
+                <span class="home-editorial-number">02</span>
+                <span class="home-editorial-arrow" aria-hidden="true">↗</span>
+                <strong>AI Summaries</strong>
+                <small><span class="home-math-marks" aria-label="Math and science symbols">∑ · ∫ · π</span>
+                    Get to the key ideas faster.</small>
             </a>
-            <a href="{{ url_for('syllabus') }}" class="home-action-card" data-home-reveal>
-                <span class="home-action-icon" aria-hidden="true">
-                    <svg width="22" height="22" viewBox="0 0 24 24">
-                        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"/>
-                        <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"/>
-                    </svg>
-                </span>
-                <strong>RRCE Syllabus</strong>
-                <small>Explore your curriculum</small>
+            <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
+                <span class="home-editorial-number">03</span>
+                <span class="home-editorial-arrow" aria-hidden="true">↗</span>
+                <strong>3D Flashcards</strong>
+                <small>Flip, shuffle, and track your study progress.</small>
             </a>
-            <a href="{{ url_for('community') }}" class="home-action-card" data-home-reveal>
-                <span class="home-action-icon" aria-hidden="true">
-                    <svg width="22" height="22" viewBox="0 0 24 24">
-                        <path d="M20 11.5a7.5 7.5 0 0 1-11.2 6.5L4 20l1.5-4.1A7.5 7.5 0 1 1 20 11.5Z"/>
-                        <path d="M9 11.5h.01M12 11.5h.01M15 11.5h.01"/>
-                    </svg>
-                </span>
-                <strong>Community</strong>
-                <small>Learn together</small>
+            <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
+                <span class="home-editorial-number">04</span>
+                <span class="home-editorial-arrow" aria-hidden="true">↗</span>
+                <strong>A4 Mind Maps</strong>
+                <small>Build a visual overview and download it for review.</small>
+            </a>
+        </nav>
+    </section>
+
+    <section class="home-ai-showcase" aria-labelledby="homeAiHeading">
+        <header class="home-ai-heading" data-home-reveal>
+            <div>
+                <span>YOUR NOTES, REIMAGINED</span>
+                <h2 id="homeAiHeading">Four ways to make an idea stick.</h2>
+                <p>Choose a note first. Then open the study tool that fits the moment.</p>
+            </div>
+            <a href="{{ url_for('find_notes') }}" class="home-ai-browse-link">
+                Find a note <span aria-hidden="true">↗</span>
+            </a>
+        </header>
+        <div class="home-ai-grid">
+            <a href="{{ url_for('find_notes') }}" class="home-ai-card" data-home-reveal>
+                <span class="home-ai-card-index">01 / UNDERSTAND</span>
+                <span class="home-ai-card-icon" aria-hidden="true">∑</span>
+                <strong>Summary</strong>
+                <small>Turn a long resource into clear, focused takeaways.</small>
+                <span class="home-ai-card-arrow" aria-hidden="true">↗</span>
+            </a>
+            <a href="{{ url_for('find_notes') }}" class="home-ai-card" data-home-reveal>
+                <span class="home-ai-card-index">02 / REMEMBER</span>
+                <span class="home-ai-card-icon home-ai-card-icon-stack" aria-hidden="true">▤</span>
+                <strong>3D Flashcards</strong>
+                <small>Practice key concepts with flip cards and progress.</small>
+                <span class="home-ai-card-arrow" aria-hidden="true">↗</span>
+            </a>
+            <a href="{{ url_for('find_notes') }}" class="home-ai-card" data-home-reveal>
+                <span class="home-ai-card-index">03 / EXPLORE</span>
+                <span class="home-ai-card-icon" aria-hidden="true">?</span>
+                <strong>Ask AI</strong>
+                <small>Ask questions and get help grounded in your note.</small>
+                <span class="home-ai-card-arrow" aria-hidden="true">↗</span>
+            </a>
+            <a href="{{ url_for('find_notes') }}" class="home-ai-card" data-home-reveal>
+                <span class="home-ai-card-index">04 / CONNECT</span>
+                <span class="home-ai-card-icon home-ai-card-icon-map" aria-hidden="true">⌘</span>
+                <strong>A4 Mind Maps</strong>
+                <small>See the relationships between ideas at a glance.</small>
+                <span class="home-ai-card-arrow" aria-hidden="true">↗</span>
             </a>
         </div>
     </section>
