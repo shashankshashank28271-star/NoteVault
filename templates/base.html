@@ -33,9 +33,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/theme.css', v='44') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='45') }}">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/microinteractions.css', v='4') }}">
+          href="{{ url_for('static', filename='css/microinteractions.css', v='5') }}">
 
     {% block extra_css %}{% endblock %}
 </head>
@@ -437,7 +437,6 @@
     <script src="{{ url_for('static', filename='js/note_ratings.js', v='2') }}" defer></script>
     <script src="{{ url_for('static', filename='js/note_ai.js', v='5') }}" defer></script>
     <script src="{{ url_for('static', filename='js/microinteractions.js', v='2') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/mascot.js', v='1') }}" defer></script>
     <script>
     (() => {
         const themeColorMeta = document.querySelector('meta[name="theme-color"]');

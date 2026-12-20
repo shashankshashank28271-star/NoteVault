@@ -26,18 +26,6 @@
                 <button type="button" data-role-choice="teacher" aria-pressed="false">Teacher</button>
             </div>
             <div class="form-group">
-                <span class="form-field-label">Mascot style</span>
-                <div class="role-segment gender-segment" role="group"
-                     aria-label="Choose a boy or girl mascot" data-gender-toggle>
-                    <input type="hidden" name="gender" value="{{ request.form.get('gender', 'boy') }}">
-                    <button type="button" data-gender-choice="boy"
-                            aria-pressed="{{ 'false' if request.form.get('gender') == 'girl' else 'true' }}">Boy</button>
-                    <button type="button" data-gender-choice="girl"
-                            aria-pressed="{{ 'true' if request.form.get('gender') == 'girl' else 'false' }}">Girl</button>
-                </div>
-            </div>
-
-            <div class="form-group">
                 <label>Full Name</label>
                 <input type="text" name="full_name" class="form-control" placeholder="Your full name" maxlength="100" required>
             </div>

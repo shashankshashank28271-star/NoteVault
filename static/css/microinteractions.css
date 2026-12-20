@@ -174,13 +174,15 @@
 }
 
 .nav-menu-toggle {
-    width: 42px;
-    height: 42px;
+    width: 38px;
+    height: 38px;
     display: none;
-    place-items: center;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
     padding: 0;
     border: 1px solid var(--border-light, #D5E4F2);
-    border-radius: 12px;
+    border-radius: 10px;
     background: var(--bg-card, #FFFFFF);
     color: var(--brand-primary-ink, #102B50);
     cursor: pointer;
@@ -188,14 +190,16 @@
 }
 
 .nav-menu-toggle svg {
-    width: 21px;
-    height: 21px;
+    width: 20px;
+    height: 20px;
+    display: block;
+    flex: 0 0 20px;
 }
 
 .mobile-menu-backdrop {
     position: fixed;
-    z-index: 1002;
-    inset: 0;
+    z-index: 1001;
+    inset: 56px 0 0;
     border: 0;
     background: rgba(5, 17, 33, .54);
     opacity: 0;
@@ -212,8 +216,8 @@
 
 .mobile-menu-drawer {
     position: fixed;
-    z-index: 1003;
-    inset: 0 0 0 auto;
+    z-index: 1002;
+    inset: 56px 0 0 auto;
     width: min(360px, calc(100vw - 42px));
     display: flex;
     flex-direction: column;
@@ -221,12 +225,12 @@
     padding: max(22px, env(safe-area-inset-top)) 20px 24px;
     border-left: 1px solid #D5E4F2;
     background: #FFFFFF;
-    box-shadow: -16px 0 44px rgba(16, 43, 80, .2);
+    box-shadow: -10px 0 24px rgba(16, 43, 80, .16);
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
-    transform: translateX(105%);
-    transition: transform 240ms cubic-bezier(.2, .75, .25, 1);
+    transform: translateX(100%);
+    transition: transform 220ms cubic-bezier(.2, .75, .25, 1);
 }
 
 .mobile-menu-drawer[hidden] {
@@ -532,7 +536,7 @@ body.mobile-menu-open .back-to-top {
 
 @media (max-width: 767px) {
     .nav-menu-toggle {
-        display: grid;
+        display: inline-flex;
     }
 
     .flash-container.toast-region {

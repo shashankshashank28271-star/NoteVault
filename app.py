@@ -2173,7 +2173,6 @@ def home():
         subject_catalog=subject_catalog,
         subject_choices=subject_choices_for(subject_catalog),
         note_type_options=NOTE_TYPE_OPTIONS,
-        gender=normalize_gender(session.get("gender")),
     ))
     if cacheable:
         # CONTROLS: Stores the cache control value for the home workflow.
@@ -3265,7 +3264,11 @@ def settings():
         semester = parse_semester_number(request.form.get("semester"))
         section = request.form.get("section", "").strip()
         designation = request.form.get("designation", "").strip()[:100]
-        gender = normalize_gender(request.form.get("gender"))
+        gender = normalize_gender(
+            (profile or {}).get("gender")
+            or user_value("gender")
+            or session.get("gender")
+        )
         allowed_branches = {item["code"] for item in BRANCHES_DATA}
         if (
             not full_name

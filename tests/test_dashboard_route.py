@@ -111,9 +111,9 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn("Hello, <span class=\"dashboard-welcome-name\">Ada Lovelace</span>!", html)
         self.assertIn("ada@example.com", html)
         self.assertIn("CV", html)
-        self.assertIn('data-gender="girl"', html)
-        girl_figure = html.split('<g data-mascot-figure="girl"', 1)[1].split(">", 1)[0]
-        self.assertNotIn("hidden", girl_figure)
+        self.assertIn("NoteVault lightning-helmet emblem", html)
+        self.assertNotIn("data-gender=", html)
+        self.assertNotIn('data-mascot-figure=', html)
         self.assertIn("Semester</small><strong>5</strong>", html)
         self.assertIn("Section</small><strong>A</strong>", html)
         self.assertIn("https://example.test/ada.png", html)

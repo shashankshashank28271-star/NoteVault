@@ -34,10 +34,8 @@
                 Discover, share and grow together with your academic community.
             </p>
             <div class="auth-mascot-preview">
-                {% with mascot_gender='boy', mascot_show_toggle=true %}
-                    {% include "_mascot.html" %}
-                {% endwith %}
-                <span>Choose your learning companion</span>
+                {% include "_mascot.html" %}
+                <span>Your royal study companion</span>
             </div>
         </div>
 
@@ -179,18 +177,6 @@
                                 aria-pressed="{{ 'false' if selected_role|default(request.form.get('role', 'student'), true) == 'teacher' else 'true' }}">Student</button>
                         <button type="button" data-role-choice="teacher"
                                 aria-pressed="{{ 'true' if selected_role|default(request.form.get('role', 'student'), true) == 'teacher' else 'false' }}">Teacher</button>
-                    </div>
-                    <div class="form-group">
-                        <span class="form-field-label">Mascot style</span>
-                        <div class="role-segment gender-segment" role="group"
-                             aria-label="Choose a boy or girl mascot" data-gender-toggle>
-                            <input type="hidden" name="gender"
-                                   value="{{ request.form.get('gender', 'boy') }}">
-                            <button type="button" data-gender-choice="boy"
-                                    aria-pressed="{{ 'false' if request.form.get('gender') == 'girl' else 'true' }}">Boy</button>
-                            <button type="button" data-gender-choice="girl"
-                                    aria-pressed="{{ 'true' if request.form.get('gender') == 'girl' else 'false' }}">Girl</button>
-                        </div>
                     </div>
                     <div class="form-group">
                         <label for="signupEmail">Email Address</label>

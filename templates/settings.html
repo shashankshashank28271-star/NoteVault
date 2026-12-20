@@ -85,18 +85,6 @@
                             <small>Email changes are managed through your sign-in provider.</small>
                         </div>
                         <div class="form-group">
-                            <span class="form-field-label">Mascot style</span>
-                            <div class="role-segment gender-segment" role="group"
-                                 aria-label="Choose a boy or girl mascot" data-gender-toggle>
-                                <input type="hidden" name="gender"
-                                       value="{{ settings_profile.gender|default('boy', true) }}">
-                                <button type="button" data-gender-choice="boy"
-                                        aria-pressed="{{ 'false' if settings_profile.gender == 'girl' else 'true' }}">Boy</button>
-                                <button type="button" data-gender-choice="girl"
-                                        aria-pressed="{{ 'true' if settings_profile.gender == 'girl' else 'false' }}">Girl</button>
-                            </div>
-                        </div>
-                        <div class="form-group">
                             <label for="settingsBranch">Branch</label>
                             <select id="settingsBranch" class="form-control" name="branch"
                                     {% if settings_profile.role != 'teacher' %}required{% endif %}>

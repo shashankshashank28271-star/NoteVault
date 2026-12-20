@@ -7,7 +7,6 @@
 {% block title %}NoteVault | Learn Together{% endblock %}
 
 {% block content %}
-{% set home_gender = gender|default('boy', true) %}
 <div class="home-page workspace-page">
     <section class="home-hero" aria-labelledby="homeHeading">
         <div class="home-hero-inner">
@@ -75,9 +74,7 @@
                 <div class="home-mascot-orbit">
                     <span class="home-orbit-label">YOUR STUDY COMPANION</span>
                     <div class="home-mascot-preview home-hero-mascot">
-                        {% with mascot_gender=home_gender, mascot_show_toggle=true %}
-                            {% include "_mascot.html" %}
-                        {% endwith %}
+                        {% include "_mascot.html" %}
                         <span>Ready when you are</span>
                     </div>
                 </div>

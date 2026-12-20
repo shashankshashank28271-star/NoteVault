@@ -20,7 +20,6 @@
 {# STORES: The user semester value used by the dashboard page template. #}
 {% set user_semester = user.semester|default(0, true) %}
 {% set user_section = user.section|default('', true) %}
-{% set user_gender = user.gender|default('boy', true) %}
 {# STORES: The my notes value used by the dashboard page template. #}
 {% set my_notes = my_notes|default([], true) %}
 {# STORES: The recent notes value used by the dashboard page template. #}
@@ -48,9 +47,7 @@
             </h1>
             <p>Welcome to your personal NoteVault academic workspace for RRCE 2026–2027.</p>
             <div class="dashboard-mascot">
-                {% with mascot_gender=user_gender, mascot_show_toggle=false %}
-                    {% include "_mascot.html" %}
-                {% endwith %}
+                {% include "_mascot.html" %}
             </div>
         </div>
 

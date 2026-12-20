@@ -1,60 +1,23 @@
-{% set mascot_gender = mascot_gender|default('boy', true) %}
-<div class="nv-mascot" data-mascot-preview data-gender="{{ mascot_gender }}">
-    {% if mascot_show_toggle|default(false) %}
-        <div class="mascot-gender-toggle" role="group" aria-label="Preview mascot style">
-            <button type="button" data-mascot-choice="boy"
-                    aria-pressed="{{ 'true' if mascot_gender == 'boy' else 'false' }}">Boy</button>
-            <button type="button" data-mascot-choice="girl"
-                    aria-pressed="{{ 'true' if mascot_gender == 'girl' else 'false' }}">Girl</button>
-        </div>
-    {% endif %}
-    <svg class="nv-mascot-figure" viewBox="0 0 160 170" role="img"
-         aria-label="{{ 'Boy' if mascot_gender == 'boy' else 'Girl' }} learning mascot">
-        <g data-mascot-figure="boy" {% if mascot_gender != 'boy' %}hidden{% endif %}>
-            <path class="mascot-shadow" d="M25 154c14-7 96-7 110 0-17 8-93 8-110 0Z"/>
-            <g class="mascot-float">
-                <path class="mascot-sparkle mascot-sparkle-one" d="m27 57 3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8Z"/>
-                <path class="mascot-sparkle mascot-sparkle-two" d="m133 37 2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z"/>
-                <path class="mascot-book" d="M98 116c10-4 18-3 27 2v22c-9-5-17-6-27-2v-22Zm-2 0c-10-4-18-3-27 2v22c9-5 17-6 27-2v-22Z"
-                      fill="#FAF8F1" stroke="#D4A359" stroke-width="2" stroke-linejoin="round"/>
-                <path d="M96 117v21m-21-14 14-2m-14 8 14-2m15-4 14 2m-14 4 14 2"
-                      fill="none" stroke="#102B50" stroke-width="2" stroke-linecap="round"/>
-                <path d="M52 116c0-15 12-27 28-27h14c14 0 23 10 23 26v28H52v-27Z"
-                      fill="#102B50" stroke="#E8D5A3" stroke-width="2"/>
-                <path d="m76 94 9 10 9-10-5 28h-9l-4-28Z" fill="#D4A359"/>
-                <path d="M68 69c0-17 10-28 25-28 16 0 26 11 26 28v8c0 17-11 29-26 29-14 0-25-12-25-29v-8Z"
-                      fill="#F2CBAA" stroke="#B38B2D" stroke-width="2"/>
-                <path d="M67 71c-3-19 8-35 27-35 17 0 27 11 27 29-8-2-14-7-17-14-7 9-20 14-37 14Z"
-                      fill="#102B50"/>
-                <path d="M77 75v4m23-4v4" stroke="#232A34" stroke-width="3" stroke-linecap="round"/>
-                <path class="mascot-smile" d="M84 88c4 4 9 4 13 0" fill="none" stroke="#9D5A42" stroke-width="2.5" stroke-linecap="round"/>
-                <path class="mascot-wave" d="M53 119c-7-7-11-17-9-28l2-11c1-5 8-4 8 1l-1 10c4 2 8 6 10 11l2 17"
-                      fill="#F2CBAA" stroke="#B38B2D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </g>
-        </g>
-        <g data-mascot-figure="girl" {% if mascot_gender != 'girl' %}hidden{% endif %}>
-            <path class="mascot-shadow" d="M25 154c14-7 96-7 110 0-17 8-93 8-110 0Z"/>
-            <g class="mascot-float">
-                <path class="mascot-sparkle mascot-sparkle-one" d="m27 57 3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8Z"/>
-                <path class="mascot-sparkle mascot-sparkle-two" d="m133 37 2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z"/>
-                <path class="mascot-book" d="M98 116c10-4 18-3 27 2v22c-9-5-17-6-27-2v-22Zm-2 0c-10-4-18-3-27 2v22c9-5 17-6 27-2v-22Z"
-                      fill="#FAF8F1" stroke="#D4A359" stroke-width="2" stroke-linejoin="round"/>
-                <path d="M96 117v21m-21-14 14-2m-14 8 14-2m15-4 14 2m-14 4 14 2"
-                      fill="none" stroke="#102B50" stroke-width="2" stroke-linecap="round"/>
-                <path d="M52 116c0-15 12-27 28-27h14c14 0 23 10 23 26v28H52v-27Z"
-                      fill="#214F87" stroke="#E8D5A3" stroke-width="2"/>
-                <path d="m76 94 9 10 9-10-5 28h-9l-4-28Z" fill="#D4A359"/>
-                <path d="M68 69c0-17 10-28 25-28 16 0 26 11 26 28v8c0 17-11 29-26 29-14 0-25-12-25-29v-8Z"
-                      fill="#F2CBAA" stroke="#B38B2D" stroke-width="2"/>
-                <path d="M67 73c-5-18 4-36 23-39 17-3 31 9 31 28l-1 23c-5-2-8-7-9-15l-1-8c-12 9-25 12-43 11Z"
-                      fill="#102B50"/>
-                <path d="M77 75v4m23-4v4" stroke="#232A34" stroke-width="3" stroke-linecap="round"/>
-                <path class="mascot-smile" d="M84 88c4 4 9 4 13 0" fill="none" stroke="#9D5A42" stroke-width="2.5" stroke-linecap="round"/>
-                <path class="mascot-wave" d="M53 119c-7-7-11-17-9-28l2-11c1-5 8-4 8 1l-1 10c4 2 8 6 10 11l2 17"
-                      fill="#F2CBAA" stroke="#B38B2D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M69 51c-9 10-9 25-8 41m64-41c8 11 8 25 6 39"
-                      fill="none" stroke="#102B50" stroke-width="6" stroke-linecap="round"/>
-            </g>
+<div class="nv-mascot">
+    <svg class="nv-mascot-figure" viewBox="0 0 120 120" role="img"
+         aria-label="NoteVault lightning-helmet emblem">
+        <g class="mascot-float">
+            <path d="M60 7 104 25v31c0 27-18 46-44 57C34 102 16 83 16 56V25L60 7Z"
+                  fill="#102B50" stroke="#D4AF37" stroke-width="3"/>
+            <path d="M25 35 9 23l4 24 15 8m67-20 16-12-4 24-15 8"
+                  fill="#173B73" stroke="#D4AF37" stroke-width="3"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M34 48c4-13 14-21 26-21s22 8 26 21l-8 9H42l-8-9Z"
+                  fill="#173B73" stroke="#D4AF37" stroke-width="3"
+                  stroke-linejoin="round"/>
+            <path d="M43 49h34m-17-21v21" fill="none" stroke="#D4AF37"
+                  stroke-width="3" stroke-linecap="round"/>
+            <path d="m68 40 14 2v8l-14 2" fill="#D4AF37"/>
+            <path d="m55 54-11 20h13l-4 20 24-30H63l7-10Z"
+                  fill="#D4AF37" stroke="#C9972C" stroke-width="1.5"
+                  stroke-linejoin="round"/>
+            <path class="mascot-sparkle" d="m89 65 3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7Z"
+                  fill="#D4AF37"/>
         </g>
     </svg>
 </div>

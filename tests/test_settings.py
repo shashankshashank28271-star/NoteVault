@@ -78,8 +78,6 @@ class SettingsRouteTests(unittest.TestCase):
             "1 account = 1 active device",
             "Log Out",
             "Preferences",
-            "Mascot style",
-            'data-gender-choice="girl"',
             'data-theme-toggle',
             "Danger Zone",
             "Hold to Delete Account",
@@ -100,6 +98,9 @@ class SettingsRouteTests(unittest.TestCase):
         self.assertIn('<circle cx="12" cy="12" r="3"/>', html)
         self.assertIn('stroke-width="1.8" stroke-linecap="round"', html)
         self.assertIn('class="login-link logout-nav-link">Logout', html)
+        self.assertNotIn('name="gender"', html)
+        self.assertNotIn("Boy", html)
+        self.assertNotIn("Girl", html)
 
     def test_settings_profile_updates_supabase_and_session(self):
         active_session = {"active_session_token": "current-device-token"}
@@ -122,7 +123,6 @@ class SettingsRouteTests(unittest.TestCase):
                         "branch": "CSE",
                         "semester": "4",
                         "section": "Section B",
-                        "gender": "girl",
                     },
                 )
 
@@ -133,14 +133,14 @@ class SettingsRouteTests(unittest.TestCase):
         self.assertEqual(saved["branch"], "CSE")
         self.assertEqual(saved["semester"], 4)
         self.assertEqual(saved["section"], "Section B")
-        self.assertEqual(saved["gender"], "girl")
+        self.assertEqual(saved["gender"], "boy")
         self.assertEqual(saved["avatar_url"], self.profile["avatar_url"])
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["full_name"], "Ada Byron")
             self.assertEqual(browser_session["branch"], "CSE")
             self.assertEqual(browser_session["semester"], 4)
             self.assertEqual(browser_session["section"], "Section B")
-            self.assertEqual(browser_session["gender"], "girl")
+            self.assertEqual(browser_session["gender"], "boy")
             self.assertEqual(
                 browser_session["device_session_token"],
                 "current-device-token",

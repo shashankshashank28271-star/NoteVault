@@ -21,18 +21,21 @@ class UiEssentialsTests(unittest.TestCase):
         self.assertIn('data-toast-region', html)
         self.assertIn('dataset.theme = preference === "dark" ? "dark" : "light"', html)
         self.assertIn('"notevault-theme"', html)
-        self.assertIn("theme.css?v=44", html)
-        self.assertIn("microinteractions.css?v=4", html)
+        self.assertIn("theme.css?v=45", html)
+        self.assertIn("microinteractions.css?v=5", html)
 
     def test_mobile_navigation_uses_notes_route_and_center_upload_action(self):
         response = self.client.get("/")
-        css_response = self.client.get("/static/css/theme.css?v=44")
+        css_response = self.client.get("/static/css/theme.css?v=45")
+        micro_css_response = self.client.get("/static/css/microinteractions.css?v=5")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(css_response.status_code, 200)
+        self.assertEqual(micro_css_response.status_code, 200)
         self.assertIn("max-age=86400", css_response.headers["Cache-Control"])
         html = response.get_data(as_text=True)
         styles = css_response.get_data(as_text=True)
+        micro_styles = micro_css_response.get_data(as_text=True)
         self.assertIn('href="/notes"', html)
         self.assertIn("data-nav-upload", html)
         self.assertIn('aria-label="Main navigation"', html)
@@ -45,7 +48,10 @@ class UiEssentialsTests(unittest.TestCase):
         self.assertIn("--bg-page: #0A1628", styles)
         self.assertIn("grid-template-areas:", styles)
         self.assertIn("@media (max-width: 320px)", styles)
-        self.assertIn("top: -52px", styles)
+        self.assertIn("gap: 10px", styles)
+        self.assertIn("width: 38px", micro_styles)
+        self.assertIn("height: 38px", micro_styles)
+        self.assertIn("inset: 56px 0 0 auto", micro_styles)
         self.assertIn("grid-template-columns: minmax(0, 1fr) 60px", styles)
 
     def test_registration_password_fields_have_visibility_controls(self):

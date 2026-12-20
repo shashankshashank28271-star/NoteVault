@@ -20,10 +20,11 @@ class AuthViewTests(unittest.TestCase):
         self.assertIn('value="all">All branches', html)
         self.assertIn("Browse Notes", html)
         self.assertNotIn('type="search"', html)
-        self.assertIn('data-mascot-preview', html)
-        self.assertIn('data-mascot-choice="girl"', html)
+        self.assertIn("NoteVault lightning-helmet emblem", html)
+        self.assertNotIn("mascot-gender-toggle", html)
+        self.assertNotIn('data-gender-choice=', html)
 
-    def test_home_mascot_defaults_to_logged_in_gender(self):
+    def test_home_mascot_is_independent_of_legacy_gender_preference(self):
         with self.client.session_transaction() as browser_session:
             browser_session["user_id"] = "supabase-user"
             browser_session["email"] = "student@example.com"
@@ -33,11 +34,9 @@ class AuthViewTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
-        self.assertIn('data-gender="girl"', html)
-        girl_figure = html.split('<g data-mascot-figure="girl"', 1)[1].split(">", 1)[0]
-        boy_figure = html.split('<g data-mascot-figure="boy"', 1)[1].split(">", 1)[0]
-        self.assertNotIn("hidden", girl_figure)
-        self.assertIn("hidden", boy_figure)
+        self.assertIn("NoteVault lightning-helmet emblem", html)
+        self.assertNotIn("data-gender=", html)
+        self.assertNotIn('data-mascot-figure=', html)
 
     def test_login_view_preserves_signin_and_oauth_controls(self):
         response = self.client.get("/login")
@@ -52,7 +51,9 @@ class AuthViewTests(unittest.TestCase):
         self.assertIn('class="password-visibility-toggle"', html)
         self.assertIn('href="/auth/google"', html)
         self.assertIn('href="/signup"', html)
-        self.assertIn('data-mascot-preview', html)
+        self.assertIn("NoteVault lightning-helmet emblem", html)
+        self.assertNotIn("Boy", html)
+        self.assertNotIn("Girl", html)
 
     def test_signup_view_preserves_registration_fields_and_validation_hooks(self):
         response = self.client.get("/signup")
@@ -69,7 +70,7 @@ class AuthViewTests(unittest.TestCase):
         for rule in ("length", "uppercase", "number", "special"):
             self.assertIn(f'data-password-rule="{rule}"', html)
         self.assertIn("data-confirm-password", html)
-        self.assertIn('name="gender"', html)
-        self.assertIn('data-gender-choice="boy"', html)
-        self.assertIn('data-gender-choice="girl"', html)
+        self.assertNotIn('name="gender"', html)
+        self.assertNotIn("Boy", html)
+        self.assertNotIn("Girl", html)
         self.assertIn('href="/auth/google"', html)
