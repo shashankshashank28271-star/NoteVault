@@ -191,6 +191,7 @@ class NotesRouteTests(unittest.TestCase):
 
     def test_uploader_filter_shows_contributor_banner_and_clear_link(self):
         note = self.note_record()
+        note.is_verified = False
         user = SimpleNamespace(id=1, branch_code="CSE")
         query = self.notes_query([note])
         upvote_query = Mock()
@@ -220,6 +221,39 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn('href="/notes"', html)
         self.assertEqual(len(query.filter.call_args_list), 1)
         self.assertNotIn("branch", str(query.filter.call_args_list[0].args[0]))
+        query.filter_by.assert_not_called()
+        self.assertIn("Structural Analysis", html)
+
+    def test_explicit_branch_and_semester_filters_still_apply_to_uploader_notes(self):
+        query = self.notes_query([self.note_record()])
+        upvote_query = Mock()
+        upvote_query.filter.return_value.all.return_value = []
+
+        with app_module.app.app_context():
+            with (
+                patch.object(
+                    app_module,
+                    "get_current_user",
+                    return_value=SimpleNamespace(id=1, branch_code="CSE"),
+                ),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
+                patch.object(
+                    app_module,
+                    "get_notes_for_uploader",
+                    return_value={"name": "Yashas", "note_ids": [42]},
+                ),
+                patch.object(app_module, "curriculum_subject_catalog", return_value={}),
+                patch.object(app_module, "subject_choices_for", return_value=[]),
+                patch.object(app_module.Note, "query", query),
+                patch.object(app_module.Upvote, "query", upvote_query),
+            ):
+                response = self.client.get(
+                    "/notes?uploader=yashas%40example.edu&branch=CV&semester=Sem+5"
+                )
+
+        self.assertEqual(response.status_code, 200)
+        query.filter_by.assert_called_once_with(semester="Sem 5")
+        self.assertEqual(len(query.filter.call_args_list), 2)
 
     def test_branch_filter_includes_shared_subject_codes_and_names_only(self):
         catalog = {

@@ -97,7 +97,12 @@ class SettingsRouteTests(unittest.TestCase):
         self.assertIn('width="20" height="20" viewBox="0 0 24 24" fill="none"', html)
         self.assertIn('<circle cx="12" cy="12" r="3"/>', html)
         self.assertIn('stroke-width="1.8" stroke-linecap="round"', html)
-        self.assertIn('class="login-link logout-nav-link">Logout', html)
+        navbar = html.split('<nav class="navbar">', 1)[1].split("</nav>", 1)[0]
+        drawer = html.split('<aside id="mobileMenuDrawer"', 1)[1].split("</aside>", 1)[0]
+        self.assertNotIn('href="/logout"', navbar)
+        self.assertNotIn("logout-nav-link", html)
+        self.assertIn('class="mobile-menu-logout-wrap"', drawer)
+        self.assertIn('class="mobile-menu-logout" href="/logout">Logout', drawer)
         self.assertNotIn('name="gender"', html)
         self.assertNotIn("Boy", html)
         self.assertNotIn("Girl", html)

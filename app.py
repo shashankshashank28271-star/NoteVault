@@ -1451,9 +1451,7 @@ def set_auth_session(
     session["device_session_token"] = device_session_token
     session["active_device_info"] = device_info
     session["last_login_at"] = last_login_at
-    if role and role != "student":
-        # CONTROLS: Stores the role value for the set auth session workflow.
-        session["role"] = role
+    session["role"] = role or "student"
     if semester is not None:
         # CONTROLS: Stores the semester value for the set auth session workflow.
         session["semester"] = semester
@@ -1490,9 +1488,7 @@ def set_auth_session(
     if local_user_id is not None:
         # CONTROLS: Stores the lid value for the set auth session workflow.
         payload["lid"] = int(local_user_id)
-    if role and role != "student":
-        # CONTROLS: Stores the r value for the set auth session workflow.
-        payload["r"] = role
+    payload["r"] = session["role"]
     if academic_year is not None:
         # CONTROLS: Stores the ay value for the set auth session workflow.
         payload["ay"] = academic_year
@@ -2572,6 +2568,7 @@ def onboarding():
                     identity["gender"],
                 )
 
+        onboarding_role = session.get("role", "student")
         # CONTROLS: Stores the profile user id value for the onboarding workflow.
         profile_user_id = session.get("user_id")
         # CONTROLS: Stores the profile email value for the onboarding workflow.
@@ -2595,6 +2592,9 @@ def onboarding():
                     existing_profile,
                     session.get("full_name", ""),
                 )
+            saved_role = str((existing_profile or {}).get("role") or "").strip().lower()
+            if saved_role in {"student", "teacher"}:
+                onboarding_role = saved_role
 
     if request.method == "POST":
         # CONTROLS: Stores the continuation value for the onboarding workflow.
@@ -2660,7 +2660,7 @@ def onboarding():
             semester_options=range(1, 9),
             section_options=SECTION_OPTIONS,
             full_name=session.get("full_name", ""),
-            role=session.get("role", "student"),
+            role=onboarding_role,
             user_id=supabase_user_id,
             email=email,
             onboarding_session_token=onboarding_session_token(
@@ -2693,17 +2693,20 @@ def onboarding():
         # CONTROLS: Stores the student display name for the onboarding workflow.
         full_name = request.form.get("full_name", "").strip()
         # CONTROLS: Stores the branch value for the onboarding workflow.
-        branch = request.form.get("branch", session.get("branch", "")).strip().upper()
+        branch = request.form.get("branch", "").strip().upper()
         # CONTROLS: Stores the semester value for the onboarding workflow.
         semester = parse_semester_number(
-            request.form.get("semester") or session.get("semester")
+            request.form.get("semester")
         )
         # CONTROLS: Stores the section value for the onboarding workflow.
-        section = request.form.get("section", session.get("section", "")).strip()
-        role = "teacher" if session.get("role") == "teacher" else "student"
-        designation = request.form.get(
-            "designation", session.get("designation", "")
-        ).strip()[:100]
+        section = request.form.get("section", "").strip()
+        submitted_role = request.form.get("role", session.get("role", "student"))
+        role_is_valid = submitted_role in {"student", "teacher"}
+        if not role_is_valid:
+            flash("Choose Student or Teacher to continue.", "error")
+            submitted_role = "student"
+        role = submitted_role
+        designation = request.form.get("designation", "").strip()[:100]
         gender = normalize_gender(session.get("gender"))
         # CONTROLS: Stores the academic year value for the onboarding workflow.
         if role == "teacher" and not semester:
@@ -2712,11 +2715,12 @@ def onboarding():
         # CONTROLS: Stores the valid branches value for the onboarding workflow.
         valid_branches = {branch_info["code"] for branch_info in BRANCHES_DATA}
         if (
-            not full_name
+            not role_is_valid
+            or not full_name
             or len(full_name) > 100
             or (role == "student" and branch not in valid_branches)
             or (branch and branch not in valid_branches)
-            or not semester
+            or (role == "student" and not semester)
             or (role == "student" and section not in SECTION_OPTIONS)
         ):
             flash("Complete each field with a valid profile option.", "error")
@@ -2738,6 +2742,10 @@ def onboarding():
 
 
         # CONTROLS: Stores the profile value for the onboarding workflow.
+        if not semester:
+            semester = 1
+            academic_year = academic_year_for_semester(semester)
+
         profile = {
             "user_id": supabase_user_id,
             "email": email,
@@ -3654,7 +3662,9 @@ def find_notes():
 
     try:
         # CONTROLS: Stores the query value for the find notes workflow.
-        query = Note.query.filter_by(is_verified=True)
+        query = Note.query
+        if not uploader_filter:
+            query = query.filter_by(is_verified=True)
         if uploader_note_ids is not None:
             # CONTROLS: Stores the query value for the find notes workflow.
             query = query.filter(Note.id.in_(uploader_note_ids))
@@ -4644,49 +4654,6 @@ def _cached_flashcards(value, note_id):
         }
         for card in value
     ]
-
-
-def _is_structured_summary(value):
-    if not isinstance(value, str) or not value.strip():
-        return False
-    headings = {
-        line.strip().lstrip("#").strip().rstrip(":").casefold()
-        for line in value.splitlines()
-    }
-    has_key_sections = {"key concepts", "important details"}.issubset(headings)
-    has_bullets = any(
-        re.match(r"^\s*(?:[-*•]|\d+[.)])\s+", line)
-        for line in value.splitlines()
-    )
-    return has_key_sections and has_bullets
-
-
-
-# CONTROLS: Flask endpoint /api/notes/<int:note_id>/summary for the api note summary feature.
-@app.route("/api/notes/<int:note_id>/summary", methods=["POST"])
-@login_required
-def api_note_summary(note_id):
-    from services.ai_service import AIServiceUnavailable, generate_summary
-
-
-    # CONTROLS: Stores the values for the note value, the record value, the error response value for the api note summary workflow.
-    note, record, error_response = load_ai_note(note_id)
-    if error_response:
-        return error_response
-    summary_text = record.get("summary_text")
-    if _is_structured_summary(summary_text):
-        return jsonify({"summary": summary_text.strip(), "cached": True})
-    try:
-        # CONTROLS: Stores the summary value for the api note summary workflow.
-        summary = generate_summary(record["extracted_text"])
-        update_cached_content(record["file_hash"], "summary_text", summary)
-    except AIServiceUnavailable as exc:
-        return jsonify({"error": str(exc)}), 503
-    except Exception:
-        app.logger.exception("Could not generate or cache a summary for note %s", note.id)
-        return jsonify({"error": "Could not generate or save the summary."}), 502
-    return jsonify({"summary": summary, "cached": False})
-
 
 
 # CONTROLS: Flask endpoint /api/notes/<int:note_id>/flashcards for the api note flashcards feature.

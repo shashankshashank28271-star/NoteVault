@@ -14,26 +14,43 @@ class NoteRepositoryContributorTests(unittest.TestCase):
         self.client.table.return_value = self.query
         self.query.select.return_value = self.query
         self.query.eq.return_value = self.query
+        self.query.ilike.return_value = self.query
         self.query.in_.return_value = self.query
         self.query.range.return_value = self.query
 
-    def test_contributor_filter_returns_all_active_note_ids_and_name(self):
+    def test_contributor_filter_matches_trimmed_case_insensitive_email_exactly(self):
         self.query.execute.return_value = SimpleNamespace(data=[
-            {"note_id": 41, "uploader_name": "Vedanth"},
-            {"note_id": 42, "uploader_name": "Vedanth"},
+            {
+                "note_id": 41,
+                "uploader_name": "Vedanth",
+                "uploader_email": " VEDANTH@Example.edu ",
+            },
+            {
+                "note_id": 42,
+                "uploader_name": "Vedanth",
+                "uploader_email": "vedanth@example.edu",
+            },
+            {
+                "note_id": 43,
+                "uploader_name": "Another uploader",
+                "uploader_email": "not-vedanth@example.edu",
+            },
         ])
 
         with patch.object(note_repository, "_client", return_value=self.client):
-            result = note_repository.get_notes_for_uploader("vedanth@example.edu")
+            result = note_repository.get_notes_for_uploader(" VEDANTH@Example.edu ")
 
         self.assertEqual(result, {"name": "Vedanth", "note_ids": [41, 42]})
-        self.query.select.assert_called_once_with("note_id,uploader_name")
+        self.query.select.assert_called_once_with(
+            "note_id,uploader_name,uploader_email"
+        )
+        self.query.ilike.assert_called_once_with(
+            "uploader_email",
+            "%vedanth@example.edu%",
+        )
         self.assertEqual(
             [call.args for call in self.query.eq.call_args_list],
-            [
-                ("uploader_email", "vedanth@example.edu"),
-                ("is_active", True),
-            ],
+            [("is_active", True)],
         )
 
     def test_insert_note_record_matches_supabase_cache_columns(self):

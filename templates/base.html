@@ -192,7 +192,6 @@
                         <path d="M10 2.8h4l.6 2.1a7.5 7.5 0 0 1 1.7 1l2-.8 2 3.5-1.6 1.5a7.5 7.5 0 0 1 0 1.9l1.6 1.5-2 3.5-2-.8a7.5 7.5 0 0 1-1.7 1l-.6 2.1h-4l-.6-2.1a7.5 7.5 0 0 1-1.7-1l-2 .8-2-3.5 1.6-1.5a7.5 7.5 0 0 1 0-1.9L3.7 8.6l2-3.5 2 .8a7.5 7.5 0 0 1 1.7-1L10 2.8Z"/>
                     </svg>
                 </a>
-                <a href="{{ url_for('logout') }}" class="login-link logout-nav-link">Logout</a>
             {% else %}
                 <a href="{{ url_for('login') }}" class="login-link">
                     Login
@@ -211,7 +210,7 @@
 
     <button class="mobile-menu-backdrop" type="button" data-mobile-menu-close
             aria-label="Close navigation menu" hidden></button>
-    <aside id="mobileMenuDrawer" class="mobile-menu-drawer" aria-label="Mobile navigation"
+    <aside id="mobileMenuDrawer" class="mobile-menu-drawer" aria-label="Navigation menu"
            aria-hidden="true" inert hidden>
         <header class="mobile-menu-heading">
             <strong>NoteVault menu</strong>
@@ -237,6 +236,11 @@
                 <a href="{{ url_for('signup') }}">Create account</a>
             {% endif %}
         </nav>
+        {% if is_authenticated %}
+            <div class="mobile-menu-logout-wrap">
+                <a class="mobile-menu-logout" href="{{ url_for('logout') }}">Logout</a>
+            </div>
+        {% endif %}
     </aside>
 
     <!-- CONTROLS: Mobile navigation on the all NoteVault pages. -->
@@ -325,34 +329,18 @@
                         aria-label="Close study tools">×</button>
             </header>
             <nav class="note-ai-tool-nav" aria-label="Study tool">
-                <button class="note-ai-trigger" type="button" data-ai-action="summary"
-                        data-note-id="" data-note-title="">Summarize</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
-                        data-note-id="" data-note-title="">Flashcards</button>
+                        data-note-id="" data-note-title="">3D Flashcards</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="ask"
                         data-note-id="" data-note-title="">Ask AI</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
-                        data-note-id="" data-note-title="">Mind Map</button>
+                        data-note-id="" data-note-title="">A4 Mind Map</button>
             </nav>
             <p id="noteAiStatus" class="reader-status note-ai-status"
                role="status" aria-live="polite"></p>
             <!-- CONTROLS: Section content on the all NoteVault pages. -->
-            <section id="noteAiSummaryPanel" class="note-ai-panel" hidden>
-                <div class="note-ai-panel-heading">
-                    <h3>Summary</h3>
-                    <div class="note-ai-panel-actions">
-                        <button class="note-ai-copy-button" type="button"
-                                data-copy-panel="#noteAiSummaryText">Copy</button>
-                        <button id="printNoteAiSummary" class="note-ai-copy-button" type="button">
-                            Print summary
-                        </button>
-                    </div>
-                </div>
-                <div id="noteAiSummaryText" class="note-ai-summary-text"></div>
-            </section>
-            <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiFlashcardsPanel" class="note-ai-panel" hidden>
-                <h3>Flashcards</h3>
+                <h3>3D Flashcards</h3>
                 <div id="noteAiFlashcards" class="note-ai-flashcards"></div>
                 <div class="note-ai-deck-controls">
                     <button id="noteAiPreviousCard" class="secondary-btn" type="button">Previous</button>
@@ -364,7 +352,7 @@
                 </div>
             </section>
             <section id="noteAiMindMapPanel" class="note-ai-panel" hidden>
-                <h3>Mind Map</h3>
+                <h3>A4 Mind Map</h3>
                 <div class="note-ai-mind-map-actions">
                     <button id="downloadNoteAiMindMap" class="primary-btn" type="button" disabled>
                         Download A4 Mind Map
@@ -430,7 +418,7 @@
 
     {% block extra_js %}{% endblock %}
     <script src="{{ url_for('static', filename='js/note_ratings.js', v='2') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/note_ai.js', v='5') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/note_ai.js', v='6') }}" defer></script>
     <script src="{{ url_for('static', filename='js/microinteractions.js', v='2') }}" defer></script>
     <script>
     (() => {

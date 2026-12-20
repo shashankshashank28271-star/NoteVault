@@ -95,9 +95,6 @@
 
                 <div class="home-bento-tool-stack" aria-label="Available AI study tools">
                     <a href="{{ url_for('find_notes') }}" class="home-tool-pill" data-home-reveal>
-                        <span aria-hidden="true">✦</span> Summary
-                    </a>
-                    <a href="{{ url_for('find_notes') }}" class="home-tool-pill" data-home-reveal>
                         <span aria-hidden="true">▧</span> 3D Flashcards
                     </a>
                     <a href="{{ url_for('find_notes') }}" class="home-tool-pill" data-home-reveal>
@@ -123,7 +120,7 @@
                 <span>THE NOTEVAULT METHOD</span>
                 <h2 id="quickActionsHeading">A clearer path to confident learning.</h2>
             </div>
-            <p>Four simple ways to find, understand, and remember your course materials.</p>
+            <p>Three simple ways to find and study your course materials.</p>
         </header>
         <nav class="home-action-grid home-editorial-grid" aria-label="Explore NoteVault">
             <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
@@ -135,18 +132,11 @@
             <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
                 <span class="home-editorial-number">02</span>
                 <span class="home-editorial-arrow" aria-hidden="true">↗</span>
-                <strong>AI Summaries</strong>
-                <small><span class="home-math-marks" aria-label="Math and science symbols">∑ · ∫ · π</span>
-                    Get to the key ideas faster.</small>
-            </a>
-            <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
-                <span class="home-editorial-number">03</span>
-                <span class="home-editorial-arrow" aria-hidden="true">↗</span>
                 <strong>3D Flashcards</strong>
                 <small>Flip, shuffle, and track your study progress.</small>
             </a>
             <a href="{{ url_for('find_notes') }}" class="home-action-card" data-home-reveal>
-                <span class="home-editorial-number">04</span>
+                <span class="home-editorial-number">03</span>
                 <span class="home-editorial-arrow" aria-hidden="true">↗</span>
                 <strong>A4 Mind Maps</strong>
                 <small>Build a visual overview and download it for review.</small>
@@ -158,7 +148,7 @@
         <header class="home-ai-heading" data-home-reveal>
             <div>
                 <span>YOUR NOTES, REIMAGINED</span>
-                <h2 id="homeAiHeading">Four ways to make an idea stick.</h2>
+                <h2 id="homeAiHeading">Three ways to make an idea stick.</h2>
                 <p>Choose a note first. Then open the study tool that fits the moment.</p>
             </div>
             <a href="{{ url_for('find_notes') }}" class="home-ai-browse-link">
@@ -167,28 +157,21 @@
         </header>
         <div class="home-ai-grid">
             <a href="{{ url_for('find_notes') }}" class="home-ai-card" data-home-reveal>
-                <span class="home-ai-card-index">01 / UNDERSTAND</span>
-                <span class="home-ai-card-icon" aria-hidden="true">∑</span>
-                <strong>Summary</strong>
-                <small>Turn a long resource into clear, focused takeaways.</small>
-                <span class="home-ai-card-arrow" aria-hidden="true">↗</span>
-            </a>
-            <a href="{{ url_for('find_notes') }}" class="home-ai-card" data-home-reveal>
-                <span class="home-ai-card-index">02 / REMEMBER</span>
+                <span class="home-ai-card-index">01 / REMEMBER</span>
                 <span class="home-ai-card-icon home-ai-card-icon-stack" aria-hidden="true">▤</span>
                 <strong>3D Flashcards</strong>
                 <small>Practice key concepts with flip cards and progress.</small>
                 <span class="home-ai-card-arrow" aria-hidden="true">↗</span>
             </a>
             <a href="{{ url_for('find_notes') }}" class="home-ai-card" data-home-reveal>
-                <span class="home-ai-card-index">03 / EXPLORE</span>
+                <span class="home-ai-card-index">02 / EXPLORE</span>
                 <span class="home-ai-card-icon" aria-hidden="true">?</span>
                 <strong>Ask AI</strong>
                 <small>Ask questions and get help grounded in your note.</small>
                 <span class="home-ai-card-arrow" aria-hidden="true">↗</span>
             </a>
             <a href="{{ url_for('find_notes') }}" class="home-ai-card" data-home-reveal>
-                <span class="home-ai-card-index">04 / CONNECT</span>
+                <span class="home-ai-card-index">03 / CONNECT</span>
                 <span class="home-ai-card-icon home-ai-card-icon-map" aria-hidden="true">⌘</span>
                 <strong>A4 Mind Maps</strong>
                 <small>See the relationships between ideas at a glance.</small>

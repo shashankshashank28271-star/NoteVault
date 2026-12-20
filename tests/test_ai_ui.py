@@ -15,7 +15,6 @@ class AIStudyToolsUITests(unittest.TestCase):
         for expected in (
             'id="noteAiDialog"',
             'class="note-ai-tool-nav"',
-            'data-ai-action="summary"',
             'data-ai-action="flashcards"',
             'data-ai-action="ask"',
             'data-ai-action="mind-map"',
@@ -26,11 +25,13 @@ class AIStudyToolsUITests(unittest.TestCase):
             'id="noteAiMindMap"',
             "Download A4 Mind Map",
             "Print A4",
-            'id="printNoteAiSummary"',
-            "data-copy-panel=\"#noteAiSummaryText\"",
-            "js/note_ai.js?v=5",
+            "3D Flashcards",
+            "A4 Mind Map",
+            "js/note_ai.js?v=6",
         ):
             self.assertIn(expected, html)
+        self.assertNotIn("Summarize", html)
+        self.assertNotIn("noteAiSummaryPanel", html)
 
     def test_study_tools_use_relative_api_paths_and_lock_page_scroll(self):
         response = self.client.get("/static/js/note_ai.js")

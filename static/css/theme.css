@@ -2730,37 +2730,6 @@ footer {
     font-weight: 600;
 }
 
-/* CONTROLS: Styles the ai summary result component across NoteVault. */
-
-.ai-summary-result {
-    border-top: 1px solid #EAF3FC;
-    margin-top: 14px;
-    padding-top: 12px;
-}
-
-/* CONTROLS: Styles card headings across NoteVault. */
-
-.ai-summary-result h3 {
-    font: 600 14px var(--font-family-base);
-    margin: 12px 0 6px;
-}
-
-/* CONTROLS: Styles the ai summary result component across NoteVault. */
-
-.ai-summary-result ul,
-.ai-summary-result ol {
-    padding-left: 20px;
-    color: #52677E;
-    font-size: 12px;
-    line-height: 1.6;
-}
-
-/* CONTROLS: Styles the ai summary result component across NoteVault. */
-
-.ai-summary-result li + li {
-    margin-top: 5px;
-}
-
 /* CONTROLS: Styles the signed-in Dashboard across NoteVault. */
 
 .dashboard-overview-grid {
@@ -3566,13 +3535,7 @@ footer {
     margin-bottom: 14px;
 }
 
-/* CONTROLS: Styles study note cards and note details across NoteVault. */
 
-.note-ai-summary-text {
-    color: #354F6A;
-    line-height: 1.8;
-    white-space: pre-wrap;
-}
 
 /* CONTROLS: Styles study note cards and note details across NoteVault. */
 
@@ -15318,15 +15281,11 @@ body.study-drawer-open {
     display: none;
 }
 
-.note-ai-summary-text,
 .note-ai-chat-message.assistant {
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
-.note-ai-summary-text h1,
-.note-ai-summary-text h2,
-.note-ai-summary-text h3,
 .note-ai-chat-message.assistant h1,
 .note-ai-chat-message.assistant h2,
 .note-ai-chat-message.assistant h3 {
@@ -15335,20 +15294,16 @@ body.study-drawer-open {
     line-height: 1.35;
 }
 
-.note-ai-summary-text ul,
-.note-ai-summary-text ol,
 .note-ai-chat-message.assistant ul,
 .note-ai-chat-message.assistant ol {
     padding-left: 24px;
     margin: 8px 0 14px;
 }
 
-.note-ai-summary-text li,
 .note-ai-chat-message.assistant li {
     margin: 4px 0;
 }
 
-.note-ai-summary-text pre,
 .note-ai-chat-message.assistant pre {
     overflow-x: auto;
     padding: 14px;
@@ -15358,7 +15313,6 @@ body.study-drawer-open {
     color: #102B50;
 }
 
-.note-ai-summary-text code,
 .note-ai-chat-message.assistant code {
     padding: 2px 5px;
     border-radius: 5px;
@@ -15368,7 +15322,6 @@ body.study-drawer-open {
     font-size: .92em;
 }
 
-.note-ai-summary-text pre code,
 .note-ai-chat-message.assistant pre code {
     padding: 0;
     background: transparent;
@@ -16548,7 +16501,7 @@ html[data-theme="dark"] :is(.form-control, input, select, textarea)::placeholder
     color: #A7B8CC;
 }
 
-html[data-theme="dark"] :is(.note-ai-dialog-content, .note-ai-chat-history, .note-ai-summary-text) {
+html[data-theme="dark"] :is(.note-ai-dialog-content, .note-ai-chat-history) {
     background-color: #132945;
     color: #EAF2FC;
 }
@@ -16826,49 +16779,17 @@ html[data-theme="dark"] .note-ai-status.is-loading {
 
     .note-item-card,
     .note-feed-card,
-    .reader-page,
-    .note-ai-summary-text {
+    .reader-page {
         border: 0 !important;
         background: #FFFFFF !important;
         box-shadow: none !important;
         color: #102B50 !important;
     }
 
-    .note-ai-summary-text {
-        display: block !important;
-        font-size: 11pt;
-        line-height: 1.55;
-    }
-
-    body.printing-note-summary > *:not(#noteAiDialog) {
-        display: none !important;
-    }
-
-    body.printing-note-summary #noteAiDialog {
-        position: static !important;
-        width: 100% !important;
-        max-width: none !important;
-        max-height: none !important;
-        display: block !important;
-        overflow: visible !important;
-        border: 0 !important;
-        background: #FFFFFF !important;
-        box-shadow: none !important;
-    }
-
-    body.printing-note-summary #noteAiDialog .note-ai-dialog-content,
     body.printing-mind-map #noteAiDialog .note-ai-dialog-content {
         max-height: none !important;
         overflow: visible !important;
         padding: 0 !important;
-    }
-
-    body.printing-note-summary #noteAiDialog > .note-ai-dialog-content > :not(.note-ai-dialog-heading):not(#noteAiSummaryPanel) {
-        display: none !important;
-    }
-
-    body.printing-note-summary #noteAiSummaryPanel {
-        display: block !important;
     }
 
     body.printing-mind-map > *:not(#noteAiDialog) {
@@ -22073,5 +21994,336 @@ html[data-theme="dark"] .mobile-bottom-nav a:focus-visible {
     .mobile-menu-drawer {
         inset: 56px 0 0 auto;
         z-index: 1002;
+    }
+}
+
+.onboarding-role-choice {
+    margin: 0 0 20px;
+    padding: 0;
+    border: 0;
+}
+
+.onboarding-role-choice legend {
+    margin-bottom: 8px;
+    color: #0F2442;
+    font-size: 11px;
+    font-weight: 750;
+}
+
+.onboarding-role-segment {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid #CBD5E1;
+    border-radius: 999px;
+    background: #E2E8F0;
+}
+
+.onboarding-role-segment button {
+    min-height: 40px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: #334155;
+    font: 700 12px/1 var(--font-family-base);
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.onboarding-role-segment button[aria-pressed="true"] {
+    border-color: #C9972C;
+    background: #102B50;
+    color: #FFFFFF;
+}
+
+.onboarding-role-segment button[data-profile-role-choice="teacher"][aria-pressed="true"] {
+    background: #D4AF37;
+    color: #0F2442;
+}
+
+.onboarding-role-segment button:focus-visible {
+    outline: 3px solid rgba(201, 151, 44, .42);
+    outline-offset: 2px;
+}
+
+.onboarding-card-premium [hidden] {
+    display: none !important;
+}
+
+html[data-theme="light"] .onboarding-experience .onboarding-card-premium {
+    border-color: #D4AF37;
+    background: #F1F5F9;
+}
+
+html[data-theme="light"] .onboarding-card-premium .onboarding-card-intro,
+html[data-theme="light"] .onboarding-card-premium .onboarding-progress-heading,
+html[data-theme="light"] .onboarding-card-premium .onboarding-progress-detail,
+html[data-theme="light"] .onboarding-card-premium .onboarding-field small,
+html[data-theme="light"] .onboarding-card-premium .onboarding-submit-status,
+html[data-theme="light"] .onboarding-card-premium .onboarding-security-note {
+    color: #475569;
+}
+
+html[data-theme="light"] .onboarding-card-premium .onboarding-progress {
+    border-color: #CBD5E1;
+    background: #FFFFFF;
+}
+
+html[data-theme="light"] .onboarding-card-premium .onboarding-progress-track {
+    background: #CBD5E1;
+}
+
+html[data-theme="light"] .onboarding-card-premium .onboarding-field label,
+html[data-theme="light"] .onboarding-role-choice legend {
+    color: #0F2442;
+}
+
+html[data-theme="light"] .onboarding-card-premium input:not([type="hidden"]),
+html[data-theme="light"] .onboarding-card-premium select {
+    border-color: #94A3B8;
+    background-color: #FFFFFF;
+    color: #0F2442;
+}
+
+html[data-theme="light"] .onboarding-card-premium input::placeholder {
+    color: #64748B;
+    opacity: 1;
+}
+
+html[data-theme="light"] .onboarding-card-premium input:not([type="hidden"]):focus,
+html[data-theme="light"] .onboarding-card-premium select:focus {
+    border-color: #173B73;
+    box-shadow: 0 0 0 3px rgba(16, 43, 80, .14);
+}
+
+html[data-theme="dark"] .onboarding-experience .onboarding-card-premium {
+    border-color: #1E3A5F;
+    background: #0F2442;
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] .onboarding-experience .onboarding-card-premium h2,
+html[data-theme="dark"] .onboarding-card-premium .onboarding-field label,
+html[data-theme="dark"] .onboarding-role-choice legend {
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] .onboarding-card-premium .onboarding-card-intro,
+html[data-theme="dark"] .onboarding-card-premium .onboarding-progress-heading,
+html[data-theme="dark"] .onboarding-card-premium .onboarding-progress-detail,
+html[data-theme="dark"] .onboarding-card-premium .onboarding-field small,
+html[data-theme="dark"] .onboarding-card-premium .onboarding-submit-status,
+html[data-theme="dark"] .onboarding-card-premium .onboarding-security-note {
+    color: #CBD5E1;
+}
+
+html[data-theme="dark"] .onboarding-card-premium .onboarding-progress {
+    border-color: #1E3A5F;
+    background: #0A1628;
+}
+
+html[data-theme="dark"] .onboarding-card-premium .onboarding-progress-track {
+    background: #1E3A5F;
+}
+
+html[data-theme="dark"] .onboarding-card-premium input:not([type="hidden"]),
+html[data-theme="dark"] .onboarding-card-premium select {
+    border-color: #35506D;
+    background-color: #0A1628;
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] .onboarding-card-premium input::placeholder {
+    color: #A8B6C7;
+    opacity: 1;
+}
+
+html[data-theme="dark"] .onboarding-card-premium input:not([type="hidden"]):focus,
+html[data-theme="dark"] .onboarding-card-premium select:focus {
+    border-color: #D4AF37;
+    background-color: #0A1628;
+    box-shadow: 0 0 0 3px rgba(212, 175, 55, .18);
+}
+
+html[data-theme="dark"] .onboarding-role-segment {
+    border-color: #35506D;
+    background: #0A1628;
+}
+
+html[data-theme="dark"] .onboarding-role-segment button {
+    color: #CBD5E1;
+}
+
+html[data-theme="dark"] .onboarding-role-segment button[aria-pressed="true"] {
+    border-color: #D4AF37;
+    background: #102B50;
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] .onboarding-role-segment button[data-profile-role-choice="teacher"][aria-pressed="true"] {
+    background: #D4AF37;
+    color: #0F2442;
+}
+
+html[data-theme="light"] .workspace-nav-link.is-active {
+    border-color: #C9972C;
+    background: #102B50;
+    color: #FFFFFF;
+}
+
+html[data-theme="light"] .workspace-nav-link:hover:not(.is-active) {
+    border-color: #CBD5E1;
+    background: #E8EEF6;
+    color: #102B50;
+}
+
+html[data-theme="dark"] .workspace-nav-link.is-active,
+html[data-theme="dark"] .workspace-nav-link:hover {
+    border-color: #D4AF37;
+    background: #102B50;
+    color: #F8FAFC;
+}
+
+.workspace-role-badge {
+    border: 1px solid #C9972C;
+    background: #E3ECF7;
+    color: #102B50;
+}
+
+.workspace-role-badge.is-teacher {
+    border-color: #D4AF37;
+    background: #F5EAC6;
+    color: #9A6F14;
+}
+
+html[data-theme="dark"] .workspace-role-badge {
+    border-color: #52779D;
+    background: #1E3A5F;
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] .workspace-role-badge.is-teacher {
+    border-color: #D4AF37;
+    background: #D4AF37;
+    color: #102B50;
+}
+
+@media (min-width: 769px) {
+    .dot-cse { background: #173B73; border-color: #102B50; }
+    .dot-aiml { background: #102B50; border-color: #C9972C; }
+    .dot-student { background: #D4AF37; border-color: #9A6F14; }
+    .dot-faculty { background: #C9972C; border-color: #9A6F14; }
+    .dot-pyq { background: #173B73; border-color: #D4AF37; }
+}
+
+.mobile-menu-logout-wrap {
+    margin-top: auto;
+    padding-top: 16px;
+    border-top: 1px solid #D4AF37;
+}
+
+.mobile-menu-logout {
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    padding: 0 13px;
+    border: 1px solid #C9972C;
+    border-radius: 12px;
+    background: #102B50;
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 700;
+    transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.mobile-menu-logout:hover,
+.mobile-menu-logout:focus-visible {
+    border-color: #D4AF37;
+    background: #173B73;
+    color: #FFFFFF;
+}
+
+html[data-theme="dark"] .mobile-menu-logout {
+    border-color: #D4AF37;
+    background: #D4AF37;
+    color: #102B50;
+}
+
+html[data-theme="dark"] .mobile-menu-logout:hover,
+html[data-theme="dark"] .mobile-menu-logout:focus-visible {
+    background: #E5C45A;
+    color: #0F2442;
+}
+
+@media screen and (min-width: 769px) {
+    .navbar {
+        display: flex !important;
+        min-height: 56px;
+        padding: 0 24px 0 calc(var(--paper-sidebar-width) + 20px);
+        z-index: 1001;
+    }
+
+    .navbar > .logo,
+    .navbar .desktop-nav-links {
+        display: none !important;
+    }
+
+    .navbar .nav-actions {
+        gap: 12px;
+        margin-left: auto;
+    }
+
+    .navbar .settings-nav-link,
+    .navbar .nav-menu-toggle {
+        width: 38px;
+        height: 38px;
+        flex: 0 0 38px;
+    }
+
+    .navbar .nav-menu-toggle {
+        display: inline-flex !important;
+    }
+
+    .mobile-menu-backdrop {
+        inset: 56px 0 0;
+        z-index: 1003;
+    }
+
+    .mobile-menu-drawer {
+        inset: 56px 0 0 auto;
+        z-index: 1004;
+    }
+}
+
+@media screen and (max-width: 768px) {
+    .navbar {
+        display: flex !important;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    .navbar .nav-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-left: auto;
+    }
+
+    .navbar .navbar-role-badge {
+        display: none !important;
+    }
+
+    .navbar .settings-nav-link,
+    .navbar .nav-menu-toggle {
+        width: 38px;
+        height: 38px;
+        flex: 0 0 38px;
+    }
+
+    .navbar .nav-menu-toggle {
+        display: inline-flex !important;
     }
 }

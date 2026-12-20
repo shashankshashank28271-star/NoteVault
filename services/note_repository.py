@@ -140,6 +140,12 @@ def get_notes_for_uploader(email):
 def _load_notes_for_uploader(email):
     # CONTROLS: Stores the client value for the get notes for uploader workflow.
     client = _client()
+    normalized_email = str(email or "").strip().casefold()
+    email_pattern = (
+        normalized_email.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
     # CONTROLS: Stores the matching study-note identifiers for the get notes for uploader workflow.
     note_ids = []
     # CONTROLS: Stores the uploader name value for the get notes for uploader workflow.
@@ -150,23 +156,31 @@ def _load_notes_for_uploader(email):
         # CONTROLS: Stores the rows value for the get notes for uploader workflow.
         rows = _data(
             client.table(TABLE_NAME)
-            .select("note_id,uploader_name")
-            .eq("uploader_email", email)
+            .select("note_id,uploader_name,uploader_email")
+            .ilike("uploader_email", f"%{email_pattern}%")
             .eq("is_active", True)
             .range(offset, offset + PAGE_SIZE - 1)
             .execute()
         )
         for row in rows:
-            # CONTROLS: Stores the uploader name value for the get notes for uploader workflow.
-            uploader_name = uploader_name or str(row.get("uploader_name") or "").strip()
+            row_email = str(row.get("uploader_email") or "").strip().casefold()
+            if row_email != normalized_email:
+                continue
+            row_name = str(row.get("uploader_name") or "").strip()
+            if not row_name:
+                continue
             try:
                 # CONTROLS: Stores the note id value for the get notes for uploader workflow.
                 note_id = int(row.get("note_id"))
             except (TypeError, ValueError):
                 logger.warning("Skipped an active uploader record without a valid note ID.")
                 continue
-            if note_id > 0:
-                note_ids.append(note_id)
+            if note_id < 1:
+                logger.warning("Skipped an active uploader record without a valid note ID.")
+                continue
+            # CONTROLS: Stores the uploader name value for the get notes for uploader workflow.
+            uploader_name = uploader_name or row_name
+            note_ids.append(note_id)
         if len(rows) < PAGE_SIZE:
             break
         # CONTROLS: Updates the offset value for the get notes for uploader workflow.

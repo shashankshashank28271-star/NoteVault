@@ -84,7 +84,6 @@ class UiEssentialsTests(unittest.TestCase):
             "Study Smarter.",
             "Share Faster.",
             "Verified Notes",
-            "AI Summaries",
             "3D Flashcards",
             "A4 Mind Maps",
             "AI-Ready Notes",
@@ -92,6 +91,7 @@ class UiEssentialsTests(unittest.TestCase):
             "home-ai-showcase",
         ):
             self.assertIn(home_feature, html)
+        self.assertNotIn("Summary", html)
         for filter_id in (
             "homeBranchFilter",
             "homeSemesterFilter",

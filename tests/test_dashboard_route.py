@@ -139,7 +139,7 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn("B25MCS101", html)
         self.assertIn("Student Note", html)
         self.assertIn('class="note-card-separator"', html)
-        self.assertIn('data-ai-action="summary"', html)
+        self.assertNotIn('data-ai-action="summary"', html)
         self.assertIn('data-ai-action="flashcards"', html)
         self.assertIn('data-ai-action="ask"', html)
         self.assertIn('data-ai-action="mind-map"', html)
@@ -159,7 +159,10 @@ class DashboardRouteTests(unittest.TestCase):
             'href="/settings"',
         ):
             self.assertIn(href, html)
-        self.assertIn('href="/logout"', html)
+        navbar = html.split('<nav class="navbar">', 1)[1].split("</nav>", 1)[0]
+        drawer = html.split('<aside id="mobileMenuDrawer"', 1)[1].split("</aside>", 1)[0]
+        self.assertNotIn('href="/logout"', navbar)
+        self.assertIn('class="mobile-menu-logout" href="/logout">Logout', drawer)
         self.assertIn('id="avatarChangeButton"', html)
         self.assertIn('id="avatarFileInput"', html)
         self.assertIn('data-avatar-action="edit"', html)

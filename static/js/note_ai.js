@@ -6,8 +6,6 @@
     const title = document.getElementById("noteAiTitle");
     const documentTitle = document.getElementById("noteAiDocumentTitle");
     const status = document.getElementById("noteAiStatus");
-    const summaryPanel = document.getElementById("noteAiSummaryPanel");
-    const summaryText = document.getElementById("noteAiSummaryText");
     const flashcardsPanel = document.getElementById("noteAiFlashcardsPanel");
     const flashcardsContainer = document.getElementById("noteAiFlashcards");
     const askPanel = document.getElementById("noteAiAskPanel");
@@ -19,7 +17,6 @@
     const mindMapSvg = document.getElementById("noteAiMindMap");
     const downloadMindMapButton = document.getElementById("downloadNoteAiMindMap");
     const printMindMapButton = document.getElementById("printNoteAiMindMap");
-    const printSummaryButton = document.getElementById("printNoteAiSummary");
     const previousCardButton = document.getElementById("noteAiPreviousCard");
     const nextCardButton = document.getElementById("noteAiNextCard");
     const shuffleCardsButton = document.getElementById("noteAiShuffleCards");
@@ -29,8 +26,6 @@
         title,
         documentTitle,
         status,
-        summaryPanel,
-        summaryText,
         flashcardsPanel,
         flashcardsContainer,
         askPanel,
@@ -42,7 +37,6 @@
         mindMapSvg,
         downloadMindMapButton,
         printMindMapButton,
-        printSummaryButton,
         previousCardButton,
         nextCardButton,
         shuffleCardsButton,
@@ -82,13 +76,11 @@
     }
 
     const toolTitles = {
-        summary: "Document summary",
         flashcards: "Study flashcards",
         ask: "Ask AI",
         "mind-map": "Mind Map"
     };
     const toolEndpoints = {
-        summary: "summary",
         flashcards: "flashcards",
         ask: "ask",
         "mind-map": "mind-map"
@@ -311,7 +303,6 @@
 
     function showPanel(action) {
         dialog.classList.toggle("is-chat-drawer", action === "ask");
-        summaryPanel.hidden = action !== "summary";
         flashcardsPanel.hidden = action !== "flashcards";
         askPanel.hidden = action !== "ask";
         mindMapPanel.hidden = action !== "mind-map";
@@ -683,11 +674,9 @@
         trigger.disabled = true;
         trigger.setAttribute("aria-busy", "true");
         setAiLoading(true);
-        status.textContent = action === "summary"
-            ? "Preparing the summary..."
-            : action === "flashcards"
-                ? "Preparing the flashcards..."
-                : "Building the mind map...";
+        status.textContent = action === "flashcards"
+            ? "Preparing the flashcards..."
+            : "Building the mind map...";
         if (action === "flashcards") {
             flashcardDeck = [];
             activeCardIndex = 0;
@@ -708,13 +697,7 @@
                         : "AI study tools are temporarily unavailable. Please try again.";
                 throw new Error(responseError(data, fallback));
             }
-            if (action === "summary") {
-                if (typeof data.summary !== "string") {
-                    throw new Error("The summary could not be loaded. Please try again.");
-                }
-                renderMarkdown(summaryText, data.summary);
-                status.textContent = data.cached ? "Loaded saved summary." : "";
-            } else if (action === "flashcards") {
+            if (action === "flashcards") {
                 if (!Array.isArray(data.flashcards)) {
                     throw new Error("The flashcards could not be loaded. Please try again.");
                 }
@@ -768,8 +751,6 @@
     shuffleCardsButton.addEventListener("click", shuffleCards);
     downloadMindMapButton.addEventListener("click", downloadMindMap);
     printMindMapButton.addEventListener("click", () => printPanel("printing-mind-map"));
-    printSummaryButton.addEventListener("click", () => printPanel("printing-note-summary"));
-
     chatForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const question = questionInput.value.trim();

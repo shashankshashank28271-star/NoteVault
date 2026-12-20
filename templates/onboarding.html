@@ -9,6 +9,7 @@
 {% set selected_branch = request.form.get('branch', session.get('branch', '')) %}
 {% set selected_semester = request.form.get('semester', session.get('semester', '')|string) %}
 {% set selected_designation = request.form.get('designation', session.get('designation', '')) %}
+{% set selected_role = request.form.get('role', role|default('student', true)) %}
 <section class="auth-section onboarding-section onboarding-experience">
     <aside class="onboarding-showcase" aria-labelledby="onboardingWelcome">
         <div class="onboarding-ambient" aria-hidden="true">
@@ -115,16 +116,32 @@
                     <span data-profile-progress-fill></span>
                 </div>
                 <span class="onboarding-progress-detail" data-profile-progress-detail>
-                    0 of {{ 1 if role|default('student', true) == 'teacher' else 4 }} required details complete
+                    0 of {{ 1 if selected_role == 'teacher' else 4 }} required details complete
                 </span>
             </div>
 
             <form method="post" action="{{ url_for('onboarding') }}"
-                  data-profile-onboarding data-account-role="{{ role|default('student', true) }}">
+                  data-profile-onboarding data-account-role="{{ selected_role }}">
                 <input type="hidden" name="user_id" value="{{ user_id or '' }}">
                 <input type="hidden" name="email" value="{{ email or '' }}">
                 <input type="hidden" name="onboarding_session_token"
                        value="{{ onboarding_session_token }}">
+                <input type="hidden" name="role" value="{{ selected_role }}"
+                       data-profile-role-value>
+
+                <fieldset class="onboarding-role-choice">
+                    <legend>Choose your role</legend>
+                    <div class="onboarding-role-segment" role="group" aria-label="Account role">
+                        <button type="button" data-profile-role-choice="student"
+                                aria-pressed="{{ 'true' if selected_role == 'student' else 'false' }}">
+                            Student
+                        </button>
+                        <button type="button" data-profile-role-choice="teacher"
+                                aria-pressed="{{ 'true' if selected_role == 'teacher' else 'false' }}">
+                            Teacher
+                        </button>
+                    </div>
+                </fieldset>
 
                 <div class="form-group onboarding-field">
                     <label for="onboardingName">
@@ -152,11 +169,13 @@
                                       stroke-linejoin="round"/>
                             </svg>
                         </span>
-                        <span>Branch</span>
+                        <span data-profile-branch-label>
+                            {{ 'Department / Branch' if selected_role == 'teacher' else 'Branch' }}
+                        </span>
                     </label>
                     <select id="onboardingBranch" name="branch" aria-describedby="onboardingBranchHint"
-                            {% if role|default('student', true) == 'student' %}data-profile-required required{% endif %}>
-                        <option value="">Select your branch</option>
+                            data-profile-role-required="student">
+                        <option value="">Select your department or branch</option>
                         {% for branch in branches %}
                             <option value="{{ branch.code }}"
                                     {% if selected_branch == branch.code %}selected{% endif %}>
@@ -164,16 +183,15 @@
                             </option>
                         {% endfor %}
                     </select>
-                    <small id="onboardingBranchHint">
-                        {% if role|default('student', true) == 'teacher' %}
-                            Optional; set a department to scope moderation and announcements.
-                        {% else %}
-                            Choose your RRCE department.
-                        {% endif %}
+                    <small id="onboardingBranchHint" data-profile-branch-hint
+                           data-student-hint="Choose your RRCE branch."
+                           data-teacher-hint="Optional; set a department to scope moderation and announcements.">
+                        {{ 'Optional; set a department to scope moderation and announcements.' if selected_role == 'teacher' else 'Choose your RRCE branch.' }}
                     </small>
                 </div>
 
-                <div class="form-group onboarding-field">
+                <div class="form-group onboarding-field" data-profile-role-fields="student"
+                     {% if selected_role != 'student' %}hidden{% endif %}>
                     <label for="onboardingSemester">
                         <span class="onboarding-field-icon" aria-hidden="true">
                             <svg viewBox="0 0 24 24" fill="none">
@@ -186,7 +204,7 @@
                         <span>Semester</span>
                     </label>
                     <select id="onboardingSemester" name="semester" aria-describedby="onboardingSemesterHint"
-                            {% if role|default('student', true) == 'student' %}data-profile-required required{% endif %}>
+                            data-profile-role-required="student">
                         <option value="">Select your semester</option>
                         {% for semester in semester_options %}
                             <option value="{{ semester }}"
@@ -195,17 +213,11 @@
                             </option>
                         {% endfor %}
                     </select>
-                    <small id="onboardingSemesterHint">
-                        {% if role|default('student', true) == 'teacher' %}
-                            Optional default semester for class announcements.
-                        {% else %}
-                            Select your current semester.
-                        {% endif %}
-                    </small>
+                    <small id="onboardingSemesterHint">Select your current semester.</small>
                 </div>
 
-                {% if role|default('student', true) == 'teacher' %}
-                    <div class="form-group onboarding-field">
+                <div class="form-group onboarding-field" data-profile-role-fields="teacher"
+                     {% if selected_role != 'teacher' %}hidden{% endif %}>
                         <label for="onboardingDesignation">
                             <span class="onboarding-field-icon" aria-hidden="true">✦</span>
                             <span>Designation (optional)</span>
@@ -219,11 +231,10 @@
                                 </option>
                             {% endfor %}
                         </select>
-                    </div>
-                {% endif %}
+                </div>
 
-                {% if role|default('student', true) == 'student' %}
-                <div class="form-group onboarding-field">
+                <div class="form-group onboarding-field" data-profile-role-fields="student"
+                     {% if selected_role != 'student' %}hidden{% endif %}>
                     <label for="onboardingSection">
                         <span class="onboarding-field-icon" aria-hidden="true">
                             <svg viewBox="0 0 24 24" fill="none">
@@ -234,7 +245,7 @@
                         <span>Section</span>
                     </label>
                     <select id="onboardingSection" name="section" aria-describedby="onboardingSectionHint"
-                            data-profile-required required>
+                            data-profile-role-required="student">
                         <option value="">Select your section</option>
                         {% for section in section_options %}
                             <option value="{{ section }}"
@@ -245,7 +256,6 @@
                     </select>
                     <small id="onboardingSectionHint">Choose your assigned section.</small>
                 </div>
-                {% endif %}
 
                 <p class="onboarding-submit-status" data-profile-submit-status aria-live="polite"></p>
                 <button type="submit" class="auth-submit onboarding-submit" data-profile-submit>
