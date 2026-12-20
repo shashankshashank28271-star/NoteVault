@@ -4927,6 +4927,45 @@ def _cached_flashcards(value, note_id):
     ]
 
 
+# CONTROLS: Flask endpoint /api/notes/<int:note_id>/summary for note summaries.
+@app.route("/api/notes/<int:note_id>/summary", methods=["POST"])
+@login_required
+def api_note_summary(note_id):
+    from services.ai_service import (
+        AIServiceUnavailable,
+        generate_summary,
+        is_structured_summary,
+    )
+
+    note, record, error_response = load_ai_note(note_id)
+    if error_response:
+        return error_response
+
+    summary_text = record.get("summary_text")
+    if is_structured_summary(summary_text):
+        return jsonify({"summary": summary_text.strip(), "cached": True})
+    if summary_text:
+        app.logger.warning(
+            "Stored summary for note %s has an invalid shape; regenerating.",
+            note.id,
+        )
+
+    try:
+        summary = generate_summary(record["extracted_text"])
+        update_cached_content(record["file_hash"], "summary_text", summary)
+    except AIServiceUnavailable as exc:
+        return jsonify({"error": str(exc)}), 503
+    except ValueError:
+        app.logger.warning("AI provider returned an invalid summary for note %s", note.id)
+        return jsonify({
+            "error": "Could not create a summary from this note. Please try again."
+        }), 502
+    except Exception:
+        app.logger.exception("Could not generate or cache a summary for note %s", note.id)
+        return jsonify({"error": "Could not generate or save the summary."}), 502
+    return jsonify({"summary": summary, "cached": False})
+
+
 # CONTROLS: Flask endpoint /api/notes/<int:note_id>/flashcards for the api note flashcards feature.
 @app.route("/api/notes/<int:note_id>/flashcards", methods=["POST"])
 @login_required

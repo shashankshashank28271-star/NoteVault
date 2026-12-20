@@ -4,6 +4,8 @@
 {% if is_authenticated %}
     <!-- CONTROLS: Study-tool buttons attached to each uploaded note. -->
     <div class="note-ai-actions" aria-label="AI study tools">
+        <button class="note-ai-trigger" type="button" data-ai-action="summary"
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Summarize</button>
         <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
                 data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">3D Flashcards</button>
         <button class="note-ai-trigger" type="button" data-ai-action="ask"

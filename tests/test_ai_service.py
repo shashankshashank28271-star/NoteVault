@@ -358,7 +358,14 @@ class GroqModelTests(unittest.TestCase):
         groq_completion.assert_called_once()
         gemini_completion.assert_not_called()
 
-    @patch.object(ai_service, "_generate", return_value="### Key Concepts\n- Study point")
+    @patch.object(
+        ai_service,
+        "_generate",
+        return_value=(
+            "### Key Concepts\n- Study point\n\n"
+            "### Important Details\n- Supporting detail"
+        ),
+    )
     def test_summary_requests_structured_key_concepts_and_formulas(self, generate):
         result = ai_service.generate_summary("Document with formulas")
 
@@ -368,6 +375,11 @@ class GroqModelTests(unittest.TestCase):
         self.assertIn("Formulas & Equations", prompt)
         self.assertIn("only factual source", prompt)
         self.assertIn("do not infer", prompt)
+
+    @patch.object(ai_service, "_generate", return_value="Unstructured response")
+    def test_summary_rejects_unstructured_provider_response(self, _):
+        with self.assertRaisesRegex(ValueError, "invalid summary"):
+            ai_service.generate_summary("Document text")
 
     @patch.object(ai_service, "_generate")
     def test_mind_map_returns_normalized_hierarchical_json(self, generate):

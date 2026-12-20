@@ -33,7 +33,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/theme.css', v='51') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='53') }}">
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/microinteractions.css', v='5') }}">
 
@@ -329,6 +329,8 @@
                         aria-label="Close study tools">×</button>
             </header>
             <nav class="note-ai-tool-nav" aria-label="Study tool">
+                <button class="note-ai-trigger" type="button" data-ai-action="summary"
+                        data-note-id="" data-note-title="">Summary</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
                         data-note-id="" data-note-title="">3D Flashcards</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="ask"
@@ -338,6 +340,10 @@
             </nav>
             <p id="noteAiStatus" class="reader-status note-ai-status"
                role="status" aria-live="polite"></p>
+            <section id="noteAiSummaryPanel" class="note-ai-panel" hidden>
+                <h3>Summary</h3>
+                <div id="noteAiSummaryText" class="note-ai-summary-text"></div>
+            </section>
             <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiFlashcardsPanel" class="note-ai-panel" hidden>
                 <h3>3D Flashcards</h3>
@@ -418,7 +424,7 @@
 
     {% block extra_js %}{% endblock %}
     <script src="{{ url_for('static', filename='js/note_ratings.js', v='2') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/note_ai.js', v='7') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/note_ai.js', v='8') }}" defer></script>
     <script src="{{ url_for('static', filename='js/microinteractions.js', v='2') }}" defer></script>
     <script>
     (() => {

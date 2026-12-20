@@ -105,7 +105,9 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn("Find Notes", html)
         self.assertIn('aria-label="Breadcrumb"', html)
         self.assertIn('class="notes-header-filters"', html)
-        self.assertIn('class="notes-upload-button"', html)
+        self.assertIn('class="notes-search-button"', html)
+        self.assertIn('<button type="submit" class="notes-search-button">Search</button>', html)
+        self.assertNotIn('class="notes-upload-button"', html)
         self.assertLess(
             html.index('class="notes-workspace-header"'),
             html.index('id="branchFilter"'),
@@ -180,6 +182,8 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn("Student Note", html)
         self.assertIn('href="/notes/42/view"', html)
         self.assertIn('href="/notes/download/42"', html)
+        self.assertIn('data-ai-action="summary"', html)
+        self.assertIn("Summarize", html)
         self.assertIn('data-note-id="42"', html)
         self.assertIn('data-note-rating', html)
         self.assertIn('data-rating-value="5"', html)
@@ -478,6 +482,7 @@ class NotesRouteTests(unittest.TestCase):
         self.assertNotIn(b"Copy share link", response.data)
         self.assertNotIn(b"data-copy-page-url", response.data)
         self.assertIn(b"Download file", response.data)
+        self.assertIn(b"Summarize", response.data)
         self.assertIn(b"Uploaded", response.data)
 
     def test_supabase_rating_api_returns_updated_summary(self):

@@ -6,6 +6,8 @@
     const title = document.getElementById("noteAiTitle");
     const documentTitle = document.getElementById("noteAiDocumentTitle");
     const status = document.getElementById("noteAiStatus");
+    const summaryPanel = document.getElementById("noteAiSummaryPanel");
+    const summaryContainer = document.getElementById("noteAiSummaryText");
     const flashcardsPanel = document.getElementById("noteAiFlashcardsPanel");
     const flashcardsContainer = document.getElementById("noteAiFlashcards");
     const askPanel = document.getElementById("noteAiAskPanel");
@@ -26,6 +28,8 @@
         title,
         documentTitle,
         status,
+        summaryPanel,
+        summaryContainer,
         flashcardsPanel,
         flashcardsContainer,
         askPanel,
@@ -76,11 +80,13 @@
     }
 
     const toolTitles = {
+        summary: "Document summary",
         flashcards: "Study flashcards",
         ask: "Ask AI",
         "mind-map": "Mind Map"
     };
     const toolEndpoints = {
+        summary: "summary",
         flashcards: "flashcards",
         ask: "ask",
         "mind-map": "mind-map"
@@ -303,6 +309,7 @@
 
     function showPanel(action) {
         dialog.classList.toggle("is-chat-drawer", action === "ask");
+        summaryPanel.hidden = action !== "summary";
         flashcardsPanel.hidden = action !== "flashcards";
         askPanel.hidden = action !== "ask";
         mindMapPanel.hidden = action !== "mind-map";
@@ -674,10 +681,14 @@
         trigger.disabled = true;
         trigger.setAttribute("aria-busy", "true");
         setAiLoading(true);
-        status.textContent = action === "flashcards"
-            ? "Preparing the flashcards..."
-            : "Building the mind map...";
-        if (action === "flashcards") {
+        status.textContent = action === "summary"
+            ? "Summarizing your note..."
+            : action === "flashcards"
+                ? "Preparing the flashcards..."
+                : "Building the mind map...";
+        if (action === "summary") {
+            summaryContainer.replaceChildren();
+        } else if (action === "flashcards") {
             flashcardDeck = [];
             activeCardIndex = 0;
             renderCurrentFlashcard();
@@ -697,7 +708,13 @@
                         : "AI study tools are temporarily unavailable. Please try again.";
                 throw new Error(responseError(data, fallback));
             }
-            if (action === "flashcards") {
+            if (action === "summary") {
+                if (typeof data.summary !== "string" || !data.summary.trim()) {
+                    throw new Error("The summary could not be loaded. Please try again.");
+                }
+                renderMarkdown(summaryContainer, data.summary);
+                status.textContent = data.cached ? "Loaded saved summary." : "Summary ready.";
+            } else if (action === "flashcards") {
                 if (!Array.isArray(data.flashcards)) {
                     throw new Error("The flashcards could not be loaded. Please try again.");
                 }

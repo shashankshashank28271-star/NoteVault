@@ -155,7 +155,7 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn("B25MCS101", html)
         self.assertIn("Student Note", html)
         self.assertIn('class="note-card-separator"', html)
-        self.assertNotIn('data-ai-action="summary"', html)
+        self.assertIn('data-ai-action="summary"', html)
         self.assertIn('data-ai-action="flashcards"', html)
         self.assertIn('data-ai-action="ask"', html)
         self.assertIn('data-ai-action="mind-map"', html)

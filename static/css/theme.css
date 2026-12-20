@@ -15106,6 +15106,30 @@ body.study-drawer-open {
     overflow-wrap: anywhere;
 }
 
+.note-ai-summary-text {
+    color: #102B50;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.note-ai-summary-text h1,
+.note-ai-summary-text h2,
+.note-ai-summary-text h3 {
+    margin: 14px 0 7px;
+    color: #102B50;
+    line-height: 1.35;
+}
+
+.note-ai-summary-text ul,
+.note-ai-summary-text ol {
+    padding-left: 24px;
+    margin: 8px 0 14px;
+}
+
+.note-ai-summary-text li {
+    margin: 4px 0;
+}
+
 .note-ai-chat-message.assistant h1,
 .note-ai-chat-message.assistant h2,
 .note-ai-chat-message.assistant h3 {
@@ -15150,6 +15174,29 @@ body.study-drawer-open {
 .note-ai-math {
     color: #102B50;
     font-weight: 600;
+}
+
+.note-ai-summary-text pre {
+    overflow-x: auto;
+    padding: 14px;
+    border: 1px solid #D5E4F2;
+    border-radius: 12px;
+    background: #F1F5F8;
+    color: #102B50;
+}
+
+.note-ai-summary-text code {
+    padding: 2px 5px;
+    border-radius: 5px;
+    background: #EAF3FC;
+    color: #102B50;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: .92em;
+}
+
+.note-ai-summary-text pre code {
+    padding: 0;
+    background: transparent;
 }
 
 .note-ai-flashcards {
@@ -18966,32 +19013,31 @@ html[data-theme="dark"] {
     box-shadow: 0 0 0 3px rgba(106, 133, 117, .12);
 }
 
-.notes-upload-button {
+.notes-search-button {
     display: inline-flex;
-    min-height: 42px;
+    min-height: 39px;
     align-items: center;
     justify-content: center;
-    gap: 8px;
     flex: 0 0 auto;
     padding: 0 16px;
-    border: 1px solid #173B73;
-    border-radius: 12px;
-    background: #173B73;
-    color: #FFFFFF;
+    border: 1px solid #D4AF37;
+    border-radius: 10px;
+    background: #102B50;
+    color: #F8FAFC;
     font-size: 12px;
     font-weight: 700;
-    transition: transform 180ms ease, background-color 180ms ease;
+    cursor: pointer;
+    transition: background-color 180ms ease, border-color 180ms ease;
 }
 
-.notes-upload-button span {
-    font-size: 19px;
-    font-weight: 400;
-    line-height: 1;
+.notes-search-button:hover {
+    border-color: #C9972C;
+    background: #173B73;
 }
 
-.notes-upload-button:hover {
-    transform: translateY(-2px);
-    background: #1D4ED8;
+.notes-search-button:focus-visible {
+    outline: 3px solid rgba(212, 175, 55, .4);
+    outline-offset: 2px;
 }
 
 .find-notes-premium .notes-filter-panel {
@@ -20122,10 +20168,6 @@ html[data-theme="dark"] .community-empty-state p {
         gap: 14px;
     }
 
-    .notes-upload-button {
-        align-self: flex-start;
-    }
-
     .find-notes-premium .notes-filter-panel {
         padding: 14px;
     }
@@ -20144,8 +20186,10 @@ html[data-theme="dark"] .community-empty-state p {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .notes-upload-button {
-        align-self: flex-start;
+    .notes-search-button {
+        width: 100%;
+        min-height: 44px;
+        align-self: stretch;
     }
 
     #main-content input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
@@ -20165,7 +20209,7 @@ html[data-theme="dark"] .community-empty-state p {
     .workspace-nav-link,
     .workspace-sidebar-filters a,
     .workspace-settings-link,
-    .notes-upload-button,
+    .notes-search-button,
     .find-notes-premium .note-item-card,
     .find-notes-premium .note-actions-row a,
     .find-notes-premium .note-ai-actions .note-ai-trigger,
@@ -20185,7 +20229,7 @@ html[data-theme="dark"] .community-empty-state p {
     .dashboard-premium .dashboard-hub-card:hover,
     .dashboard-premium .note-feed-card:hover,
     .home-page .home-action-card:hover,
-    .notes-upload-button:hover {
+    .notes-search-button:hover {
         transform: none;
     }
 }
@@ -22213,6 +22257,35 @@ html[data-theme="dark"] .note-ai-dialog-content {
     border-color: #1E3A5F;
     background: #102B50;
     color: #F8FAFC;
+}
+
+html[data-theme="dark"] #noteAiSummaryText {
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] #noteAiSummaryText h1,
+html[data-theme="dark"] #noteAiSummaryText h2,
+html[data-theme="dark"] #noteAiSummaryText h3 {
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] #noteAiSummaryText pre {
+    border-color: #35506D;
+    background: #0A1628;
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] #noteAiSummaryText code {
+    background: #173B73;
+    color: #FBF3DC;
+}
+
+html[data-theme="dark"] #noteAiSummaryText pre code {
+    background: transparent;
+}
+
+html[data-theme="dark"] #noteAiSummaryText .note-ai-math {
+    color: #D4AF37;
 }
 
 html[data-theme="dark"] .note-ai-dialog-heading,

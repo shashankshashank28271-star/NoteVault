@@ -1,7 +1,7 @@
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app as app_module
 from services import ai_service
@@ -32,6 +32,7 @@ class AIRouteTests(unittest.TestCase):
         self.record = {
             "file_hash": self.note.file_hash,
             "extracted_text": "Document text",
+            "summary_text": None,
             "flashcards_json": None,
         }
 
@@ -56,10 +57,80 @@ class AIRouteTests(unittest.TestCase):
                     stack.enter_context(active_patch)
                 return self.client.post(url, json=json)
 
-    def test_summary_endpoint_is_removed(self):
-        response = self.client.post("/api/notes/42/summary")
+    def test_summary_endpoint_generates_and_caches_structured_result(self):
+        summary = (
+            "## Key Concepts\n- Main concept\n\n"
+            "## Important Details\n- Supporting detail"
+        )
+        cached_record = {**self.record, "summary_text": "Outdated plain text"}
+        cache_update = Mock()
+        response = self.request_with(
+            [
+                patch.object(app_module, "get_note_record", return_value=cached_record),
+                patch.object(ai_service, "generate_summary", return_value=summary),
+                patch.object(app_module, "update_cached_content", new=cache_update),
+            ],
+            "/api/notes/42/summary",
+        )
 
-        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"summary": summary, "cached": False})
+        cache_update.assert_called_once_with(
+            self.note.file_hash,
+            "summary_text",
+            summary,
+        )
+
+    def test_summary_endpoint_returns_valid_cached_result(self):
+        summary = (
+            "## Key Concepts\n- Main concept\n\n"
+            "## Important Details\n- Supporting detail"
+        )
+        cached_record = {**self.record, "summary_text": summary}
+        generate = Mock()
+        response = self.request_with(
+            [
+                patch.object(app_module, "get_note_record", return_value=cached_record),
+                patch.object(ai_service, "generate_summary", new=generate),
+            ],
+            "/api/notes/42/summary",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"summary": summary, "cached": True})
+        generate.assert_not_called()
+
+    def test_summary_endpoint_returns_provider_unavailable_error(self):
+        response = self.request_with(
+            [
+                patch.object(app_module, "get_note_record", return_value=self.record),
+                patch.object(
+                    ai_service,
+                    "generate_summary",
+                    side_effect=ai_service.AIServiceUnavailable("Provider busy."),
+                ),
+            ],
+            "/api/notes/42/summary",
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json(), {"error": "Provider busy."})
+
+    def test_summary_endpoint_handles_invalid_provider_output(self):
+        response = self.request_with(
+            [
+                patch.object(app_module, "get_note_record", return_value=self.record),
+                patch.object(
+                    ai_service,
+                    "generate_summary",
+                    side_effect=ValueError("Invalid generated structure"),
+                ),
+            ],
+            "/api/notes/42/summary",
+        )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Could not create a summary", response.get_json()["error"])
 
     def test_malformed_cached_flashcards_are_regenerated(self):
         cached_record = {

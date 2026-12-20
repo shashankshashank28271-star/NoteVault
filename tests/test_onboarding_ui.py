@@ -31,7 +31,7 @@ class OnboardingUiTests(unittest.TestCase):
             "Just a few details to personalise your NoteVault academic experience.",
             html,
         )
-        self.assertIn("theme.css?v=51", html)
+        self.assertIn("theme.css?v=53", html)
         self.assertIn('action="/onboarding"', html)
         for field in ("user_id", "email", "onboarding_session_token", "full_name",
                       "branch", "semester", "section"):

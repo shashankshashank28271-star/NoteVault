@@ -15,9 +15,12 @@ class AIStudyToolsUITests(unittest.TestCase):
         for expected in (
             'id="noteAiDialog"',
             'class="note-ai-tool-nav"',
+            'data-ai-action="summary"',
             'data-ai-action="flashcards"',
             'data-ai-action="ask"',
             'data-ai-action="mind-map"',
+            'id="noteAiSummaryPanel"',
+            'id="noteAiSummaryText"',
             "Previous",
             "Next",
             "Shuffle",
@@ -27,12 +30,12 @@ class AIStudyToolsUITests(unittest.TestCase):
             "Print Mind Map",
             "3D Flashcards",
             "Mind Map",
-            "js/note_ai.js?v=7",
+            "Summary",
+            "Four ways to make an idea stick.",
+            "js/note_ai.js?v=8",
         ):
             self.assertIn(expected, html)
         self.assertNotIn("A4 Mind Map", html)
-        self.assertNotIn("Summarize", html)
-        self.assertNotIn("noteAiSummaryPanel", html)
 
     def test_study_tools_use_relative_api_paths_and_lock_page_scroll(self):
         response = self.client.get("/static/js/note_ai.js")
@@ -50,6 +53,7 @@ class AIStudyToolsUITests(unittest.TestCase):
         self.assertIn("`/api/notes/${encodeURIComponent(activeNoteId)}", source)
         self.assertIn("].some((element) => !element)) return;", source)
         self.assertIn('classList.add("is-ai-loading")', source)
+        self.assertIn('summary: "summary"', source)
         self.assertIn("body.is-ai-loading .page-progress", styles)
         self.assertIn("rotateY(180deg)", styles)
         self.assertIn("overscroll-behavior: contain", styles)
