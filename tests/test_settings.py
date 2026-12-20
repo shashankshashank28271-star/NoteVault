@@ -102,6 +102,46 @@ class SettingsRouteTests(unittest.TestCase):
         self.assertNotIn("Boy", html)
         self.assertNotIn("Girl", html)
 
+    def test_teacher_settings_show_designation_and_optional_branch(self):
+        teacher = SimpleNamespace(
+            id=42,
+            auth_user_id=USER_ID,
+            full_name="Ada Faculty",
+            email="ada@example.com",
+            branch_code="",
+            semester=3,
+            role="teacher",
+            designation="Professor",
+        )
+        profile = dict(
+            self.profile,
+            full_name="Ada Faculty",
+            branch=None,
+            semester=3,
+            section=None,
+            role="teacher",
+            designation="Professor",
+        )
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=teacher),
+                patch.object(app_module, "get_user_profile", return_value=profile),
+                patch.object(
+                    app_module,
+                    "get_active_session_info",
+                    return_value={"active_session_token": "current-device-token"},
+                ),
+            ):
+                response = self.client.get("/settings")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Faculty / Teacher", html)
+        self.assertIn('name="designation"', html)
+        self.assertIn("Not set (optional)", html)
+        self.assertNotIn('id="settingsSection"', html)
+        self.assertNotIn('name="branch" required', html)
+
     def test_settings_profile_updates_supabase_and_session(self):
         active_session = {"active_session_token": "current-device-token"}
         with app_module.app.app_context():

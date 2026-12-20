@@ -6,13 +6,11 @@
   "background_color": "#ffffff",
   "theme_color": "#102B50",
   "icons": [
-    {% if images.favicon %}
     {
-      "src": {{ url_for("static", filename="images/" ~ images.favicon)|tojson }},
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "src": {{ url_for("static", filename="img/notevault-logo.png")|tojson }},
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any"
     }
-    {% endif %}
   ]
 }

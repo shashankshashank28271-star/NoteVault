@@ -24,16 +24,16 @@
     <title>{% block title %}NoteVault{% endblock %}</title>
 
     <link rel="manifest" href="{{ url_for('web_manifest') }}">
-    {% if images.favicon %}
-        <link rel="icon" type="image/svg+xml"
-              href="{{ url_for('static', filename='images/' ~ images.favicon, v='2') }}">
-    {% endif %}
+    <link rel="icon" type="image/png"
+          href="{{ url_for('static', filename='img/notevault-logo.png') }}">
+    <link rel="apple-touch-icon"
+          href="{{ url_for('static', filename='img/notevault-logo.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/theme.css', v='45') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='46') }}">
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/microinteractions.css', v='5') }}">
 
@@ -47,14 +47,8 @@
     <aside class="workspace-sidebar" aria-label="Workspace sidebar">
         <a class="workspace-sidebar-brand" href="{{ url_for('home') }}">
             <span class="workspace-brand-mark" aria-hidden="true">
-                <svg viewBox="0 0 32 32" fill="none">
-                    <path d="M4.5 7.5c4.2-1.6 8.2-1.1 11.5 1.4v17c-3.3-2.5-7.3-3-11.5-1.4v-17Z"
-                          stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                    <path d="M27.5 7.5C23.3 5.9 19.3 6.4 16 8.9v17c3.3-2.5 7.3-3 11.5-1.4v-17Z"
-                          stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                    <path d="M8 12h4m-4 4h4m8-4h4m-4 4h4" stroke="currentColor"
-                          stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
+                <img src="{{ url_for('static', filename='img/notevault-logo.png') }}"
+                     alt="" class="workspace-brand-img" width="32" height="32">
             </span>
             <span>NoteVault</span>
         </a>
@@ -163,7 +157,8 @@
     <!-- CONTROLS: Top navigation bar on the all NoteVault pages. -->
     <nav class="navbar">
         <a href="{{ url_for('home') }}" class="logo">
-            {{ site_image("navbar_logo", "", "logo-image", "📚") }}
+            <img src="{{ url_for('static', filename='img/notevault-logo.png') }}"
+                 alt="NoteVault" class="brand-logo-img" width="32" height="32">
             <span class="type-logo">Note<span>Vault.</span></span>
         </a>
 

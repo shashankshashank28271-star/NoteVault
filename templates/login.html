@@ -17,12 +17,8 @@
             <span class="auth-particle"></span>
         </div>
         <a class="auth-brand" href="{{ url_for('home') }}">
-            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
-                      stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-                <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
-                      stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            </svg>
+            <img src="{{ url_for('static', filename='img/notevault-logo.png') }}"
+                 alt="NoteVault" class="brand-logo-img auth-brand-logo" width="32" height="32">
             <span>NoteVault</span>
         </a>
 
@@ -133,12 +129,8 @@
         <div class="auth-card auth-card-enhanced">
             <div class="auth-form-brandline">
                 <span class="auth-icon" aria-hidden="true">
-                    <svg width="25" height="25" viewBox="0 0 24 24" fill="none">
-                        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"
-                              stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-                        <path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h8"
-                              stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                    </svg>
+                    <img src="{{ url_for('static', filename='img/notevault-logo.png') }}"
+                         alt="" class="auth-form-logo" width="30" height="30">
                 </span>
                 <span class="auth-form-eyebrow">NOTEVAULT ACCOUNT</span>
             </div>

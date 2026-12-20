@@ -274,20 +274,13 @@ a {
 
 /* CONTROLS: Styles the NoteVault logo and wordmark across NoteVault. */
 
-.logo-image {
+.brand-logo-img {
     display: block;
     width: 32px;
     height: 32px;
-    flex: 0 0 32px;
+    flex-shrink: 0;
     object-fit: contain;
-}
-
-/* CONTROLS: Styles the NoteVault logo and wordmark across NoteVault. */
-
-.logo-image.media-fallback-icon {
-    display: grid;
-    place-items: center;
-    font-size: 26px;
+    border-radius: 8px;
 }
 
 /* CONTROLS: Styles the media fallback icon component across NoteVault. */
@@ -8091,11 +8084,22 @@ footer {
     text-decoration: none;
 }
 
-.auth-brand svg {
-    padding: 5px;
-    border: 1px solid rgba(255, 255, 255, .24);
-    border-radius: 11px;
-    background: rgba(255, 255, 255, .1);
+.auth-brand-logo {
+    width: 32px;
+    height: 32px;
+}
+
+.auth-form-logo {
+    display: block;
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    border-radius: 7px;
+}
+
+.register-brand-logo {
+    width: 48px;
+    height: 48px;
 }
 
 .auth-brand:focus-visible {
@@ -8600,7 +8604,7 @@ footer {
         font-size: 17px;
     }
 
-    .auth-brand svg {
+    .auth-brand-logo {
         width: 28px;
         height: 28px;
     }
@@ -17073,12 +17077,6 @@ html[data-theme="dark"] .note-ai-status.is-loading {
         gap: 6px;
     }
 
-    .logo-image {
-        width: 28px;
-        height: 28px;
-        flex-basis: 28px;
-    }
-
     .type-logo {
         font-size: 19px;
     }
@@ -19568,9 +19566,13 @@ html[data-theme="dark"] .home-page .home-section-heading p {
         color: #173B73;
     }
 
-    .workspace-brand-mark svg {
+    .workspace-brand-img {
         width: 23px;
         height: 23px;
+        display: block;
+        flex-shrink: 0;
+        object-fit: contain;
+        border-radius: 6px;
     }
 
     .workspace-sidebar-nav {

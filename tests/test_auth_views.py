@@ -52,6 +52,7 @@ class AuthViewTests(unittest.TestCase):
         self.assertIn('href="/auth/google"', html)
         self.assertIn('href="/signup"', html)
         self.assertIn("NoteVault lightning-helmet emblem", html)
+        self.assertIn('class="brand-logo-img auth-brand-logo"', html)
         self.assertNotIn("Boy", html)
         self.assertNotIn("Girl", html)
 
@@ -74,3 +75,5 @@ class AuthViewTests(unittest.TestCase):
         self.assertNotIn("Boy", html)
         self.assertNotIn("Girl", html)
         self.assertIn('href="/auth/google"', html)
+        register_html = self.client.get("/register").get_data(as_text=True)
+        self.assertIn("register-brand-logo", register_html)

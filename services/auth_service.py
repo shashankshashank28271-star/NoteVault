@@ -132,7 +132,7 @@ def sign_up_with_password(
     role="student",
     profile_metadata=None,
 ):
-    role = "teacher" if str(role).lower() == "teacher" else "student"
+    role = "teacher" if str(role).strip().lower() == "teacher" else "student"
     user_metadata = dict(profile_metadata or {})
     user_metadata["role"] = role
     return _auth_client().auth.sign_up({
@@ -412,6 +412,19 @@ def _is_missing_profile_role_columns(error):
         and any(marker in message for marker in (
             "does not exist", "schema cache", "could not find", "unknown column"
         ))
+    )
+
+
+def _is_missing_profile_role_column(error):
+    message = str(error).casefold()
+    return "role" in message and any(
+        marker in message
+        for marker in (
+            "does not exist",
+            "schema cache",
+            "could not find",
+            "unknown column",
+        )
     )
 
 
@@ -697,7 +710,8 @@ def save_user_profile(profile):
     profile_payload["branch"] = str(profile_payload.get("branch") or "").strip().upper()
     # CONTROLS: Stores the semester value for the save user profile workflow.
     profile_payload["role"] = (
-        "teacher" if str(profile_payload.get("role") or "student").lower() == "teacher"
+        "teacher"
+        if str(profile_payload.get("role") or "student").strip().lower() == "teacher"
         else "student"
     )
     profile_payload["designation"] = (
@@ -786,12 +800,25 @@ def _write_profile_with_compatibility(
                     raise
                 error = retry_error
         if _is_missing_profile_role_columns(error):
+            role_column_missing = _is_missing_profile_role_column(error)
+            if role_column_missing and profile_payload.get("role") == "teacher":
+                raise RuntimeError(
+                    "The user_profiles role column is required to save a teacher "
+                    "account. Apply the student/teacher roles migration and retry."
+                ) from error
             profile_payload.pop("gender", None)
-            profile_payload.pop("role", None)
             profile_payload.pop("designation", None)
-            logging.getLogger(__name__).warning(
-                "Role profile columns are unavailable; saved profile using the legacy schema."
-            )
+            if role_column_missing:
+                profile_payload.pop("role", None)
+                logging.getLogger(__name__).warning(
+                    "The user_profiles role column is unavailable; saved the "
+                    "student profile using the legacy schema."
+                )
+            else:
+                logging.getLogger(__name__).warning(
+                    "The user_profiles designation column is unavailable; saved "
+                    "the profile without designation."
+                )
             return _write_existing_profile(
                 client, profile_payload, user_profile, email_profile
             )

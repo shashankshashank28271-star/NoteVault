@@ -1311,7 +1311,11 @@ def _local_user_from_profile(profile, supabase_user_id, email):
     semester = parse_semester_number(profile.get("semester"))
     # CONTROLS: Stores the academic year value for the local user from profile workflow.
     academic_year = academic_year_for_semester(semester) if semester else None
-    role = "teacher" if profile.get("role") == "teacher" else "student"
+    role = (
+        "teacher"
+        if str(profile.get("role") or "").strip().lower() == "teacher"
+        else "student"
+    )
     branch_is_valid = bool(db.session.get(Branch, branch_code)) if branch_code else False
     if (
         not full_name
@@ -1515,7 +1519,7 @@ def profile_has_completed_onboarding(profile):
     return bool(
         profile
         and (
-            str(profile.get("role") or "student").lower() == "teacher"
+            str(profile.get("role") or "student").strip().lower() == "teacher"
             or str(profile.get("branch") or "").strip()
         )
         and parse_semester_number(profile.get("semester"))
@@ -2065,18 +2069,21 @@ def complete_supabase_auth(auth_user, auth_session, expected_role=None):
     user_metadata = auth_response_value(auth_user, "user_metadata") or {}
     # CONTROLS: Stores the profile value for the complete supabase auth workflow.
     profile = get_user_profile(user_id, email)
+    profile_role = str((profile or {}).get("role") or "").strip().lower()
+    metadata_role = str(user_metadata.get("role") or "").strip().lower()
     saved_role = (
-        str((profile or {}).get("role") or user_metadata.get("role") or "student")
-        .strip()
-        .lower()
+        profile_role
+        if profile_role in {"student", "teacher"}
+        else metadata_role
+        if metadata_role in {"student", "teacher"}
+        else "student"
     )
-    saved_role = "teacher" if saved_role == "teacher" else "student"
     saved_gender = normalize_gender(
         (profile or {}).get("gender") or user_metadata.get("gender")
     )
     if profile:
         profile = dict(profile)
-        profile.setdefault("role", saved_role)
+        profile["role"] = saved_role
         profile.setdefault("gender", saved_gender)
         if user_metadata.get("designation"):
             profile.setdefault("designation", user_metadata["designation"])

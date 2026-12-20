@@ -108,6 +108,10 @@ class DashboardRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
+        self.assertIn("STUDENT DASHBOARD", html)
+        self.assertNotIn("FACULTY DASHBOARD", html)
+        self.assertNotIn("teacher-announcement-panel", html)
+        self.assertNotIn("Verified Student Notes", html)
         self.assertIn("Hello, <span class=\"dashboard-welcome-name\">Ada Lovelace</span>!", html)
         self.assertIn("ada@example.com", html)
         self.assertIn("CV", html)

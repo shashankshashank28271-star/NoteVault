@@ -21,12 +21,24 @@ class UiEssentialsTests(unittest.TestCase):
         self.assertIn('data-toast-region', html)
         self.assertIn('dataset.theme = preference === "dark" ? "dark" : "light"', html)
         self.assertIn('"notevault-theme"', html)
-        self.assertIn("theme.css?v=45", html)
+        self.assertIn('rel="icon" type="image/png"', html)
+        self.assertIn('rel="apple-touch-icon"', html)
+        self.assertIn('class="brand-logo-img" width="32" height="32"', html)
+        self.assertIn("theme.css?v=46", html)
         self.assertIn("microinteractions.css?v=5", html)
+        logo = self.client.get("/static/img/notevault-logo.png")
+        self.assertEqual(logo.status_code, 200)
+        self.assertEqual(logo.mimetype, "image/png")
+        manifest = self.client.get("/manifest.json")
+        self.assertEqual(manifest.status_code, 200)
+        self.assertEqual(
+            manifest.get_json()["icons"][0]["src"],
+            "/static/img/notevault-logo.png",
+        )
 
     def test_mobile_navigation_uses_notes_route_and_center_upload_action(self):
         response = self.client.get("/")
-        css_response = self.client.get("/static/css/theme.css?v=45")
+        css_response = self.client.get("/static/css/theme.css?v=46")
         micro_css_response = self.client.get("/static/css/microinteractions.css?v=5")
 
         self.assertEqual(response.status_code, 200)
