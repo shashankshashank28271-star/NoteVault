@@ -166,8 +166,14 @@ class UploadUiTests(unittest.TestCase):
                     return_value="https://storage.example.test/systems.pdf",
                 ),
                 patch.object(app_module, "insert_note_record") as insert_remote_record,
+                patch.object(app_module, "fulfill_matching_note_requests"),
                 patch.object(app_module, "log_note_activity"),
                 patch.object(app_module, "log_user_activity") as log_user_activity,
+                patch.object(
+                    app_module.NoteRequest,
+                    "query",
+                    Mock(filter_by=Mock(return_value=Mock(all=Mock(return_value=[])))),
+                ),
                 patch.object(app_module.db.session, "add", side_effect=added_notes.append),
                 patch.object(
                     app_module.db.session,

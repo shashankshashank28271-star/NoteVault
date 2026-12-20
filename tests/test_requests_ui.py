@@ -21,7 +21,14 @@ class RequestsUiTests(unittest.TestCase):
                     "logged_in": True,
                 }
             )
-        self.user = SimpleNamespace(id=42, branch_code="CE", semester=1)
+        self.user = SimpleNamespace(
+            id=42,
+            auth_user_id="supabase-user",
+            full_name="Ada Student",
+            email="student@example.com",
+            branch_code="CE",
+            semester=1,
+        )
         self.subject_catalog = {
             "CV": {
                 "Sem 1": [
@@ -95,7 +102,9 @@ class RequestsUiTests(unittest.TestCase):
                     return_value=self.subject_catalog,
                 ),
                 patch.object(app_module, "NoteRequest") as request_model,
+                patch.object(app_module, "create_shared_note_request") as shared_create,
                 patch.object(app_module.db.session, "add") as add,
+                patch.object(app_module.db.session, "flush"),
                 patch.object(app_module.db.session, "commit") as commit,
             ):
                 response = self.client.post(
@@ -122,3 +131,4 @@ class RequestsUiTests(unittest.TestCase):
         )
         add.assert_called_once_with(request_model.return_value)
         commit.assert_called_once()
+        shared_create.assert_called_once()

@@ -19,6 +19,9 @@
     const mindMapSvg = document.getElementById("noteAiMindMap");
     const downloadMindMapButton = document.getElementById("downloadNoteAiMindMap");
     const printMindMapButton = document.getElementById("printNoteAiMindMap");
+    const downloadSummaryButton = document.getElementById("downloadNoteAiSummary");
+    const downloadFlashcardsButton = document.getElementById("downloadNoteAiFlashcards");
+    const downloadChatButton = document.getElementById("downloadNoteAiChat");
     const previousCardButton = document.getElementById("noteAiPreviousCard");
     const nextCardButton = document.getElementById("noteAiNextCard");
     const shuffleCardsButton = document.getElementById("noteAiShuffleCards");
@@ -41,6 +44,9 @@
         mindMapSvg,
         downloadMindMapButton,
         printMindMapButton,
+        downloadSummaryButton,
+        downloadFlashcardsButton,
+        downloadChatButton,
         previousCardButton,
         nextCardButton,
         shuffleCardsButton,
@@ -53,6 +59,7 @@
     let activeNoteId = null;
     let flashcardDeck = [];
     let activeCardIndex = 0;
+    let summaryText = "";
     function setAiLoading(isLoading) {
         status.classList.toggle("is-loading", isLoading);
         status.setAttribute("aria-busy", String(isLoading));
@@ -77,6 +84,31 @@
         window.addEventListener("afterprint", clearPrintState, { once: true });
         window.setTimeout(clearPrintState, 60000);
         window.print();
+    }
+
+    function downloadTextFile(fileName, text) {
+        const content = String(text || "").trim();
+        if (!content) {
+            status.textContent = "There is no generated material to download yet.";
+            return;
+        }
+        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = fileName;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+
+    function noteFileName(suffix) {
+        const noteTitle = documentTitle.textContent || "NoteVault study material";
+        const safeTitle = noteTitle.toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "");
+        return `${safeTitle || "notevault-study-material"}-${suffix}.txt`;
     }
 
     const toolTitles = {
@@ -342,9 +374,11 @@
 
     function renderHistory(noteId) {
         chatHistory.replaceChildren();
-        for (const message of histories.get(noteId) || []) {
+        const history = histories.get(noteId) || [];
+        for (const message of history) {
             addChatMessage(message.role, message.content);
         }
+        downloadChatButton.disabled = history.length === 0;
     }
 
     function updateCardControls() {
@@ -422,7 +456,27 @@
     function renderFlashcards(cards) {
         flashcardDeck = cards.slice();
         activeCardIndex = 0;
+        downloadFlashcardsButton.disabled = flashcardDeck.length === 0;
         renderCurrentFlashcard();
+    }
+
+    function downloadFlashcards() {
+        const content = flashcardDeck.map((card, index) => {
+            const front = card.question || card.front || "";
+            const back = card.answer || card.back || "";
+            return `${index + 1}. Front: ${front}\n   Back: ${back}`;
+        }).join("\n\n");
+        downloadTextFile(noteFileName("flashcards"), content);
+        if (content.trim()) status.textContent = "Flashcards downloaded.";
+    }
+
+    function downloadChatTranscript() {
+        const history = activeNoteId ? histories.get(activeNoteId) || [] : [];
+        const content = history.map((message) => (
+            `${message.role === "user" ? "You" : "Ask AI"}:\n${message.content}`
+        )).join("\n\n");
+        downloadTextFile(noteFileName("qa-transcript"), content);
+        if (content.trim()) status.textContent = "Q&A transcript downloaded.";
     }
 
     function moveCard(offset) {
@@ -687,10 +741,13 @@
                 ? "Preparing the flashcards..."
                 : "Building the mind map...";
         if (action === "summary") {
+            summaryText = "";
+            downloadSummaryButton.disabled = true;
             summaryContainer.replaceChildren();
         } else if (action === "flashcards") {
             flashcardDeck = [];
             activeCardIndex = 0;
+            downloadFlashcardsButton.disabled = true;
             renderCurrentFlashcard();
         } else if (action === "mind-map") {
             mindMapSvg.replaceChildren();
@@ -712,7 +769,9 @@
                 if (typeof data.summary !== "string" || !data.summary.trim()) {
                     throw new Error("The summary could not be loaded. Please try again.");
                 }
+                summaryText = data.summary.trim();
                 renderMarkdown(summaryContainer, data.summary);
+                downloadSummaryButton.disabled = false;
                 status.textContent = data.cached ? "Loaded saved summary." : "Summary ready.";
             } else if (action === "flashcards") {
                 if (!Array.isArray(data.flashcards)) {
@@ -767,6 +826,12 @@
     nextCardButton.addEventListener("click", () => moveCard(1));
     shuffleCardsButton.addEventListener("click", shuffleCards);
     downloadMindMapButton.addEventListener("click", downloadMindMap);
+    downloadSummaryButton.addEventListener("click", () => {
+        downloadTextFile(noteFileName("summary"), summaryText);
+        if (summaryText) status.textContent = "Summary downloaded.";
+    });
+    downloadFlashcardsButton.addEventListener("click", downloadFlashcards);
+    downloadChatButton.addEventListener("click", downloadChatTranscript);
     printMindMapButton.addEventListener("click", () => printPanel("printing-mind-map"));
     chatForm.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -807,6 +872,7 @@
                 { role: "assistant", content: data.answer }
             ];
             histories.set(activeNoteId, updatedHistory);
+            downloadChatButton.disabled = false;
             addChatMessage("assistant", data.answer);
             questionInput.value = "";
             status.textContent = "";

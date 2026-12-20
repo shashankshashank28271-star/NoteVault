@@ -177,6 +177,30 @@
 
         <div class="nav-actions">
             {% if is_authenticated %}
+                <div class="notification-center" data-notification-center>
+                    <button class="notification-bell" type="button" data-notification-toggle
+                            aria-label="Notifications" aria-expanded="false"
+                            aria-controls="notificationDropdown">
+                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"
+                                  stroke="currentColor" stroke-width="1.8"
+                                  stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M10 21h4" stroke="currentColor" stroke-width="1.8"
+                                  stroke-linecap="round"/>
+                        </svg>
+                        <span class="notification-bell-count" data-notification-count hidden></span>
+                    </button>
+                    <section id="notificationDropdown" class="notification-dropdown"
+                             data-notification-dropdown hidden aria-label="Notifications">
+                        <header>
+                            <strong>Notifications</strong>
+                            <span data-notification-unread>Loading…</span>
+                        </header>
+                        <div class="notification-list" data-notification-list aria-live="polite">
+                            <p class="notification-empty">Loading notifications…</p>
+                        </div>
+                    </section>
+                </div>
                 <a href="{{ url_for('dashboard') }}" class="login-link">
                     Dashboard
                 </a>
@@ -359,11 +383,21 @@
                role="status" aria-live="polite"></p>
             <section id="noteAiSummaryPanel" class="note-ai-panel" hidden>
                 <h3>Summary</h3>
+                <div class="note-ai-panel-actions">
+                    <button id="downloadNoteAiSummary" class="primary-btn" type="button" disabled>
+                        Download Summary
+                    </button>
+                </div>
                 <div id="noteAiSummaryText" class="note-ai-summary-text"></div>
             </section>
             <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiFlashcardsPanel" class="note-ai-panel" hidden>
                 <h3>3D Flashcards</h3>
+                <div class="note-ai-panel-actions">
+                    <button id="downloadNoteAiFlashcards" class="primary-btn" type="button" disabled>
+                        Download Flashcards
+                    </button>
+                </div>
                 <div id="noteAiFlashcards" class="note-ai-flashcards"></div>
                 <div class="note-ai-deck-controls">
                     <button id="noteAiPreviousCard" class="secondary-btn" type="button">Previous</button>
@@ -392,6 +426,11 @@
             <!-- CONTROLS: Section content on the all NoteVault pages. -->
             <section id="noteAiAskPanel" class="note-ai-panel" hidden>
                 <h3>Ask AI about this document</h3>
+                <div class="note-ai-panel-actions">
+                    <button id="downloadNoteAiChat" class="primary-btn" type="button" disabled>
+                        Download Q&amp;A Transcript
+                    </button>
+                </div>
                 <div id="noteAiChatHistory" class="note-ai-chat-history" aria-live="polite"></div>
                 <!-- CONTROLS: Form content on the all NoteVault pages. -->
                 <form id="noteAiChatForm" class="note-ai-chat-form">
@@ -440,8 +479,9 @@
     </footer>
 
     {% block extra_js %}{% endblock %}
-    <script src="{{ url_for('static', filename='js/note_ratings.js', v='2') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/note_ratings.js', v='3') }}" defer></script>
     <script src="{{ url_for('static', filename='js/note_ai.js', v='8') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/notification_center.js', v='1') }}" defer></script>
     <script src="{{ url_for('static', filename='js/microinteractions.js', v='2') }}" defer></script>
     <script>
     (() => {

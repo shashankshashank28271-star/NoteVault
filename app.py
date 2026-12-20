@@ -106,7 +106,16 @@ from services.note_repository import (
 from services.note_rating_service import (
     get_contributor_rating_summaries,
     get_note_rating_summaries,
+    get_note_reviews,
     save_note_rating,
+)
+from services.note_request_service import (
+    create_shared_note_request,
+    fulfill_matching_note_requests,
+    get_shared_note_request,
+    list_open_note_requests,
+    list_user_notifications,
+    mark_notification_read,
 )
 from services.announcement_service import (
     create_class_announcement,
@@ -3363,6 +3372,14 @@ def dashboard():
         app.logger.exception("Could not load optional contributor rating summaries")
         contributor_rating_summaries = {}
 
+    try:
+        open_note_requests = list_open_note_requests(limit=6)
+        request_panel_error = ""
+    except Exception:
+        app.logger.exception("Could not load shared open note requests")
+        open_note_requests = []
+        request_panel_error = "Requested notes are temporarily unavailable."
+
     total_uploads_count = 0
     try:
         total_uploads_count = Note.query.count()
@@ -3406,6 +3423,8 @@ def dashboard():
         rating_summaries=recent_rating_summaries,
         current_user=user,
         contributor_error=contributor_error,
+        open_note_requests=open_note_requests,
+        request_panel_error=request_panel_error,
         dashboard_announcements=dashboard_announcements,
         teacher_stats=teacher_stats,
         branches=BRANCHES_DATA,
@@ -4293,12 +4312,27 @@ def upload_note():
     request_data = None
     # CONTROLS: Stores the requested id value for the upload note workflow.
     requested_id = request.args.get("request_id", type=int)
+    shared_request_id = request.args.get("shared_request_id", type=int)
     if requested_id:
         # CONTROLS: Stores the request data value for the upload note workflow.
         request_data = db.session.get(NoteRequest, requested_id)
         if not request_data or request_data.status != "open":
             flash("That note request is no longer open.", "error")
             return redirect(url_for("note_requests"))
+    elif shared_request_id:
+        try:
+            shared_request = get_shared_note_request(shared_request_id)
+        except Exception:
+            app.logger.exception("Could not load shared note request %s", shared_request_id)
+            flash("That note request could not be loaded. Please try again.", "error")
+            return redirect(url_for("note_requests"))
+        if not shared_request:
+            flash("That note request is no longer open.", "error")
+            return redirect(url_for("note_requests"))
+        request_data = SimpleNamespace(
+            **shared_request,
+            shared_request_id=shared_request_id,
+        )
 
     # CONTROLS: Stores the available branch and subject choices for the upload note workflow.
     subject_catalog = curriculum_subject_catalog()
@@ -4353,9 +4387,27 @@ def upload_note():
         exam_year = request.form.get("exam_year", "").strip()
         # CONTROLS: Stores the requested id value for the upload note workflow.
         requested_id = request.form.get("request_id", type=int)
+        shared_request_id = request.form.get("shared_request_id", type=int)
         if requested_id:
             # CONTROLS: Stores the request data value for the upload note workflow.
             request_data = db.session.get(NoteRequest, requested_id)
+        elif shared_request_id:
+            try:
+                shared_request = get_shared_note_request(shared_request_id)
+            except Exception:
+                app.logger.exception(
+                    "Could not reload shared note request %s",
+                    shared_request_id,
+                )
+                flash("That note request could not be loaded. Please try again.", "error")
+                return redirect(url_for("note_requests"))
+            request_data = (
+                SimpleNamespace(
+                    **shared_request,
+                    shared_request_id=shared_request_id,
+                )
+                if shared_request else None
+            )
 
 
         if not all([title, branch_code, semester_value, resource_type]):
@@ -4434,7 +4486,7 @@ def upload_note():
                 return render_upload_form()
 
 
-        if requested_id:
+        if requested_id or shared_request_id:
             if not request_data or request_data.status != "open":
                 flash("That note request is no longer open.", "error")
                 return redirect(url_for("note_requests"))
@@ -4529,15 +4581,34 @@ def upload_note():
             )
             # CONTROLS: Stores the remote record inserted value for the upload note workflow.
             remote_record_inserted = True
-            if request_data:
-                # CONTROLS: Stores the status value for the upload note workflow.
-                request_data.status = "fulfilled"
-                # CONTROLS: Stores the fulfilled note id value for the upload note workflow.
-                request_data.fulfilled_note_id = note.id
+            local_matches = NoteRequest.query.filter_by(
+                status="open",
+                subject_code=subject_code,
+                module_number=module_value,
+                branch=branch_code,
+                semester=semester_value,
+            ).all()
+            for matched_request in local_matches:
+                matched_request.status = "fulfilled"
+                matched_request.fulfilled_note_id = note.id
             db.session.commit()
             log_user_activity(current_user, "upload_note", note.title)
             log_note_activity("UPLOADED", note, current_user)
 
+            try:
+                fulfill_matching_note_requests(
+                    note,
+                    url_for("view_note", note_id=note.id),
+                )
+            except Exception:
+                app.logger.exception(
+                    "Note %s was uploaded, but matching requests could not be fulfilled",
+                    note.id,
+                )
+                flash(
+                    "The document uploaded, but request notifications could not be sent.",
+                    "warning",
+                )
             flash("Document uploaded successfully!", "success")
             return redirect(url_for("view_note", note_id=note.id))
         except Exception as error:
@@ -4703,7 +4774,7 @@ def api_rate_note(note_id):
     user = get_current_user()
     if not user:
         return jsonify({"success": False, "error": "Authentication required."}), 401
-    if note.user_id == user.id:
+    if _user_owns_note(note, user):
         return jsonify({
             "success": False,
             "error": "You cannot rate your own uploaded notes.",
@@ -4718,13 +4789,33 @@ def api_rate_note(note_id):
             "success": False,
             "error": "Rating must be a whole number between 1 and 5.",
         }), 400
+    review_text = payload.get("review_text", "")
+    if not isinstance(review_text, str) or len(review_text) > 2000:
+        return jsonify({
+            "success": False,
+            "error": "Review comments must be 2,000 characters or fewer.",
+        }), 400
 
     user_id = note_rating_user_id(user)
     if not user_id:
         return jsonify({"success": False, "error": "Authentication required."}), 401
-    user_email = user.get("email") if isinstance(user, dict) else getattr(user, "email", "")
+    user_email = (
+        user.get("email") if isinstance(user, dict)
+        else getattr(user, "email", "")
+    )
+    reviewer_name = (
+        user.get("full_name") if isinstance(user, dict)
+        else getattr(user, "full_name", "")
+    )
     try:
-        summary = save_note_rating(note.id, user_id, user_email, rating)
+        summary = save_note_rating(
+            note.id,
+            user_id,
+            user_email,
+            rating,
+            review_text=review_text,
+            reviewer_name=reviewer_name,
+        )
     except Exception as exc:
         app.logger.exception(
             "Could not save Supabase rating for note %s (%s)",
@@ -4742,7 +4833,155 @@ def api_rate_note(note_id):
         "rating_count": summary["rating_count"],
         "user_rating": summary["user_rating"],
         "user_score": summary["user_rating"],
+        "rating_breakdown": summary.get(
+            "rating_breakdown",
+            {score: 0 for score in range(1, 6)},
+        ),
     })
+
+
+def _user_owns_note(note, user):
+    note_user_id = getattr(note, "user_id", None)
+    user_id = (
+        user.get("id") if isinstance(user, dict)
+        else getattr(user, "id", None)
+    )
+    if note_user_id is not None and user_id is not None:
+        if str(note_user_id) == str(user_id):
+            return True
+    note_email = str(
+        getattr(note, "uploader_email", None)
+        or getattr(note, "author_email", None)
+        or ""
+    ).strip().casefold()
+    user_email = str(
+        user.get("email", "") if isinstance(user, dict)
+        else getattr(user, "email", "")
+    ).strip().casefold()
+    return bool(note_email and user_email and note_email == user_email)
+
+
+@app.route("/notes/<int:note_id>/reviews", methods=["GET", "POST"])
+@login_required
+def note_reviews(note_id):
+    note = _get_note_for_request(note_id)
+    if not note or not note.is_verified:
+        abort(404)
+    user = get_current_user()
+    if not user:
+        return redirect(url_for("login"))
+
+    user_id = note_rating_user_id(user)
+    if request.method == "POST":
+        if _user_owns_note(note, user):
+            flash("You cannot review your own uploaded notes.", "error")
+            return redirect(url_for("note_reviews", note_id=note_id))
+        try:
+            rating = int(request.form.get("rating", ""))
+        except (TypeError, ValueError):
+            rating = 0
+        review_text = request.form.get("review_text", "").strip()
+        if not 1 <= rating <= 5:
+            flash("Choose a star rating before submitting your review.", "error")
+            return redirect(url_for("note_reviews", note_id=note_id))
+        if len(review_text) > 2000:
+            flash("Review comments must be 2,000 characters or fewer.", "error")
+            return redirect(url_for("note_reviews", note_id=note_id))
+        user_email = (
+            user.get("email", "") if isinstance(user, dict)
+            else getattr(user, "email", "")
+        )
+        reviewer_name = (
+            user.get("full_name", "") if isinstance(user, dict)
+            else getattr(user, "full_name", "")
+        )
+        try:
+            save_note_rating(
+                note.id,
+                user_id,
+                user_email,
+                rating,
+                review_text=review_text,
+                reviewer_name=reviewer_name,
+            )
+        except Exception:
+            app.logger.exception("Could not save review for note %s", note_id)
+            flash("Reviews are temporarily unavailable. Please try again.", "error")
+            return redirect(url_for("note_reviews", note_id=note_id))
+        flash("Your review was submitted.", "success")
+        return redirect(url_for("note_reviews", note_id=note_id))
+
+    rating_summary = get_note_rating_summaries([note.id], user_id).get(
+        int(note.id),
+        {
+            "average_rating": 0,
+            "rating_count": 0,
+            "user_rating": 0,
+            "rating_breakdown": {score: 0 for score in range(1, 6)},
+        },
+    )
+    reviews = get_note_reviews(note.id)
+    return render_template(
+        "note_reviews.html",
+        note=note,
+        reviews=reviews,
+        rating_summary=rating_summary,
+        can_review=not _user_owns_note(note, user),
+        current_user=user,
+    )
+
+
+@app.route("/api/notifications", methods=["GET"])
+@login_required
+def api_notifications():
+    user = get_current_user()
+    user_id = note_rating_user_id(user) if user else ""
+    if not user_id:
+        return jsonify({"error": "Authentication required."}), 401
+    try:
+        notifications, unread_count = list_user_notifications(user_id)
+    except Exception:
+        app.logger.exception("Could not load notifications for the current user")
+        return jsonify({"error": "Notifications are temporarily unavailable."}), 503
+
+    safe_notifications = []
+    for notification in notifications:
+        link_url = str(notification.get("link_url") or "")
+        if not link_url.startswith("/notes/") or link_url.startswith("//"):
+            app.logger.warning("Skipped a notification with an invalid destination.")
+            continue
+        safe_notifications.append({
+            "id": notification.get("id"),
+            "title": notification.get("title"),
+            "message": notification.get("message"),
+            "link_url": link_url,
+            "is_read": bool(notification.get("is_read")),
+            "created_at": notification.get("created_at"),
+        })
+    return jsonify({
+        "notifications": safe_notifications,
+        "unread_count": unread_count,
+    })
+
+
+@app.route("/api/notifications/<int:notification_id>/read", methods=["POST"])
+@login_required
+def api_mark_notification_read(notification_id):
+    user = get_current_user()
+    user_id = note_rating_user_id(user) if user else ""
+    if not user_id:
+        return jsonify({"error": "Authentication required."}), 401
+    try:
+        marked = mark_notification_read(notification_id, user_id)
+    except Exception:
+        app.logger.exception(
+            "Could not mark notification %s as read",
+            notification_id,
+        )
+        return jsonify({"error": "Could not update this notification."}), 503
+    if not marked:
+        return jsonify({"error": "Notification not found."}), 404
+    return jsonify({"success": True})
 
 
 # CONTROLS: Flask endpoint /notes/view/<int:note_id>, /notes/<int:note_id>/view for the view note feature.
@@ -5529,11 +5768,30 @@ def note_requests():
         )
         db.session.add(note_request)
         try:
+            db.session.flush()
+            remote_user_id = note_rating_user_id(user)
+            create_shared_note_request({
+                "user_id": remote_user_id or str(user.id),
+                "requester_name": str(
+                    _activity_user_value(user, "full_name") or ""
+                ).strip()[:100],
+                "requester_email": str(
+                    _activity_user_value(user, "email") or ""
+                ).strip().lower() or None,
+                "subject_code": subject_code,
+                "module_number": module_number,
+                "branch": branch,
+                "semester": semester,
+                "title": title,
+                "description": description[:2000],
+                "status": "open",
+                "local_request_id": note_request.id,
+            })
             db.session.commit()
         except Exception:
             db.session.rollback()
-            app.logger.exception("Could not create a note request")
-            flash("Could not post your request. Please try again.", "error")
+            app.logger.exception("Could not save a note request to the shared catalog")
+            flash("Could not post your request to the shared catalog. Please try again.", "error")
         else:
             flash("Your note request was posted.", "success")
         return redirect(url_for("note_requests"))

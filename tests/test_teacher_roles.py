@@ -1,7 +1,7 @@
 from http.cookies import SimpleCookie
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app as app_module
 
@@ -420,6 +420,7 @@ class TeacherRoleTests(unittest.TestCase):
                 patch.object(app_module, "note_rating_summaries", return_value={}),
                 patch.object(app_module, "contributor_data", return_value=([], None)),
                 patch.object(app_module, "get_contributor_rating_summaries", return_value={}),
+                patch.object(app_module, "list_open_note_requests", return_value=[]),
             ):
                 response = self.client.get("/dashboard")
 
@@ -491,8 +492,14 @@ class TeacherRoleTests(unittest.TestCase):
                 patch.object(app_module, "find_cached_content", return_value=cached_content),
                 patch.object(app_module, "create_pdf_url", return_value="https://example.test/file.pdf"),
                 patch.object(app_module, "insert_note_record"),
+                patch.object(app_module, "fulfill_matching_note_requests"),
                 patch.object(app_module, "log_note_activity"),
                 patch.object(app_module, "log_user_activity") as log_user_activity,
+                patch.object(
+                    app_module.NoteRequest,
+                    "query",
+                    Mock(filter_by=Mock(return_value=Mock(all=Mock(return_value=[])))),
+                ),
                 patch.object(app_module.db.session, "add", side_effect=added.append),
                 patch.object(
                     app_module.db.session,

@@ -9,27 +9,16 @@
 {% else %}
     {% set rating_count = note.rating_count|default(0, true) %}
 {% endif %}
-{% set active_user_rating = summary.get('user_rating', user_rating|default(0, true)) %}
-<div class="note-rating-widget"
-     data-note-rating
-     data-note-id="{{ note.id }}"
-     data-rate-url="{{ url_for('api_rate_note', note_id=note.id) }}"
-     data-average="{{ average }}"
-     data-count="{{ rating_count }}"
-     data-user-rating="{{ active_user_rating }}">
-    <span class="note-rating-summary" data-rating-summary aria-live="polite">
-        {{ "%.1f"|format(average|float) }} ★ ({{ rating_count }})
-    </span>
-    {% if current_user and current_user.id != note.user_id %}
-        <div class="note-rating-stars" role="group" aria-label="Rate {{ note.title }}">
-            {% for score in range(1, 6) %}
-                <button type="button"
-                        class="note-rating-star{% if active_user_rating|int >= score %} is-selected{% endif %}"
-                        data-rating-value="{{ score }}"
-                        aria-label="{{ score }} stars"
-                        aria-pressed="{{ 'true' if active_user_rating|int == score else 'false' }}">★</button>
-            {% endfor %}
-        </div>
-        <span class="note-rating-status" data-rating-status role="status" aria-live="polite"></span>
+<div class="note-rating-widget">
+    {% if rating_count|int > 0 %}
+        <span class="note-rating-summary" aria-label="{{ average }} out of 5 from {{ rating_count }} reviews">
+            ★ {{ "%.1f"|format(average|float) }}
+            <span>({{ rating_count }} review{% if rating_count|int != 1 %}s{% endif %})</span>
+        </span>
+    {% else %}
+        <span class="note-rating-summary">No reviews yet</span>
     {% endif %}
+    <a class="note-rating-write" href="{{ url_for('note_reviews', note_id=note.id) }}">
+        Write a Review
+    </a>
 </div>

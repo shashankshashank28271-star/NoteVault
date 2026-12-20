@@ -74,10 +74,16 @@ def _summarize_rows(rows, user_id=None):
 
         summary = summaries.setdefault(
             note_id,
-            {"total": 0, "rating_count": 0, "user_rating": 0},
+            {
+                "total": 0,
+                "rating_count": 0,
+                "user_rating": 0,
+                "rating_breakdown": {score: 0 for score in range(1, 6)},
+            },
         )
         summary["total"] += rating
         summary["rating_count"] += 1
+        summary["rating_breakdown"][rating] += 1
         if user_id is not None and str(row.get("user_id") or "") == str(user_id):
             summary["user_rating"] = rating
 
@@ -104,8 +110,40 @@ def get_note_rating_summaries(note_ids, user_id=None):
         return {}
 
 
-def save_note_rating(note_id, user_id, user_email, rating):
-    """Upsert one user's rating and return the updated aggregate for that note."""
+def get_note_reviews(note_id):
+    """Return all reviews for one note, newest first."""
+    note_id = _normalized_note_ids([note_id])
+    if not note_id:
+        return []
+    try:
+        return _data(
+            _client().table(RATINGS_TABLE)
+            .select(
+                "note_id,user_id,user_email,reviewer_name,rating,"
+                "review_text,created_at"
+            )
+            .eq("note_id", note_id[0])
+            .order("created_at", desc=True)
+            .range(0, PAGE_SIZE - 1)
+            .execute()
+        )
+    except Exception as exc:
+        logger.warning(
+            "Optional Supabase note reviews read failed (%s).",
+            type(exc).__name__,
+        )
+        return []
+
+
+def save_note_rating(
+    note_id,
+    user_id,
+    user_email,
+    rating,
+    review_text="",
+    reviewer_name="",
+):
+    """Upsert one user's review and return the updated aggregate for that note."""
     client = _client()
     client.table(RATINGS_TABLE).upsert(
         {
@@ -113,6 +151,8 @@ def save_note_rating(note_id, user_id, user_email, rating):
             "user_id": str(user_id),
             "user_email": str(user_email or "").strip().lower() or None,
             "rating": int(rating),
+            "review_text": str(review_text or "").strip()[:2000],
+            "reviewer_name": str(reviewer_name or "").strip()[:100] or None,
         },
         on_conflict="note_id,user_id",
     ).execute()
@@ -126,6 +166,7 @@ def save_note_rating(note_id, user_id, user_email, rating):
             "average_rating": 0,
             "rating_count": 0,
             "user_rating": int(rating),
+            "rating_breakdown": {score: 0 for score in range(1, 6)},
         },
     )
 

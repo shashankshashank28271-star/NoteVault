@@ -116,7 +116,7 @@
                     ▲ <span class="upvote-count">{{ note.upvotes }}</span> Upvote this resource
                 </button>
                 <div class="reader-rating">
-                    <strong>Rate this material</strong>
+                    <strong>Community rating</strong>
                     {% include "_note_rating_control.html" %}
                     {% if current_user.id == note.user_id %}
                         <span class="reader-status">You uploaded this resource.</span>

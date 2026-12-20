@@ -4,11 +4,11 @@
 {% extends "base.html" %}
 
 {# STORES: The default branch value used by the upload page template. #}
-{% set default_branch = request.form.get('branch', '') %}
+{% set default_branch = request.form.get('branch') or (request_data.branch if request_data else '') %}
 {# STORES: The default semester value used by the upload page template. #}
-{% set default_semester = request.form.get('semester', '') %}
+{% set default_semester = request.form.get('semester') or (request_data.semester if request_data else '') %}
 {# STORES: The selected subject code value used by the upload page template. #}
-{% set selected_subject_code = request.form.get('subject_code', '') %}
+{% set selected_subject_code = request.form.get('subject_code') or (request_data.subject_code if request_data else '') %}
 {# STORES: The subject choices value used by the upload page template. #}
 {% set subject_choices = subject_catalog.get(default_branch, {}).get(default_semester, []) %}
 {# STORES: The selected subject value used by the upload page template. #}
@@ -23,7 +23,7 @@
 {# STORES: The selected resource type value used by the upload page template. #}
 {% set selected_resource_type = request.form.get('resource_type', '') %}
 {# STORES: The selected module value used by the upload page template. #}
-{% set selected_module = request.form.get('module_number', '') %}
+{% set selected_module = request.form.get('module_number') or (request_data.module_number if request_data else '') %}
 {# STORES: The selected exam year value used by the upload page template. #}
 {% set selected_exam_year = request.form.get('exam_year', '') %}
 
@@ -80,7 +80,12 @@
         <form method="POST" enctype="multipart/form-data" id="uploadForm"
               data-curriculum-subject-selects data-strict-cascade>
             {% if request_data %}
-                <input type="hidden" name="request_id" value="{{ request_data.id }}">
+                {% if request_data.shared_request_id %}
+                    <input type="hidden" name="shared_request_id"
+                           value="{{ request_data.shared_request_id }}">
+                {% else %}
+                    <input type="hidden" name="request_id" value="{{ request_data.id }}">
+                {% endif %}
             {% endif %}
 
             <div class="upload-card-heading">

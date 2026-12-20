@@ -195,8 +195,8 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn('data-ai-action="summary"', html)
         self.assertIn("Summarize", html)
         self.assertIn('data-note-id="42"', html)
-        self.assertIn('data-note-rating', html)
-        self.assertIn('data-rating-value="5"', html)
+        self.assertIn("Write a Review", html)
+        self.assertIn('href="/notes/42/reviews"', html)
         self.assertIn('data-ai-action="mind-map"', html)
 
         faculty_note = self.note_record()
@@ -579,12 +579,15 @@ class NotesRouteTests(unittest.TestCase):
             "rating_count": 4,
             "user_rating": 5,
             "user_score": 5,
+            "rating_breakdown": {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0},
         })
         save_rating.assert_called_once_with(
             42,
             "auth-user-1",
             "student@example.com",
             5,
+            review_text="",
+            reviewer_name="",
         )
 
     def test_supabase_rating_api_rejects_bad_scores_and_handles_storage_failure(self):

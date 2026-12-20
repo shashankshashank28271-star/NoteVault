@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block title %}Reviews for {{ note.title }} | NoteVault{% endblock %}
+
+{% block content %}
+<section class="note-reviews-page workspace-page">
+    <a class="reader-back-link" href="{{ url_for('view_note', note_id=note.id) }}">
+        ← Back to note
+    </a>
+    <header class="note-reviews-heading">
+        <span class="dashboard-section-kicker">COMMUNITY REVIEWS</span>
+        <h1>Reviews for {{ note.title }}</h1>
+        <p>{{ note.subject_code }} · {{ note.branch }} · {{ note.semester }} · {{ note.module_number }}</p>
+    </header>
+
+    <section class="note-reviews-summary" aria-label="Overall rating">
+        <div class="note-reviews-average">
+            <strong>{{ "%.1f"|format(rating_summary.average_rating|float) }}</strong>
+            <span class="note-reviews-average-stars"
+                  aria-label="{{ rating_summary.average_rating }} out of 5 stars">
+                {% for score in range(1, 6) %}
+                    {{ '★' if score <= rating_summary.average_rating|float else '☆' }}
+                {% endfor %}
+            </span>
+            <span>{{ rating_summary.rating_count|int }} review{% if rating_summary.rating_count|int != 1 %}s{% endif %}</span>
+        </div>
+        <div class="note-reviews-breakdown" aria-label="Rating breakdown">
+            {% for score in range(5, 0, -1) %}
+                {% set count = rating_summary.rating_breakdown.get(score, 0)|int %}
+                {% set total = rating_summary.rating_count|int %}
+                <div class="note-reviews-breakdown-row">
+                    <span>{{ score }} ★</span>
+                    <span class="note-reviews-bar" aria-hidden="true">
+                        <span style="width: {{ ((count / total * 100)|round(1)) if total else 0 }}%"></span>
+                    </span>
+                    <span>{{ count }}</span>
+                </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    {% if can_review %}
+        <section class="note-review-compose" aria-labelledby="writeReviewHeading">
+            <h2 id="writeReviewHeading">Write a Review</h2>
+            <p>Your star rating is required; a written comment is optional.</p>
+            <form method="post" action="{{ url_for('note_reviews', note_id=note.id) }}"
+                  data-review-form>
+                <input type="hidden" name="rating" value="" data-review-value>
+                <div class="note-review-star-picker" role="group" aria-label="Choose a rating">
+                    {% for score in range(1, 6) %}
+                        <button type="button" class="note-review-star" data-review-star="{{ score }}"
+                                aria-label="{{ score }} stars" aria-pressed="false">☆</button>
+                    {% endfor %}
+                </div>
+                <label for="reviewText">Your review (optional)</label>
+                <textarea id="reviewText" name="review_text" rows="4" maxlength="2000"
+                          placeholder="What should other students know about this material?"></textarea>
+                <button class="primary-btn note-review-submit" type="submit" disabled>
+                    Submit Review
+                </button>
+            </form>
+        </section>
+    {% else %}
+        <p class="note-review-own-note">You can review notes shared by other people.</p>
+    {% endif %}
+
+    <section class="note-reviews-list" aria-labelledby="reviewsListHeading">
+        <h2 id="reviewsListHeading">Student Reviews</h2>
+        {% if reviews %}
+            {% for review in reviews %}
+                <article class="note-review-card">
+                    <div class="note-review-card-heading">
+                        <div>
+                            <strong>{{ review.reviewer_name|default(review.user_email|default('NoteVault learner', true), true) }}</strong>
+                            <span class="note-review-stars" aria-label="{{ review.rating }} out of 5 stars">
+                                {% for score in range(1, 6) %}
+                                    {{ '★' if score <= review.rating|int else '☆' }}
+                                {% endfor %}
+                            </span>
+                        </div>
+                        {% if review.created_at %}
+                            <time>{{ review.created_at }}</time>
+                        {% endif %}
+                    </div>
+                    <p>{{ review.review_text|default('', true) or 'No written comment.' }}</p>
+                </article>
+            {% endfor %}
+        {% else %}
+            <p class="note-reviews-empty">No reviews yet. Be the first to share helpful feedback.</p>
+        {% endif %}
+    </section>
+</section>
+{% endblock %}

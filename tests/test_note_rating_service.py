@@ -34,6 +34,8 @@ class NoteRatingServiceTests(unittest.TestCase):
                 "auth-user",
                 "student@example.com",
                 5,
+                review_text="Excellent summary",
+                reviewer_name="Grace Hopper",
             )
 
         table.upsert.assert_called_once_with(
@@ -42,6 +44,8 @@ class NoteRatingServiceTests(unittest.TestCase):
                 "user_id": "auth-user",
                 "user_email": "student@example.com",
                 "rating": 5,
+                "review_text": "Excellent summary",
+                "reviewer_name": "Grace Hopper",
             },
             on_conflict="note_id,user_id",
         )
@@ -49,7 +53,29 @@ class NoteRatingServiceTests(unittest.TestCase):
             "average_rating": 4.5,
             "rating_count": 2,
             "user_rating": 5,
+            "rating_breakdown": {1: 0, 2: 0, 3: 0, 4: 1, 5: 1},
         })
+
+    def test_get_note_reviews_returns_newest_supabase_records(self):
+        client = Mock()
+        query = client.table.return_value.select.return_value
+        query.eq.return_value = query
+        query.order.return_value = query
+        query.range.return_value = query
+        reviews = [{
+            "note_id": 12,
+            "user_id": "reviewer",
+            "reviewer_name": "Grace Hopper",
+            "rating": 5,
+            "review_text": "Very clear.",
+            "created_at": "2026-12-20T12:00:00+00:00",
+        }]
+        query.execute.return_value = SimpleNamespace(data=reviews)
+
+        with patch.object(note_rating_service, "_client", return_value=client):
+            self.assertEqual(note_rating_service.get_note_reviews(12), reviews)
+
+        query.order.assert_called_once_with("created_at", desc=True)
 
     def test_contributor_summary_averages_ratings_received_by_their_notes(self):
         client = Mock()

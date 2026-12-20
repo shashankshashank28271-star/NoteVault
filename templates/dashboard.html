@@ -265,7 +265,7 @@
         {% endif %}
     </section>
 
-    <div class="dashboard-overview-grid dashboard-bento-row">
+    <div class="dashboard-overview-grid dashboard-bento-row dashboard-quick-study-row">
         <section class="dashboard-panel dashboard-quick-study-panel dashboard-bento-wide"
                  aria-labelledby="quickStudyHeading" data-dashboard-reveal>
             <div class="dashboard-panel-heading">
@@ -305,7 +305,9 @@
                 <p class="dashboard-quick-study-empty">No verified notes are available for AI study yet.</p>
             {% endif %}
         </section>
+    </div>
 
+    <div class="dashboard-community-panels">
         <section class="dashboard-panel dashboard-contributors-panel dashboard-bento-contributors"
                  aria-labelledby="contributorsHeading"
                  data-dashboard-reveal>
@@ -322,6 +324,45 @@
                 {% include "_top_contributors.html" %}
             {% else %}
                 <p class="top-contributors-empty">No contributors yet—upload the first note!</p>
+            {% endif %}
+        </section>
+
+        <section class="dashboard-panel dashboard-requested-notes-panel"
+                 aria-labelledby="requestedNotesHeading" data-dashboard-reveal>
+            <div class="dashboard-panel-heading">
+                <div>
+                    <span class="dashboard-section-kicker">COMMUNITY WISHLIST</span>
+                    <h2 id="requestedNotesHeading">Requested Notes</h2>
+                </div>
+                <a href="{{ url_for('note_requests') }}" class="dashboard-panel-link">All requests →</a>
+            </div>
+            {% if request_panel_error %}
+                <p class="top-contributors-empty" role="status">{{ request_panel_error }}</p>
+            {% elif open_note_requests %}
+                <ul class="dashboard-request-list">
+                    {% for note_request in open_note_requests %}
+                        <li class="dashboard-request-item">
+                            <div>
+                                <strong>{{ note_request.subject_code }} · {{ note_request.module_number }}</strong>
+                                <span>{{ note_request.branch }} · {{ note_request.semester }}</span>
+                                <small>Requested by {{ note_request.requester_name|default('A student', true) }}</small>
+                            </div>
+                            {% if note_request.local_request_id %}
+                                <a class="dashboard-request-upload"
+                                   href="{{ url_for('upload_note', request_id=note_request.local_request_id) }}">
+                                    Fulfill / Upload
+                                </a>
+                            {% else %}
+                                <a class="dashboard-request-upload"
+                                   href="{{ url_for('upload_note', shared_request_id=note_request.id) }}">
+                                    Fulfill / Upload
+                                </a>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="top-contributors-empty">No open note requests right now.</p>
             {% endif %}
         </section>
     </div>

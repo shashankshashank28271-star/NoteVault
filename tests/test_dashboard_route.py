@@ -109,6 +109,15 @@ class DashboardRouteTests(unittest.TestCase):
                         "rating_count": 12,
                     },
                 }),
+                patch.object(app_module, "list_open_note_requests", return_value=[{
+                    "id": 13,
+                    "local_request_id": None,
+                    "requester_name": "A Student",
+                    "subject_code": "B25CS101",
+                    "module_number": "Module 2",
+                    "branch": "CV",
+                    "semester": "Sem 5",
+                }]),
                 patch.object(app_module.Note, "query", note_query),
             ):
                 response = self.client.get("/dashboard")
@@ -147,7 +156,14 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertNotIn("Completed Modules", html)
         self.assertNotIn("Syllabus progress", html)
         self.assertIn("Recently Shared / Quick AI Study", html)
-        self.assertIn('class="dashboard-overview-grid dashboard-bento-row"', html)
+        self.assertIn(
+            'class="dashboard-overview-grid dashboard-bento-row dashboard-quick-study-row"',
+            html,
+        )
+        self.assertIn("Requested Notes", html)
+        self.assertIn("A Student", html)
+        self.assertIn("Fulfill / Upload", html)
+        self.assertIn('/upload?shared_request_id=13', html)
         self.assertIn("dashboard-recent-notes-scroll", html)
         self.assertIn("Signal Processing", html)
         self.assertIn("Uploaded by: <strong>Morgan Lee</strong>", html)
