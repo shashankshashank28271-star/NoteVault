@@ -10,6 +10,14 @@ from services import note_repository
 class NotesRouteTests(unittest.TestCase):
     def setUp(self):
         self.client = app_module.app.test_client()
+        self.catalog_records = []
+        self.catalog_patcher = patch.object(
+            app_module,
+            "get_active_note_records",
+            side_effect=lambda: self.catalog_records,
+        )
+        self.catalog_patcher.start()
+        self.addCleanup(self.catalog_patcher.stop)
         with self.client.session_transaction() as browser_session:
             browser_session.update(
                 {
@@ -35,8 +43,10 @@ class NotesRouteTests(unittest.TestCase):
         query.all.return_value = notes
         return query
 
-    def render_notes(self, notes, url="/notes"):
+    def render_notes(self, notes, url="/notes", catalog_records=None):
         user = SimpleNamespace(id=1)
+        if catalog_records is not None:
+            self.catalog_records = catalog_records
         query = self.notes_query(notes)
         upvote_query = Mock()
         upvote_query.filter.return_value.all.return_value = []
@@ -196,6 +206,28 @@ class NotesRouteTests(unittest.TestCase):
             "Faculty Note",
             faculty_response.get_data(as_text=True),
         )
+
+    def test_remote_supabase_catalog_note_is_listed_without_a_local_note_row(self):
+        response = self.render_notes(
+            [],
+            catalog_records=[{
+                "note_id": 804,
+                "title": "Shared Supabase Notes",
+                "storage_path": "notes/" + "a" * 32 + ".pdf",
+                "file_name": "shared-notes.pdf",
+                "content_type": "application/pdf",
+                "uploader_name": "Another Student",
+                "uploader_email": "another@example.edu",
+                "is_active": True,
+            }],
+        )
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Shared Supabase Notes", html)
+        self.assertIn("Uploaded by: <strong>Another Student</strong>", html)
+        self.assertIn('href="/notes/804/view"', html)
+        self.assertIn('href="/notes/download/804"', html)
 
     def test_uploader_filter_shows_contributor_banner_and_clear_link(self):
         note = self.note_record()
@@ -392,7 +424,7 @@ class NotesRouteTests(unittest.TestCase):
             )
         ))
 
-    def test_notes_default_to_account_branch_and_manual_branch_overrides_it(self):
+    def test_notes_default_to_all_branches_and_manual_branch_overrides_it(self):
         catalog = {
             "CSE": {
                 "Sem 1": [{"code": "B25MCS101", "name": "Calculus & Linear Algebra"}],
@@ -421,14 +453,9 @@ class NotesRouteTests(unittest.TestCase):
                 default_response = self.client.get("/notes")
 
         self.assertEqual(default_response.status_code, 200)
-        default_sql = str(
-            default_query.filter.call_args.args[0].compile(
-                compile_kwargs={"literal_binds": True}
-            )
-        )
-        self.assertIn("CSE", default_sql)
-        self.assertIn("B25MCS101", default_sql)
-        self.assertNotIn("B25CCS102", default_sql)
+        default_query.filter.assert_not_called()
+        default_query.filter_by.assert_any_call(is_verified=True)
+        self.assertIn('value="all" selected', default_response.get_data(as_text=True))
 
         manual_query = self.notes_query([self.note_record()])
         with app_module.app.app_context():
@@ -451,7 +478,7 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn("AIML", manual_sql)
         self.assertNotIn("B25MCS101", manual_sql)
 
-    def test_read_link_opens_note_detail(self):
+    def test_read_link_opens_verified_note_from_another_user(self):
         note = self.note_record()
         user = SimpleNamespace(id=1)
         rating_query = Mock()
@@ -484,6 +511,46 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn(b"Download file", response.data)
         self.assertIn(b"Summarize", response.data)
         self.assertIn(b"Uploaded", response.data)
+
+    def test_remote_supabase_catalog_note_opens_without_local_row(self):
+        record = {
+            "note_id": 806,
+            "title": "Shared Supabase Notes",
+            "storage_path": "notes/" + "d" * 32 + ".pdf",
+            "file_name": "shared-notes.pdf",
+            "content_type": "application/pdf",
+            "uploader_name": "Another Student",
+            "uploader_email": "another@example.edu",
+            "is_active": True,
+        }
+        rating_query = Mock()
+        rating_query.filter_by.return_value.first.return_value = None
+        scratchpad_query = Mock()
+        scratchpad_query.filter_by.return_value.first.return_value = None
+        upvote_query = Mock()
+        upvote_query.filter_by.return_value.first.return_value = None
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module.db.session, "get", return_value=None),
+                patch.object(app_module, "get_note_record", return_value=record),
+                patch.object(app_module, "get_current_user", return_value=SimpleNamespace(id=1)),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
+                patch.object(app_module.Rating, "query", rating_query),
+                patch.object(app_module.PersonalNote, "query", scratchpad_query),
+                patch.object(app_module.Upvote, "query", upvote_query),
+                patch.object(
+                    app_module,
+                    "resolve_note_pdf_url",
+                    return_value="https://example.test/shared.pdf",
+                ),
+            ):
+                response = self.client.get("/notes/806/view")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Shared Supabase Notes", response.data)
+        self.assertIn(b"https://example.test/shared.pdf", response.data)
+        self.assertIn(b"/notes/download/806", response.data)
 
     def test_supabase_rating_api_returns_updated_summary(self):
         note = self.note_record()
@@ -548,7 +615,7 @@ class NotesRouteTests(unittest.TestCase):
         self.assertEqual(invalid_response.status_code, 400)
         self.assertEqual(failed_response.status_code, 503)
 
-    def test_download_link_returns_file_and_counts_download(self):
+    def test_download_link_serves_verified_note_from_another_user(self):
         note = self.note_record()
         user = SimpleNamespace(id=1)
 
@@ -565,3 +632,28 @@ class NotesRouteTests(unittest.TestCase):
         self.assertEqual(response.data, b"%PDF-test")
         self.assertIn("attachment; filename=structural-analysis.pdf", response.headers["Content-Disposition"])
         self.assertEqual(note.downloads, 6)
+
+    def test_remote_supabase_catalog_note_can_be_downloaded_without_local_row(self):
+        record = {
+            "note_id": 805,
+            "title": "Shared Supabase Notes",
+            "storage_path": "notes/" + "c" * 32 + ".pdf",
+            "file_name": "shared-notes.pdf",
+            "content_type": "application/pdf",
+            "uploader_name": "Another Student",
+            "uploader_email": "another@example.edu",
+            "is_active": True,
+        }
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module.db.session, "get", return_value=None),
+                patch.object(app_module, "get_note_record", return_value=record),
+                patch.object(app_module, "get_current_user", return_value=SimpleNamespace(id=1)),
+                patch.object(app_module, "download_pdf", return_value=b"%PDF-remote"),
+            ):
+                response = self.client.get("/notes/download/805")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, b"%PDF-remote")
+        self.assertIn("attachment; filename=shared-notes.pdf", response.headers["Content-Disposition"])

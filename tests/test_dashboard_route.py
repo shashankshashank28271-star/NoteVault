@@ -179,6 +179,16 @@ class DashboardRouteTests(unittest.TestCase):
         drawer = html.split('<aside id="mobileMenuDrawer"', 1)[1].split("</aside>", 1)[0]
         self.assertNotIn('href="/logout"', navbar)
         self.assertIn('class="mobile-menu-logout" href="/logout">Logout', drawer)
+        self.assertIn(
+            'href="mailto:shashankshashank28271@gmail.com?subject=NoteVault%20Support%20Request"',
+            drawer,
+        )
+        self.assertIn("Contact Support", drawer)
+        self.assertIn("shashankshashank28271@gmail.com", drawer)
+        self.assertLess(
+            drawer.index('class="mobile-menu-logout"'),
+            drawer.index('class="mobile-menu-support-wrap"'),
+        )
         self.assertIn('id="avatarChangeButton"', html)
         self.assertIn('id="avatarFileInput"', html)
         self.assertIn('data-avatar-action="edit"', html)

@@ -93,6 +93,7 @@ from services.auth_service import (
 )
 from services.note_repository import (
     count_active_notes,
+    get_active_note_records,
     get_note_record,
     get_notes_for_uploader,
     insert_note_record,
@@ -277,6 +278,81 @@ def _cached_public_note_ids(cache_key, load_notes):
 def _clear_public_note_cache():
     with _NOTE_CATALOG_CACHE_LOCK:
         _NOTE_CATALOG_CACHE.clear()
+
+
+def _note_from_catalog_record(record):
+    if not isinstance(record, dict):
+        return None
+    try:
+        note_id = int(record.get("note_id"))
+    except (TypeError, ValueError):
+        return None
+    if note_id < 1:
+        return None
+
+    activity = record.get("activity") or {}
+    file_path = normalize_storage_path(
+        record.get("storage_path") or activity.get("file_path")
+    )
+    if not file_path.startswith("notes/"):
+        return None
+    uploader_name = str(
+        record.get("uploader_name") or activity.get("user_name") or "Anonymous"
+    ).strip()
+    file_name = str(record.get("file_name") or os.path.basename(file_path)).strip()
+    return SimpleNamespace(
+        id=note_id,
+        title=str(record.get("title") or activity.get("note_title") or file_name),
+        description="",
+        module_id=None,
+        user_id=activity.get("user_id"),
+        uploader=SimpleNamespace(full_name=uploader_name),
+        uploader_name=uploader_name,
+        uploader_role=str(record.get("uploader_role") or "student").casefold(),
+        semester=str(record.get("semester") or activity.get("semester") or ""),
+        branch=str(record.get("branch") or activity.get("branch") or ""),
+        subject_code=str(
+            record.get("subject_code") or activity.get("subject_code") or ""
+        ),
+        module_number=str(
+            record.get("module_number") or activity.get("module") or "Full Syllabus"
+        ),
+        resource_type=str(record.get("resource_type") or "Study Notes"),
+        exam_year=record.get("exam_year"),
+        file_path=file_path,
+        file_url="",
+        original_filename=file_name,
+        content_type=str(record.get("content_type") or "application/pdf"),
+        file_size=int(record.get("file_size") or 0),
+        file_hash=str(record.get("file_hash") or ""),
+        page_count=int(record.get("page_count") or 0),
+        upvotes=0,
+        downloads=0,
+        views=0,
+        student_downloads=0,
+        is_verified=True,
+        is_teacher_verified=False,
+        is_pinned=False,
+        created_at=record.get("created_at"),
+        is_remote_catalog_record=True,
+    )
+
+
+def _get_note_for_request(note_id):
+    try:
+        note = db.session.get(Note, note_id)
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not load note %s from the application database", note_id)
+        note = None
+    if note:
+        return note
+
+    try:
+        return _note_from_catalog_record(get_note_record(note_id))
+    except Exception:
+        app.logger.exception("Could not load note %s from the Supabase catalog", note_id)
+        return None
 
 
 # CONTROLS: Return seconds until retry is allowed, or None when under the limit.
@@ -3846,7 +3922,7 @@ def syllabus_completion_for_user(user):
 @app.route("/notes", endpoint="notes_catalog")
 @login_required
 def find_notes():
-    """Filter the verified RRCE notes catalog."""
+    """Filter the active RRCE catalog indexed in Supabase."""
     try:
         # CONTROLS: Stores the user value for the find notes workflow.
         user = get_current_user()
@@ -3856,8 +3932,8 @@ def find_notes():
         return "Your session could not be verified. Please try again.", 503
     # CONTROLS: Stores the selected academic branch for the find notes workflow.
     requested_branch = request.args.get("branch", "").strip()
-    show_all_branches = requested_branch.casefold() == "all"
     selected_branch = normalize_branch(requested_branch) or ""
+    show_all_branches = not selected_branch
     # CONTROLS: Stores the selected academic semester for the find notes workflow.
     selected_semester = semester_label(request.args.get("semester")) or ""
     # CONTROLS: Stores the available branch and subject choices for the find notes workflow.
@@ -3867,13 +3943,8 @@ def find_notes():
         or getattr(user, "branch", None)
         or session.get("branch")
     ) if user else ""
-    # Keep contributor results cross-branch unless a branch was explicitly chosen.
     uploader_filter = request.args.get("uploader", "").strip()
-    display_branch = selected_branch or (
-        student_branch
-        if not uploader_filter and not show_all_branches
-        else ""
-    )
+    display_branch = selected_branch
     # CONTROLS: Stores the subject choices value for the find notes workflow.
     subject_choices = subject_choices_for(
         subject_catalog, display_branch or None, selected_semester or None
@@ -3913,10 +3984,22 @@ def find_notes():
             app.logger.exception("Could not load notes for the selected contributor")
             return "Could not load this contributor's notes. Please try again.", 503
 
+    try:
+        catalog_records = get_active_note_records()
+    except Exception:
+        app.logger.exception("Could not load the shared Supabase note catalog")
+        return "Could not load the notes catalog. Please try again.", 503
+    catalog_ids = {
+        int(record["note_id"])
+        for record in catalog_records
+        if isinstance(record, dict) and str(record.get("note_id", "")).isdigit()
+    }
 
     try:
         # CONTROLS: Stores the query value for the find notes workflow.
         query = Note.query
+        if catalog_ids:
+            query = query.filter(Note.id.in_(catalog_ids))
         if not uploader_filter:
             query = query.filter_by(is_verified=True)
         if uploader_note_ids is not None:
@@ -3931,14 +4014,6 @@ def find_notes():
                     include_shared_subjects=(
                         not uploader_filter and selected_branch == student_branch
                     ),
-                )
-            )
-        elif not uploader_filter and not show_all_branches and student_branch:
-            query = query.filter(
-                note_branch_filter(
-                    student_branch,
-                    subject_catalog,
-                    include_shared_subjects=True,
                 )
             )
         if selected_semester:
@@ -4006,7 +4081,7 @@ def find_notes():
         elif isinstance(query, Query):
             cache_key = (
                 selected_branch,
-                student_branch if not selected_branch and not show_all_branches else "",
+                tuple(sorted(catalog_ids)),
                 show_all_branches,
                 selected_semester,
                 selected_module,
@@ -4017,7 +4092,7 @@ def find_notes():
             )
             note_ids, loaded_notes = _cached_public_note_ids(
                 cache_key,
-                lambda: query.limit(50).all(),
+                lambda: query.all(),
             )
             if loaded_notes is not None:
                 notes = loaded_notes
@@ -4044,12 +4119,53 @@ def find_notes():
             else:
                 notes = []
         else:
-            notes = query.limit(50).all()
+            notes = query.all()
     except Exception:
         app.logger.exception("Could not load notes for Find Notes")
         db.session.rollback()
         # CONTROLS: Stores the notes value for the find notes workflow.
         notes = []
+
+    local_note_ids = {note.id for note in notes}
+    uploader_ids = set(uploader_note_ids or ())
+    for record in catalog_records:
+        note = _note_from_catalog_record(record)
+        if not note or note.id in local_note_ids:
+            continue
+        if uploader_note_ids is not None and note.id not in uploader_ids:
+            continue
+        if selected_branch and note_branch_code(note.branch) != note_branch_code(selected_branch):
+            continue
+        if selected_semester and semester_label(note.semester) != selected_semester:
+            continue
+        if selected_module and note.module_number != selected_module:
+            continue
+        if selected_resource and normalize_resource_type(note.resource_type) != selected_resource:
+            continue
+        if selected_subject_code and note.subject_code.upper() not in matching_curriculum_subject_codes(
+            selected_subject_code,
+            subject_catalog,
+            display_branch or None,
+        ):
+            continue
+        resource_type = note.resource_type.strip().casefold()
+        uploader_role = note.uploader_role.strip().casefold()
+        if selected_note_type == "student_note" and (
+            uploader_role != "student" or resource_type != "study notes"
+        ):
+            continue
+        if selected_note_type == "faculty_note" and (
+            uploader_role != "teacher" or resource_type != "study notes"
+        ):
+            continue
+        if selected_note_type == "pyq" and "pyq" not in resource_type:
+            continue
+        if selected_note_type == "handwritten" and "handwritten" not in resource_type:
+            continue
+        if selected_note_type == "lab_manual" and "lab" not in resource_type:
+            continue
+        notes.append(note)
+        local_note_ids.add(note.id)
 
     rating_summaries = note_rating_summaries(
         [note.id for note in notes],
@@ -4580,7 +4696,7 @@ def moderate_note(note_id):
 @app.route("/api/notes/<int:note_id>/rate", methods=["POST"])
 @login_required
 def api_rate_note(note_id):
-    note = db.session.get(Note, note_id)
+    note = _get_note_for_request(note_id)
     if not note or not note.is_verified:
         return jsonify({"success": False, "error": "Note not found."}), 404
 
@@ -4636,17 +4752,18 @@ def api_rate_note(note_id):
 def view_note(note_id):
     """Split-screen PDF reader and the current user's private revision scratchpad."""
     # CONTROLS: Stores the note value for the view note workflow.
-    note = db.session.get(Note, note_id)
+    note = _get_note_for_request(note_id)
     # CONTROLS: Stores the user value for the view note workflow.
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         abort(404)
 
+    is_remote_note = getattr(note, "is_remote_catalog_record", False)
     user_role = (
         user.get("role", "student") if isinstance(user, dict)
         else getattr(user, "role", "student")
     )
-    if user_role == "student" and hasattr(note, "views"):
+    if user_role == "student" and hasattr(note, "views") and not is_remote_note:
         try:
             note.views = (note.views or 0) + 1
             db.session.commit()
@@ -4690,7 +4807,7 @@ def view_note(note_id):
 def preview_note_pdf(note_id):
     """Redirect to a short-lived URL for the private Supabase document."""
     # CONTROLS: Stores the note value for the preview note pdf workflow.
-    note = db.session.get(Note, note_id)
+    note = _get_note_for_request(note_id)
     # CONTROLS: Stores the user value for the preview note pdf workflow.
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
@@ -4711,7 +4828,7 @@ def preview_note_pdf(note_id):
 def download_note(note_id):
     """Count and download a stored document."""
     # CONTROLS: Stores the note value for the download note workflow.
-    note = db.session.get(Note, note_id)
+    note = _get_note_for_request(note_id)
     # CONTROLS: Stores the user value for the download note workflow.
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
@@ -4728,20 +4845,22 @@ def download_note(note_id):
         abort(502)
 
 
+    is_remote_note = getattr(note, "is_remote_catalog_record", False)
     # CONTROLS: Updates the downloads value for the download note workflow.
     note.downloads += 1
     user_role = (
         user.get("role", "student") if isinstance(user, dict)
         else getattr(user, "role", "student")
     )
-    if user_role == "student" and hasattr(note, "student_downloads"):
+    if user_role == "student" and hasattr(note, "student_downloads") and not is_remote_note:
         note.student_downloads = (note.student_downloads or 0) + 1
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        app.logger.exception("Could not count a note download")
-        abort(500)
+    if not is_remote_note:
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Could not count a note download")
+            abort(500)
 
     return send_file(
         BytesIO(file_content),
@@ -4831,7 +4950,7 @@ def save_scratchpad(note_id):
 # CONTROLS: Loads ai note for the current NoteVault workflow.
 def load_ai_note(note_id):
     # CONTROLS: Stores the note value for the load ai note workflow.
-    note = db.session.get(Note, note_id)
+    note = _get_note_for_request(note_id)
     # CONTROLS: Stores the user value for the load ai note workflow.
     user = get_current_user()
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):

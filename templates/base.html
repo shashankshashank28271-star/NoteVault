@@ -236,11 +236,28 @@
                 <a href="{{ url_for('signup') }}">Create account</a>
             {% endif %}
         </nav>
-        {% if is_authenticated %}
-            <div class="mobile-menu-logout-wrap">
-                <a class="mobile-menu-logout" href="{{ url_for('logout') }}">Logout</a>
+        <div class="mobile-menu-drawer-footer">
+            {% if is_authenticated %}
+                <div class="mobile-menu-logout-wrap">
+                    <a class="mobile-menu-logout" href="{{ url_for('logout') }}">Logout</a>
+                </div>
+            {% endif %}
+            <div class="mobile-menu-support-wrap">
+                <a class="mobile-menu-support-link"
+                   href="mailto:shashankshashank28271@gmail.com?subject=NoteVault%20Support%20Request">
+                    <svg class="mobile-menu-support-icon" viewBox="0 0 24 24" fill="none"
+                         aria-hidden="true">
+                        <path d="M4 6.5h16v11H4zM4.5 7l7.5 6 7.5-6"
+                              stroke="currentColor" stroke-width="1.8"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="mobile-menu-support-copy">
+                        <strong>Contact Support</strong>
+                        <span class="mobile-menu-support-email">shashankshashank28271@gmail.com</span>
+                    </span>
+                </a>
             </div>
-        {% endif %}
+        </div>
     </aside>
 
     <!-- CONTROLS: Mobile navigation on the all NoteVault pages. -->

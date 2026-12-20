@@ -105,6 +105,35 @@ class NoteRepositoryContributorTests(unittest.TestCase):
         self.assertIsInstance(record["is_active"], bool)
         self.assertNotIn("drive_file_id", record)
 
+    def test_active_catalog_lists_shared_upload_metadata_from_note_ai_cache(self):
+        self.query.execute.return_value = SimpleNamespace(data=[{
+            "note_id": 804,
+            "title": "Shared Supabase Notes",
+            "storage_path": "notes/" + "a" * 32 + ".pdf",
+            "file_name": "shared-notes.pdf",
+            "content_type": "application/pdf",
+            "file_hash": "b" * 64,
+            "uploader_name": "Another Student",
+            "uploader_email": "another@example.edu",
+            "is_active": True,
+        }])
+
+        with (
+            patch.object(note_repository, "_client", return_value=self.client),
+            patch.object(note_repository, "_note_upload_activity_index", return_value={}),
+        ):
+            result = note_repository.get_active_note_records()
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["note_id"], 804)
+        self.assertEqual(result[0]["storage_path"], "notes/" + "a" * 32 + ".pdf")
+        self.client.table.assert_called_with("note_ai_cache")
+        self.query.select.assert_called_once_with(
+            "note_id,title,storage_path,file_name,content_type,file_hash,"
+            "uploader_name,uploader_email,is_active"
+        )
+        self.query.eq.assert_called_once_with("is_active", True)
+
     def test_cache_read_failure_returns_empty_optional_content(self):
         with patch.object(
             note_repository,

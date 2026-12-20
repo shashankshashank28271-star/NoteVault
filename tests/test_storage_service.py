@@ -159,6 +159,33 @@ class NoteStorageTests(unittest.TestCase):
         bucket.download.assert_called_once_with("notes/example.pdf")
         bucket.remove.assert_called_once_with(["notes/example.pdf"])
 
+    def test_creates_shared_signed_url_from_study_materials_storage(self):
+        bucket = Mock()
+        bucket.create_signed_url.return_value = {
+            "signedURL": "/object/sign/study-materials/notes/other-user.pdf?token=signed"
+        }
+        client = Mock()
+        client.storage.from_.return_value = bucket
+
+        with (
+            patch.dict("os.environ", {"SUPABASE_URL": "https://project.supabase.co"}),
+            patch.object(storage_service, "_notes_client", return_value=client),
+        ):
+            url = storage_service.create_pdf_url(
+                "/study-materials/study-materials/notes/other-user.pdf"
+            )
+
+        self.assertEqual(
+            url,
+            "https://project.supabase.co/storage/v1"
+            "/object/sign/study-materials/notes/other-user.pdf?token=signed",
+        )
+        client.storage.from_.assert_called_once_with("study-materials")
+        bucket.create_signed_url.assert_called_once_with(
+            "notes/other-user.pdf",
+            storage_service.SIGNED_URL_TTL_SECONDS,
+        )
+
 
 class AvatarStorageTests(unittest.TestCase):
     def test_uploads_avatar_to_public_bucket_with_overwrite_and_cache_buster(self):

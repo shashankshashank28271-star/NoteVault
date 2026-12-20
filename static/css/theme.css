@@ -22436,7 +22436,7 @@ html[data-theme="dark"] .mobile-bottom-nav a:focus-visible {
     }
 
     .mobile-menu-drawer {
-        inset: 56px 0 0 auto;
+        inset: 56px 0 calc(72px + env(safe-area-inset-bottom)) auto;
         z-index: 1002;
     }
 }
@@ -22661,10 +22661,15 @@ html[data-theme="dark"] .workspace-role-badge.is-teacher {
     .dot-pyq { background: #173B73; border-color: #D4AF37; }
 }
 
-.mobile-menu-logout-wrap {
+.mobile-menu-drawer-footer {
     margin-top: auto;
-    padding-top: 16px;
-    border-top: 1px solid #D4AF37;
+    display: flex;
+    flex-direction: column;
+}
+
+.mobile-menu-logout-wrap {
+    padding: 14px 0 12px;
+    border-top: 1px solid rgba(201, 151, 44, .45);
 }
 
 .mobile-menu-logout {
@@ -22698,6 +22703,72 @@ html[data-theme="dark"] .mobile-menu-logout:hover,
 html[data-theme="dark"] .mobile-menu-logout:focus-visible {
     background: #E5C45A;
     color: #0F2442;
+}
+
+.mobile-menu-support-wrap {
+    padding-top: 12px;
+    border-top: 1px solid rgba(201, 151, 44, .4);
+}
+
+.mobile-menu-support-link {
+    min-height: 56px;
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: #102B50;
+    text-decoration: none;
+    transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.mobile-menu-support-link:hover,
+.mobile-menu-support-link:focus-visible {
+    border-color: #D4AF37;
+    background: #F1F5F9;
+    outline: none;
+}
+
+.mobile-menu-support-icon {
+    width: 22px;
+    height: 22px;
+    color: #173B73;
+}
+
+.mobile-menu-support-copy {
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+}
+
+.mobile-menu-support-copy strong {
+    color: #102B50;
+    font-size: 13px;
+    font-weight: 750;
+}
+
+.mobile-menu-support-email {
+    color: #9A6F14;
+    font-size: 11px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+html[data-theme="dark"] .mobile-menu-support-link:hover,
+html[data-theme="dark"] .mobile-menu-support-link:focus-visible {
+    background: #1A3656;
+}
+
+html[data-theme="dark"] .mobile-menu-support-link,
+html[data-theme="dark"] .mobile-menu-support-copy strong {
+    color: #F8FAFC;
+}
+
+html[data-theme="dark"] .mobile-menu-support-icon,
+html[data-theme="dark"] .mobile-menu-support-email {
+    color: #D4AF37;
 }
 
 @media screen and (min-width: 769px) {

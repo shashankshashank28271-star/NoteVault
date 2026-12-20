@@ -139,6 +139,95 @@ def get_notes_for_uploader(email):
     }
 
 
+def get_active_note_records():
+    """Return the shared active-upload catalog stored in Supabase."""
+    return _cached_public_read(
+        ("active-note-records",),
+        45,
+        _load_active_note_records,
+    )
+
+
+def _note_upload_activity_index():
+    return _cached_public_read(
+        ("note-upload-activity-index",),
+        45,
+        _load_note_upload_activity_index,
+    )
+
+
+def _load_note_upload_activity_index():
+    activity_by_note_id = {}
+    offset = 0
+    try:
+        client = _client()
+        while True:
+            rows = _data(
+                client.table("note_activity_logs")
+                .select(
+                    "note_id,note_title,subject_code,branch,semester,module,"
+                    "file_path,file_url,user_id,user_name,user_email,action,status"
+                )
+                .eq("action", "UPLOADED")
+                .range(offset, offset + PAGE_SIZE - 1)
+                .execute()
+            )
+            for row in rows:
+                try:
+                    note_id = int(row.get("note_id"))
+                except (TypeError, ValueError):
+                    continue
+                if note_id > 0:
+                    activity_by_note_id[note_id] = row
+            if len(rows) < PAGE_SIZE:
+                break
+            offset += PAGE_SIZE
+    except Exception:
+        logger.warning(
+            "Could not load note upload activity metadata; using the note AI catalog fields.",
+            exc_info=True,
+        )
+    return activity_by_note_id
+
+
+def _load_active_note_records():
+    records = []
+    offset = 0
+    client = _client()
+    activity_by_note_id = _note_upload_activity_index()
+    while True:
+        rows = _data(
+            client.table(TABLE_NAME)
+            .select(
+                "note_id,title,storage_path,file_name,content_type,file_hash,"
+                "uploader_name,uploader_email,is_active"
+            )
+            .eq("is_active", True)
+            .range(offset, offset + PAGE_SIZE - 1)
+            .execute()
+        )
+        for row in rows:
+            try:
+                note_id = int(row.get("note_id"))
+            except (TypeError, ValueError):
+                logger.warning("Skipped an active upload record without a valid note ID.")
+                continue
+            storage_path = str(row.get("storage_path") or "").strip()
+            if note_id < 1 or not storage_path.startswith("notes/"):
+                logger.warning("Skipped an active upload record without a valid storage path.")
+                continue
+            records.append({
+                **row,
+                "note_id": note_id,
+                "activity": activity_by_note_id.get(note_id, {}),
+            })
+        if len(rows) < PAGE_SIZE:
+            break
+        offset += PAGE_SIZE
+
+    return sorted(records, key=lambda record: record["note_id"], reverse=True)
+
+
 def count_active_notes():
     """Count distinct valid notes in the active Supabase catalog."""
     return _cached_public_read(
@@ -242,7 +331,9 @@ def get_note_record(note_id):
         _client()
         .table(TABLE_NAME)
         .select(
-            "note_id,file_hash,extracted_text,summary_text,flashcards_json,is_active"
+            "note_id,title,file_hash,storage_path,file_name,content_type,"
+            "uploader_name,uploader_email,extracted_text,summary_text,"
+            "flashcards_json,is_active"
         )
         .eq("note_id", note_id)
         .eq("is_active", True)
@@ -254,6 +345,12 @@ def get_note_record(note_id):
 
     # CONTROLS: Stores the record value for the get note record workflow.
     record = rows[0]
+    try:
+        note_id = int(record.get("note_id"))
+    except (TypeError, ValueError):
+        note_id = 0
+    if note_id > 0:
+        record["activity"] = _note_upload_activity_index().get(note_id, {})
     if not record.get("summary_text") or not record.get("flashcards_json"):
         # CONTROLS: Stores the cached value for the get note record workflow.
         file_hash = record.get("file_hash")
