@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Users & Activity · NoteVault{% endblock %}
+
+{% block content %}
+<section class="admin-activity-page">
+    <header class="admin-activity-header">
+        <div>
+            <span class="admin-activity-eyebrow">ADMINISTRATION</span>
+            <h1>Users &amp; Activity</h1>
+            <p>Registered NoteVault accounts and their recent activity.</p>
+        </div>
+        <span class="admin-activity-count">{{ users|length }} users</span>
+    </header>
+
+    <div class="admin-activity-table-wrap">
+        <table class="admin-activity-table">
+            <thead>
+                <tr>
+                    <th scope="col">User ID</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Last Active / Login</th>
+                    <th scope="col">Actions Count</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for account in users %}
+                    {% set activity_url = url_for("admin_activity_detail", user_id=account.user_id) %}
+                    <tr>
+                        <td><a class="admin-activity-id" href="{{ activity_url }}">{{ account.user_id }}</a></td>
+                        <td><a class="admin-activity-name" href="{{ activity_url }}">{{ account.full_name }}</a></td>
+                        <td>{{ account.email }}</td>
+                        <td>
+                            <span class="admin-role-badge{% if account.role == 'teacher' %} is-teacher{% endif %}">
+                                {{ account.role|title }}
+                            </span>
+                        </td>
+                        <td>{{ account.last_active or "Never" }}</td>
+                        <td><span class="admin-action-count">{{ account.actions_count }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td class="admin-activity-empty" colspan="6">No registered users were found.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

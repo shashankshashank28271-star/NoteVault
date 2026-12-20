@@ -28,6 +28,7 @@ from flask import (
     abort,
     flash,
     g,
+    has_request_context,
     jsonify,
     redirect,
     render_template,
@@ -37,6 +38,7 @@ from flask import (
     url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import case, func, or_
@@ -90,6 +92,7 @@ from services.auth_service import (
     verify_email_token,
 )
 from services.note_repository import (
+    count_active_notes,
     get_note_record,
     get_notes_for_uploader,
     insert_note_record,
@@ -117,6 +120,8 @@ from services.moderation_service import (
 from services.storage_service import (
     MAX_AVATAR_FILE_SIZE_BYTES,
     MAX_UPLOAD_SIZE_BYTES,
+    MAX_UPLOAD_SIZE_ERROR_MESSAGE,
+    _service_role_client as supabase_admin_client,
     create_community_image_url,
     create_note_upload_url,
     create_pdf_url,
@@ -232,6 +237,16 @@ app.config.update(
 )
 
 db.init_app(app)
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def handle_request_entity_too_large(error):
+    if request.path == "/upload":
+        flash(MAX_UPLOAD_SIZE_ERROR_MESSAGE, "error")
+        return redirect(url_for("upload_note"))
+    if request.path == "/api/upload-url":
+        return jsonify({"error": MAX_UPLOAD_SIZE_ERROR_MESSAGE}), 413
+    return error
 
 # CONTROLS: Stores the rate limit lock value for this module.
 _RATE_LIMIT_LOCK = Lock()
@@ -691,6 +706,100 @@ def get_current_user():
     # CONTROLS: Stores the current user loaded value for the get current user workflow.
     g._current_user_loaded = True
     return user
+
+
+def _activity_user_value(user, name):
+    if isinstance(user, dict):
+        return user.get(name)
+    return getattr(user, name, None) if user is not None else None
+
+
+def log_user_activity(user, action, details=""):
+    """Best-effort activity logging that never interrupts the user request."""
+    try:
+        session_user_id = session.get("user_id") if has_request_context() else None
+        user_id = (
+            _activity_user_value(user, "auth_user_id")
+            or _activity_user_value(user, "user_id")
+            or session_user_id
+            or _activity_user_value(user, "id")
+        )
+        email = str(
+            _activity_user_value(user, "email")
+            or (session.get("email") if has_request_context() else "")
+            or ""
+        ).strip().lower()[:120]
+        if not user_id or not email:
+            app.logger.warning(
+                "Skipped user activity logging for %s because identity is incomplete",
+                str(action)[:80],
+            )
+            return
+
+        role = str(
+            _activity_user_value(user, "role")
+            or (session.get("role") if has_request_context() else "")
+            or "student"
+        ).strip().lower()
+        if role not in {"student", "teacher"}:
+            role = "student"
+        user_name = str(
+            _activity_user_value(user, "full_name")
+            or _activity_user_value(user, "user_name")
+            or _activity_user_value(user, "name")
+            or (session.get("full_name") if has_request_context() else "")
+            or ""
+        ).strip()[:100]
+        activity = {
+            "user_id": str(user_id),
+            "user_email": email,
+            "user_name": user_name,
+            "role": role,
+            "action": str(action or "").strip().lower()[:80],
+            "details": str(details or "").strip()[:500],
+        }
+        supabase_admin_client().table("user_activity").insert(activity).execute()
+    except Exception:
+        app.logger.exception(
+            "Could not log user activity for action %s",
+            str(action or "")[:80],
+        )
+
+
+ACTIVITY_ADMIN_EMAIL = "shashankshashank28271@gmail.com"
+ACTIVITY_QUERY_PAGE_SIZE = 1000
+
+
+def _fetch_supabase_rows(table_name, columns, user_id=None, order_by=None):
+    rows = []
+    offset = 0
+    while True:
+        query = supabase_admin_client().table(table_name).select(columns)
+        if user_id is not None:
+            query = query.eq("user_id", str(user_id))
+        if order_by:
+            query = query.order(order_by, desc=True)
+        page = query.range(
+            offset,
+            offset + ACTIVITY_QUERY_PAGE_SIZE - 1,
+        ).execute()
+        page_rows = getattr(page, "data", None)
+        if not isinstance(page_rows, list):
+            raise TypeError(f"Supabase returned invalid {table_name} rows")
+        rows.extend(page_rows)
+        if len(page_rows) < ACTIVITY_QUERY_PAGE_SIZE:
+            break
+        offset += ACTIVITY_QUERY_PAGE_SIZE
+    return rows
+
+
+def _require_activity_admin():
+    user = get_current_user()
+    email = str(
+        _activity_user_value(user, "email") or session.get("email") or ""
+    ).strip().casefold()
+    if email != ACTIVITY_ADMIN_EMAIL:
+        abort(403)
 
 
 # CONTROLS: Check the signed Flask session without resolving the local user record.
@@ -2109,13 +2218,24 @@ def complete_supabase_auth(auth_user, auth_session, expected_role=None):
             profile,
             full_name,
         )
-        return set_signed_identity_cookies(
+        response = set_signed_identity_cookies(
             response,
             user_id,
             email,
             full_name,
             gender=saved_gender,
         )
+        log_user_activity(
+            {
+                "user_id": user_id,
+                "email": email,
+                "full_name": full_name,
+                "role": saved_role,
+            },
+            "login",
+            "Authenticated sign-in",
+        )
+        return response
 
 
     # CONTROLS: Stores the student display name for the complete supabase auth workflow.
@@ -2133,13 +2253,24 @@ def complete_supabase_auth(auth_user, auth_session, expected_role=None):
         saved_role,
         user_metadata,
     )
-    return set_signed_identity_cookies(
+    response = set_signed_identity_cookies(
         redirect(url_for("onboarding")),
         user_id,
         email,
         full_name,
         gender=saved_gender,
     )
+    log_user_activity(
+        {
+            "user_id": user_id,
+            "email": email,
+            "full_name": full_name,
+            "role": saved_role,
+        },
+        "login",
+        "Authenticated sign-in; onboarding required",
+    )
+    return response
 
 
 # CONTROLS: Checks that a new password meets the account-registration rules.
@@ -2259,6 +2390,7 @@ def login():
                         designation=local_user.designation,
                         gender=local_user.gender,
                     )
+                    log_user_activity(local_user, "login", "Local sign-in")
                     return response
                 flash("Invalid email or password. Please try again.", "error")
                 return render_template("login.html", auth_view="signin")
@@ -2812,6 +2944,16 @@ def onboarding():
 def logout():
     """Logout current user."""
     user_id = str(session.get("user_id") or "")
+    if user_id and session.get("email"):
+        log_user_activity(
+            {
+                "user_id": user_id,
+                "email": session.get("email"),
+                "full_name": session.get("full_name"),
+                "role": session.get("role", "student"),
+            },
+            "logout",
+        )
     active_token = session.get("device_session_token")
     if user_id and active_token and not user_id.isdecimal():
         try:
@@ -3073,20 +3215,29 @@ def dashboard():
     my_uploads_count = 0
     available_notes_count = 0
     try:
-        available_notes_count = Note.query.filter_by(is_verified=True).count()
+        available_notes_count = count_active_notes()
     except Exception as exc:
         app.logger.exception(
-            "Could not load available dashboard notes (%s)",
+            "Could not load available Supabase dashboard notes (%s)",
             type(exc).__name__,
         )
         db.session.rollback()
 
+    if dashboard_user["email"]:
+        try:
+            # Use the same normalized active uploader index as Top Contributors.
+            my_uploads_count = len(
+                get_notes_for_uploader(dashboard_user["email"])["note_ids"]
+            )
+        except Exception as exc:
+            app.logger.exception(
+                "Could not load the user's active dashboard upload count (%s)",
+                type(exc).__name__,
+            )
+            db.session.rollback()
+
     if user is not None and dashboard_user["id"] is not None:
         try:
-            # CONTROLS: Stores the my uploads count value for the dashboard workflow.
-            my_uploads_count = Note.query.filter_by(
-                user_id=dashboard_user["id"]
-            ).count()
             # CONTROLS: Stores the my notes value for the dashboard workflow.
             my_notes = (
                 Note.query.filter_by(user_id=dashboard_user["id"])
@@ -3182,6 +3333,109 @@ def dashboard():
         dashboard_announcements=dashboard_announcements,
         teacher_stats=teacher_stats,
         branches=BRANCHES_DATA,
+    )
+
+
+@app.route("/admin/activity")
+@login_required
+def admin_activity():
+    _require_activity_admin()
+    try:
+        profiles = _fetch_supabase_rows(
+            "user_profiles",
+            "user_id,full_name,email,role",
+        )
+        activities = _fetch_supabase_rows(
+            "user_activity",
+            "user_id,created_at",
+            order_by="created_at",
+        )
+    except Exception as exc:
+        app.logger.exception(
+            "Could not load the admin user activity page (%s)",
+            type(exc).__name__,
+        )
+        return "User activity is temporarily unavailable.", 503
+
+    activity_summary = {}
+    for activity in activities:
+        user_id = str(activity.get("user_id") or "")
+        if not user_id:
+            continue
+        summary = activity_summary.setdefault(
+            user_id,
+            {"count": 0, "last_active": activity.get("created_at")},
+        )
+        summary["count"] += 1
+
+    users = []
+    for profile in profiles:
+        user_id = str(profile.get("user_id") or "")
+        summary = activity_summary.get(user_id, {})
+        users.append({
+            "user_id": user_id,
+            "full_name": str(profile.get("full_name") or "Unnamed user"),
+            "email": str(profile.get("email") or ""),
+            "role": (
+                "teacher"
+                if str(profile.get("role") or "").strip().casefold() == "teacher"
+                else "student"
+            ),
+            "last_active": summary.get("last_active"),
+            "actions_count": summary.get("count", 0),
+        })
+    users.sort(key=lambda item: (item["full_name"].casefold(), item["email"].casefold()))
+    return render_template("admin_activity.html", users=users)
+
+
+@app.route("/admin/activity/<user_id>")
+@login_required
+def admin_activity_detail(user_id):
+    _require_activity_admin()
+    try:
+        normalized_user_id = str(uuid.UUID(user_id))
+    except (AttributeError, TypeError, ValueError):
+        abort(404)
+
+    try:
+        profiles = _fetch_supabase_rows(
+            "user_profiles",
+            "user_id,full_name,email,role",
+            user_id=normalized_user_id,
+        )
+        activities = _fetch_supabase_rows(
+            "user_activity",
+            "id,user_id,user_email,user_name,role,action,details,created_at",
+            user_id=normalized_user_id,
+            order_by="created_at",
+        )
+    except Exception as exc:
+        app.logger.exception(
+            "Could not load activity for user %s (%s)",
+            normalized_user_id,
+            type(exc).__name__,
+        )
+        return "User activity is temporarily unavailable.", 503
+
+    if not profiles:
+        abort(404)
+    profile = profiles[0]
+    for activity in activities:
+        activity["action_label"] = (
+            str(activity.get("action") or "activity")
+            .replace("_", " ")
+            .strip()
+            .title()
+        )
+        activity["role_label"] = (
+            "Teacher"
+            if str(activity.get("role") or "").strip().casefold() == "teacher"
+            else "Student"
+        )
+    return render_template(
+        "admin_activity_detail.html",
+        user=profile,
+        activities=activities,
     )
 
 
@@ -3885,9 +4139,7 @@ def upload_url():
     if file_size < 1:
         return jsonify({"error": "The uploaded document size is invalid."}), 400
     if file_size > MAX_FILE_SIZE_BYTES:
-        return jsonify({
-            "error": "The uploaded document exceeds the 20 MB size limit."
-        }), 400
+        return jsonify({"error": MAX_UPLOAD_SIZE_ERROR_MESSAGE}), 400
     try:
         # CONTROLS: Stores the upload details value for the upload url workflow.
         upload_details = create_note_upload_url(file_name, file_size)
@@ -3953,6 +4205,15 @@ def upload_note():
             return render_upload_form(), 429, {
                 "Retry-After": str(retry_after)
             }
+
+        uploaded_file = request.files.get("file")
+        if uploaded_file and uploaded_file.filename:
+            uploaded_file.stream.seek(0, os.SEEK_END)
+            uploaded_file_size = uploaded_file.stream.tell()
+            uploaded_file.stream.seek(0)
+            if uploaded_file_size > MAX_FILE_SIZE_BYTES:
+                flash(MAX_UPLOAD_SIZE_ERROR_MESSAGE, "error")
+                return redirect(url_for("upload_note"))
 
         # CONTROLS: Stores the title value for the upload note workflow.
         title = request.form.get("title", "").strip()
@@ -4099,6 +4360,12 @@ def upload_note():
                 delete_pdf(storage_path)
             except Exception:
                 app.logger.exception("Could not remove an invalid Supabase upload")
+            if (
+                isinstance(error, ValueError)
+                and str(error) == MAX_UPLOAD_SIZE_ERROR_MESSAGE
+            ):
+                flash(MAX_UPLOAD_SIZE_ERROR_MESSAGE, "error")
+                return redirect(url_for("upload_note"))
             flash(
                 "Could not verify the document in Supabase Storage: "
                 f"{storage_error_reason(error)}. Please upload it again.",
@@ -4150,6 +4417,7 @@ def upload_note():
                 # CONTROLS: Stores the fulfilled note id value for the upload note workflow.
                 request_data.fulfilled_note_id = note.id
             db.session.commit()
+            log_user_activity(current_user, "upload_note", note.title)
             log_note_activity("UPLOADED", note, current_user)
 
             flash("Document uploaded successfully!", "success")
@@ -4227,6 +4495,7 @@ def delete_note(note_id):
             request_data.fulfilled_note_id = None
         db.session.delete(note)
         db.session.commit()
+        log_user_activity(current_user, "delete_note", getattr(note, "title", ""))
     except Exception:
         db.session.rollback()
         if remote_deactivated:
@@ -4844,10 +5113,6 @@ def syllabus():
             for catalog_subject in semester_subjects:
                 catalog_subjects.setdefault(catalog_subject["code"], catalog_subject)
     total_subject_count = len(catalog_subjects)
-    total_module_count = sum(
-        len(catalog_subject.get("modules", []))
-        for catalog_subject in catalog_subjects.values()
-    )
     # CONTROLS: Stores the subject choices value for the syllabus workflow.
     subject_choices = (
         subject_choices_for(subject_catalog, selected_branch, selected_semester)
@@ -4897,8 +5162,6 @@ def syllabus():
             # CONTROLS: Stores the syllabus details by subject value for the syllabus workflow.
             syllabus_details_by_subject = {}
 
-    # CONTROLS: Stores the progress by subject value for the syllabus workflow.
-    progress_by_subject = {}
     # CONTROLS: Stores the subject code display value for the syllabus workflow.
     subject_code_display = {
         subject.id: base_subject_code(subject.code, subject.branch_code)
@@ -4916,29 +5179,11 @@ def syllabus():
                 for row in progress_rows
                 if row.completed
             }
-            for subject in subjects:
-                # CONTROLS: Stores the subject progress value for the syllabus workflow.
-                subject_progress = [
-                    (subject.code, f"Module {module.module_number}")
-                    in completed_modules
-                    for module in modules_by_subject.get(subject.id, [])
-                ]
-                # CONTROLS: Stores the stored value value for the syllabus workflow.
-                progress_by_subject[subject.id] = {
-                    "completed": sum(subject_progress),
-                    "total": len(subject_progress),
-                    "percent": round(
-                        sum(subject_progress) * 100 / len(subject_progress)
-                    )
-                    if subject_progress else 0,
-                }
         except Exception:
             app.logger.exception("Could not load Syllabus progress")
             db.session.rollback()
             # CONTROLS: Stores the completed modules value for the syllabus workflow.
             completed_modules = set()
-            # CONTROLS: Stores the progress by subject value for the syllabus workflow.
-            progress_by_subject = {}
 
     # CONTROLS: Stores the cacheable value for the syllabus workflow.
     cacheable = (
@@ -4963,9 +5208,7 @@ def syllabus():
         syllabus_details_by_subject=syllabus_details_by_subject,
         subject_code_display=subject_code_display,
         completed_modules=completed_modules,
-        progress_by_subject=progress_by_subject,
         total_subject_count=total_subject_count,
-        total_module_count=total_module_count,
     ))
     if cacheable:
         # CONTROLS: Stores the cache control value for the syllabus workflow.
@@ -5275,7 +5518,7 @@ def community_rate_limit_response(user, publishing=False):
 @app.route("/community")
 @login_required
 def community():
-    """Render the authenticated user's locked branch community feed."""
+    """Render the authenticated user's cross-branch community feed."""
     try:
         # CONTROLS: Stores the user value for the community workflow.
         user = get_current_user()
@@ -5288,13 +5531,11 @@ def community():
         return redirect(url_for("login"))
     # CONTROLS: Stores the selected academic branch code for the community workflow.
     branch_code = community_branch_for_user(user)
-    if not branch_code:
-        return redirect(url_for("onboarding"))
 
     try:
         # CONTROLS: Stores the posts value for the community workflow.
         posts = (
-            CommunityPost.query.filter_by(branch_code=branch_code)
+            CommunityPost.query
             .options(
                 load_only(
                     CommunityPost.id,
@@ -5351,7 +5592,6 @@ def community():
                 )
                 .filter(
                     CommunityLike.user_id == user.id,
-                    CommunityPost.branch_code == branch_code,
                     CommunityPost.id.in_([post.id for post in posts]),
                 )
                 .all()
@@ -5375,7 +5615,7 @@ def community():
         "community.html",
         posts=posts,
         liked_post_ids=liked_post_ids,
-        current_branch=branch_code,
+        current_branch=branch_code or "",
         active_tab="latest" if request.args.get("tab") == "latest" else "home",
         max_content_length=MAX_CONTENT_LENGTH,
     )
@@ -5466,6 +5706,7 @@ def community_create_post():
                 app.logger.exception("Could not clean up an unreferenced Community image")
         app.logger.exception("Could not save a Community post")
         return "Your post could not be saved. Please try again.", 500
+    log_user_activity(user, "community_post", content.strip()[:240])
     return redirect(url_for("community"))
 
 
@@ -5478,19 +5719,13 @@ def community_create_reply(post_id):
     if not user:
         session.clear()
         return "Please log in to reply.", 401
-    # CONTROLS: Stores the selected academic branch code for the community create reply workflow.
-    branch_code = community_branch_for_user(user)
-    if not branch_code:
-        return redirect(url_for("onboarding"))
     # CONTROLS: Stores the rate limited value for the community create reply workflow.
     rate_limited = community_rate_limit_response(user, publishing=True)
     if rate_limited:
         return rate_limited
 
     # CONTROLS: Stores the post value for the community create reply workflow.
-    post = CommunityPost.query.filter_by(
-        id=post_id, branch_code=branch_code
-    ).first()
+    post = CommunityPost.query.filter_by(id=post_id).first()
     if not post:
         return "That post could not be found.", 404
     # CONTROLS: Stores the content value for the community create reply workflow.
@@ -5525,19 +5760,13 @@ def community_toggle_like(post_id):
     if not user:
         session.clear()
         return "Please log in to react.", 401
-    # CONTROLS: Stores the selected academic branch code for the community toggle like workflow.
-    branch_code = community_branch_for_user(user)
-    if not branch_code:
-        return redirect(url_for("onboarding"))
     # CONTROLS: Stores the rate limited value for the community toggle like workflow.
     rate_limited = community_rate_limit_response(user)
     if rate_limited:
         return rate_limited
 
     # CONTROLS: Stores the post value for the community toggle like workflow.
-    post = CommunityPost.query.filter_by(
-        id=post_id, branch_code=branch_code
-    ).first()
+    post = CommunityPost.query.filter_by(id=post_id).first()
     if not post:
         return "That post could not be found.", 404
     # CONTROLS: Stores the like value for the community toggle like workflow.
@@ -5571,19 +5800,13 @@ def community_edit_post(post_id):
     if not user:
         session.clear()
         return jsonify({"error": "Please log in to edit a post."}), 401
-    # CONTROLS: Stores the selected academic branch code for the community edit post workflow.
-    branch_code = community_branch_for_user(user)
-    if not branch_code:
-        return jsonify({"error": "Complete onboarding before editing a post."}), 403
     # CONTROLS: Stores the rate limited value for the community edit post workflow.
     rate_limited = community_rate_limit_response(user)
     if rate_limited:
         return jsonify({"error": rate_limited[0]}), rate_limited[1], rate_limited[2]
 
     # CONTROLS: Stores the post value for the community edit post workflow.
-    post = CommunityPost.query.filter_by(
-        id=post_id, branch_code=branch_code
-    ).first()
+    post = CommunityPost.query.filter_by(id=post_id).first()
     if not post:
         return jsonify({"error": "That post could not be found."}), 404
     if post.user_id != user.id:
@@ -5620,18 +5843,12 @@ def community_delete_post(post_id):
     if not user:
         session.clear()
         return "Please log in to delete a post.", 401
-    # CONTROLS: Stores the selected academic branch code for the community delete post workflow.
-    branch_code = community_branch_for_user(user)
-    if not branch_code:
-        return redirect(url_for("onboarding"))
     # CONTROLS: Stores the rate limited value for the community delete post workflow.
     rate_limited = community_rate_limit_response(user)
     if rate_limited:
         return rate_limited
     # CONTROLS: Stores the post value for the community delete post workflow.
-    post = CommunityPost.query.filter_by(
-        id=post_id, branch_code=branch_code
-    ).first()
+    post = CommunityPost.query.filter_by(id=post_id).first()
     if not post:
         return "That post could not be found.", 404
     if post.user_id != user.id:

@@ -2,6 +2,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from werkzeug.exceptions import RequestEntityTooLarge
+
 import app as app_module
 
 
@@ -49,8 +51,8 @@ class UploadUiTests(unittest.TestCase):
         self.assertIn(">Knowledge</span>", html)
         self.assertIn("Drag &amp; Drop Your Files Here", html)
         self.assertIn("Upload My Notes", html)
-        self.assertIn("theme.css?v=46", html)
-        self.assertIn("upload-progress-v2", html)
+        self.assertIn("theme.css?v=50", html)
+        self.assertIn("upload-size-v3", html)
         for field in (
             "branch",
             "semester",
@@ -64,9 +66,52 @@ class UploadUiTests(unittest.TestCase):
         ):
             self.assertIn(f'name="{field}"', html)
         self.assertIn('accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"', html)
-        self.assertIn("Maximum 20 MB", html)
+        self.assertIn("Maximum 25 MB", html)
+        self.assertIn("Up to 25 MB", html)
+        self.assertIn(
+            "<strong>⚠ Note:</strong> Maximum file size is 25 MB.",
+            html,
+        )
+        self.assertIn("If any file is larger than 25 MB,", html)
+        self.assertIn("please compress it and upload.", html)
         self.assertIn('data-curriculum-subject-selects', html)
         self.assertIn('id="uploadSuccessState"', html)
+
+    def test_signed_upload_url_rejects_files_over_25_mb(self):
+        user = SimpleNamespace(id=42, full_name="Ada Student", role="student")
+        with app_module.app.app_context():
+            with patch.object(app_module, "get_current_user", return_value=user):
+                response = self.client.post(
+                    "/api/upload-url",
+                    json={
+                        "file_name": "large.pdf",
+                        "file_size": app_module.MAX_FILE_SIZE_BYTES + 1,
+                    },
+                )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.get_json()["error"],
+            "File is larger than 25 MB. Please compress it and upload again.",
+        )
+
+    def test_upload_entity_too_large_redirects_with_friendly_flash(self):
+        self.assertEqual(
+            app_module.app.config["MAX_CONTENT_LENGTH"],
+            25 * 1024 * 1024,
+        )
+        with app_module.app.test_request_context("/upload", method="POST"):
+            response = app_module.app.handle_http_exception(RequestEntityTooLarge())
+
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.headers["Location"], "/upload")
+            self.assertEqual(
+                app_module.session.get("_flashes"),
+                [(
+                    "error",
+                    "File is larger than 25 MB. Please compress it and upload again.",
+                )],
+            )
 
     def test_valid_metadata_submission_inserts_note_and_redirects(self):
         user = SimpleNamespace(
@@ -122,6 +167,7 @@ class UploadUiTests(unittest.TestCase):
                 ),
                 patch.object(app_module, "insert_note_record") as insert_remote_record,
                 patch.object(app_module, "log_note_activity"),
+                patch.object(app_module, "log_user_activity") as log_user_activity,
                 patch.object(app_module.db.session, "add", side_effect=added_notes.append),
                 patch.object(
                     app_module.db.session,
@@ -160,3 +206,8 @@ class UploadUiTests(unittest.TestCase):
             note, user, "Systems fundamentals", cached_content
         )
         commit.assert_called_once()
+        log_user_activity.assert_called_once_with(
+            user,
+            "upload_note",
+            "Systems Fundamentals",
+        )

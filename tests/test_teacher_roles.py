@@ -123,6 +123,7 @@ class TeacherRoleTests(unittest.TestCase):
             }),
             patch.object(app_module, "_local_user_from_profile", return_value=teacher),
             patch.object(app_module, "persist_device_session", return_value=True) as persist_lock,
+            patch.object(app_module, "log_user_activity") as log_activity,
         ):
             response = self.client.post(
                 "/login",
@@ -138,6 +139,16 @@ class TeacherRoleTests(unittest.TestCase):
         persist_lock.assert_called_once()
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["role"], "teacher")
+        log_activity.assert_called_once_with(
+            {
+                "user_id": "teacher-user",
+                "email": "teacher@example.com",
+                "full_name": "Ada Faculty",
+                "role": "teacher",
+            },
+            "login",
+            "Authenticated sign-in",
+        )
 
     def test_google_oauth_restores_teacher_role_from_saved_profile(self):
         auth_response = {
@@ -169,6 +180,7 @@ class TeacherRoleTests(unittest.TestCase):
             }),
             patch.object(app_module, "_local_user_from_profile", return_value=teacher),
             patch.object(app_module, "persist_device_session", return_value=True),
+            patch.object(app_module, "log_user_activity") as log_activity,
         ):
             response = self.client.get("/auth/callback?code=oauth-code")
 
@@ -176,6 +188,16 @@ class TeacherRoleTests(unittest.TestCase):
         self.assertEqual(response.headers["Location"], "/dashboard")
         with self.client.session_transaction() as browser_session:
             self.assertEqual(browser_session["role"], "teacher")
+        log_activity.assert_called_once_with(
+            {
+                "user_id": "teacher-user",
+                "email": "teacher@example.com",
+                "full_name": "Ada Faculty",
+                "role": "teacher",
+            },
+            "login",
+            "Authenticated sign-in",
+        )
 
     def test_signup_passes_selected_teacher_role_to_supabase(self):
         with (
@@ -343,6 +365,7 @@ class TeacherRoleTests(unittest.TestCase):
         self.authenticate()
         note = SimpleNamespace(
             id=24,
+            title="Class notes",
             uploader_role="student",
             user_id=12,
             branch="CSE",
@@ -356,6 +379,7 @@ class TeacherRoleTests(unittest.TestCase):
                 patch.object(app_module.db, "get_or_404", return_value=note),
                 patch.object(app_module, "set_note_active") as set_active,
                 patch.object(app_module, "log_note_activity") as log_activity,
+                patch.object(app_module, "log_user_activity") as log_user_activity,
                 patch.object(app_module.db.session, "delete") as delete,
                 patch.object(app_module.db.session, "commit"),
                 patch.object(app_module, "delete_pdf"),
@@ -369,6 +393,11 @@ class TeacherRoleTests(unittest.TestCase):
             "TEACHER_MODERATED_DELETE",
             note,
             teacher,
+        )
+        log_user_activity.assert_called_once_with(
+            teacher,
+            "delete_note",
+            note.title,
         )
         delete.assert_called_once_with(note)
 
@@ -463,6 +492,7 @@ class TeacherRoleTests(unittest.TestCase):
                 patch.object(app_module, "create_pdf_url", return_value="https://example.test/file.pdf"),
                 patch.object(app_module, "insert_note_record"),
                 patch.object(app_module, "log_note_activity"),
+                patch.object(app_module, "log_user_activity") as log_user_activity,
                 patch.object(app_module.db.session, "add", side_effect=added.append),
                 patch.object(
                     app_module.db.session,
@@ -489,6 +519,11 @@ class TeacherRoleTests(unittest.TestCase):
         self.assertTrue(added[0].is_teacher_verified)
         self.assertTrue(added[0].is_verified)
         self.assertFalse(added[0].is_pinned)
+        log_user_activity.assert_called_once_with(
+            teacher,
+            "upload_note",
+            "Systems notes",
+        )
 
     def test_student_downloads_are_tracked_separately_from_all_downloads(self):
         self.authenticate()

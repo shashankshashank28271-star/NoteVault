@@ -487,7 +487,7 @@
         mindMapSvg.setAttribute("width", "210mm");
         mindMapSvg.setAttribute("height", "297mm");
         mindMapSvg.setAttribute("viewBox", "0 0 840 1188");
-        mindMapSvg.setAttribute("aria-label", `A4 mind map: ${map.title}`);
+        mindMapSvg.setAttribute("aria-label", `Mind map: ${map.title}`);
         mindMapSvg.append(createSvgElement("rect", {
             x: 0, y: 0, width: 840, height: 1188, fill: "#F7F5EE"
         }));
@@ -495,7 +495,7 @@
             x: 18, y: 18, width: 804, height: 1152, rx: 24,
             fill: "none", stroke: "#AEBBC5", "stroke-width": 2
         }));
-        addSvgText(mindMapSvg, "NOTEVAULT  /  A4 STUDY MAP", 420, 58, {
+        addSvgText(mindMapSvg, "NOTEVAULT  /  MIND MAP", 420, 58, {
             fill: "#557187", size: 15, weight: 700, anchor: "middle"
         });
 
@@ -602,7 +602,7 @@
 
     async function downloadMindMap() {
         downloadMindMapButton.disabled = true;
-        status.textContent = "Preparing your A4 PNG...";
+        status.textContent = "Preparing your mind map PNG...";
         setAiLoading(true);
         let objectUrl = "";
         try {
@@ -632,12 +632,12 @@
                 .replace(/[^a-z0-9]+/g, "-")
                 .replace(/^-|-$/g, "");
             link.href = URL.createObjectURL(png);
-            link.download = `${fileName || "notevault-mind-map"}-a4.png`;
+            link.download = `${fileName || "notevault-mind-map"}.png`;
             document.body.append(link);
             link.click();
             link.remove();
             window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-            status.textContent = "A4 mind map downloaded.";
+            status.textContent = "Mind map downloaded.";
         } catch (error) {
             status.textContent = error.message || "Could not download the mind map.";
         } finally {

@@ -269,11 +269,23 @@ class SettingsRouteTests(unittest.TestCase):
 
     def test_logout_clears_the_current_device_token(self):
         with app_module.app.app_context():
-            with patch.object(app_module, "clear_active_session") as clear_session:
+            with (
+                patch.object(app_module, "clear_active_session") as clear_session,
+                patch.object(app_module, "log_user_activity") as log_activity,
+            ):
                 response = self.client.get("/logout")
 
         self.assertEqual(response.status_code, 302)
         clear_session.assert_called_once_with(USER_ID, "current-device-token")
+        log_activity.assert_called_once_with(
+            {
+                "user_id": USER_ID,
+                "email": "ada@example.com",
+                "full_name": "Ada Lovelace",
+                "role": "student",
+            },
+            "logout",
+        )
         with self.client.session_transaction() as browser_session:
             self.assertNotIn("user_id", browser_session)
 

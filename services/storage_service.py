@@ -19,7 +19,10 @@ MAX_AVATAR_FILE_SIZE_BYTES = 2 * 1024 * 1024
 # CONTROLS: Stores the signed url ttl seconds value for this module.
 SIGNED_URL_TTL_SECONDS = 3600
 # CONTROLS: Stores the maximum accepted document size for this module.
-MAX_UPLOAD_SIZE_BYTES = 20 * 1024 * 1024
+MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_SIZE_ERROR_MESSAGE = (
+    "File is larger than 25 MB. Please compress it and upload again."
+)
 # CONTROLS: Stores the pdf signature value for this module.
 PDF_SIGNATURE = b"%PDF-"
 # CONTROLS: Stores the logger value for this module.
@@ -28,6 +31,8 @@ logger = logging.getLogger(__name__)
 _client_lock = Lock()
 # CONTROLS: Stores the admin client value for this module.
 _admin_client = None
+# CONTROLS: Stores the service-role client value for this module.
+_service_role_client_instance = None
 # CONTROLS: Stores the public client value for this module.
 _public_client = None
 # CONTROLS: Stores the notes storage client value for this module.
@@ -86,6 +91,25 @@ def _client():
     return _supabase_client()
 
 
+# CONTROLS: Returns a cached client that requires the Supabase service-role key.
+def _service_role_client():
+    global _service_role_client_instance
+    with _client_lock:
+        if _service_role_client_instance is None:
+            supabase_url = os.getenv("SUPABASE_URL")
+            service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+            if not supabase_url or not service_role_key:
+                raise RuntimeError(
+                    "Supabase service-role access is required for user activity. "
+                    "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
+                )
+            _service_role_client_instance = create_client(
+                supabase_url,
+                service_role_key,
+            )
+        return _service_role_client_instance
+
+
 # CONTROLS: Returns the client used for note-file storage operations.
 def _notes_client():
     global _notes_storage_client
@@ -137,7 +161,7 @@ def create_note_upload_url(file_name, file_size):
     if type(file_size) is not int or file_size < 1:
         raise ValueError("The uploaded document size is invalid.")
     if file_size > MAX_UPLOAD_SIZE_BYTES:
-        raise ValueError("The uploaded document exceeds the 20 MB size limit.")
+        raise ValueError(MAX_UPLOAD_SIZE_ERROR_MESSAGE)
 
     # CONTROLS: Stores the document location in Supabase Storage for the create note upload url workflow.
     storage_path = f"notes/{uuid.uuid4().hex}{extension}"
@@ -294,7 +318,7 @@ def validate_document_signature(file_name, file_bytes):
     if not isinstance(file_bytes, bytes) or not file_bytes:
         raise ValueError("The uploaded document is empty or invalid.")
     if len(file_bytes) > MAX_UPLOAD_SIZE_BYTES:
-        raise ValueError("The uploaded document exceeds the 20 MB size limit.")
+        raise ValueError(MAX_UPLOAD_SIZE_ERROR_MESSAGE)
     if not file_bytes.startswith(allowed_signatures):
         # CONTROLS: Stores the kind value for the validate document signature workflow.
         kind = "PDF" if extension == ".pdf" else "Word document"

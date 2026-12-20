@@ -12,7 +12,7 @@ class DashboardRouteTests(unittest.TestCase):
             browser_session.update(
                 {
                     "user_id": "supabase-user",
-                    "email": "ada@example.com",
+                    "email": "yashas.70195@gmail.com",
                     "local_user_id": 42,
                     "full_name": "Ada Lovelace",
                     "branch": "CV",
@@ -22,9 +22,8 @@ class DashboardRouteTests(unittest.TestCase):
                 }
             )
 
-    def test_dashboard_renders_database_metrics_profile_and_navigation(self):
+    def test_dashboard_stats_use_active_supabase_contributor_catalog(self):
         verified_query = Mock()
-        verified_query.count.return_value = 11
         verified_query.options.return_value = verified_query
         verified_query.order_by.return_value = verified_query
         verified_query.limit.return_value = verified_query
@@ -46,7 +45,6 @@ class DashboardRouteTests(unittest.TestCase):
         verified_query.filter.return_value = verified_query
 
         uploads_query = Mock()
-        uploads_query.count.return_value = 2
         uploads_query.options.return_value = uploads_query
         uploads_query.order_by.return_value = uploads_query
         uploads_query.limit.return_value = uploads_query
@@ -63,8 +61,8 @@ class DashboardRouteTests(unittest.TestCase):
         user = SimpleNamespace(
             id=42,
             auth_user_id="auth-42",
-            full_name="Ada Lovelace",
-            email="ada@example.com",
+            full_name="Yashas",
+            email="yashas.70195@gmail.com",
             branch_code="CV",
             semester=5,
             section="A",
@@ -85,19 +83,28 @@ class DashboardRouteTests(unittest.TestCase):
                 patch.object(
                     app_module,
                     "get_user_profile",
-                    return_value={"avatar_url": "https://example.test/ada.png"},
+                    return_value={"avatar_url": "https://example.test/yashas.png"},
                 ),
                 patch.object(app_module, "contributor_data", return_value=(
                     [{
-                        "name": "Grace Hopper",
-                        "email": "grace@example.com",
-                        "upload_count": 7,
-                        "avatar_url": "https://example.test/grace.png",
+                        "name": "Yashas",
+                        "email": "yashas.70195@gmail.com",
+                        "upload_count": 2,
+                        "avatar_url": "https://example.test/yashas.png",
                     }],
                     None,
                 )),
+                patch.object(
+                    app_module,
+                    "get_notes_for_uploader",
+                    return_value={
+                        "name": "Yashas",
+                        "note_ids": [420, 421],
+                    },
+                ) as uploader_notes,
+                patch.object(app_module, "count_active_notes", return_value=2) as active_note_count,
                 patch.object(app_module, "get_contributor_rating_summaries", return_value={
-                    "grace@example.com": {
+                    "yashas.70195@gmail.com": {
                         "average_rating": 4.8,
                         "rating_count": 12,
                     },
@@ -112,19 +119,28 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertNotIn("FACULTY DASHBOARD", html)
         self.assertNotIn("teacher-announcement-panel", html)
         self.assertNotIn("Verified Student Notes", html)
-        self.assertIn("Hello, <span class=\"dashboard-welcome-name\">Ada Lovelace</span>!", html)
-        self.assertIn("ada@example.com", html)
+        self.assertIn("Hello, <span class=\"dashboard-welcome-name\">Yashas</span>!", html)
+        self.assertIn("yashas.70195@gmail.com", html)
         self.assertIn("CV", html)
         self.assertIn("NoteVault lightning-helmet emblem", html)
         self.assertNotIn("data-gender=", html)
         self.assertNotIn('data-mascot-figure=', html)
         self.assertIn("Semester</small><strong>5</strong>", html)
         self.assertIn("Section</small><strong>A</strong>", html)
-        self.assertIn("https://example.test/ada.png", html)
-        self.assertIn('data-dashboard-counter="11"', html)
+        self.assertIn("https://example.test/yashas.png", html)
         self.assertIn('data-dashboard-counter="2"', html)
         self.assertIn('data-dashboard-counter="17"', html)
         self.assertIn('data-dashboard-counter="8"', html)
+        self.assertRegex(
+            html,
+            r'data-dashboard-counter="2"[^>]*>\s*2</span>\s*<strong>My Uploads</strong>',
+        )
+        self.assertRegex(
+            html,
+            r'data-dashboard-counter="2"[^>]*>\s*2</span>\s*<strong>Available Notes</strong>',
+        )
+        uploader_notes.assert_called_once_with("yashas.70195@gmail.com")
+        active_note_count.assert_called_once_with()
         self.assertIn("Total Uploads", html)
         self.assertIn("AI-Ready Notes", html)
         self.assertNotIn("Syllabus Modules", html)
@@ -143,12 +159,12 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn('data-ai-action="flashcards"', html)
         self.assertIn('data-ai-action="ask"', html)
         self.assertIn('data-ai-action="mind-map"', html)
-        self.assertIn("Grace Hopper", html)
-        self.assertIn("7 Notes Uploaded", html)
+        self.assertIn("Yashas", html)
+        self.assertIn("2 Notes Uploaded", html)
         self.assertIn("4.8 ★", html)
         self.assertIn("(12)", html)
         self.assertIn("View Notes", html)
-        self.assertIn("/notes?uploader=grace@example.com", html)
+        self.assertIn("/notes?uploader=yashas.70195@gmail.com", html)
         for href in (
             'href="/upload"',
             'href="#dashboard-overview"',
@@ -175,5 +191,5 @@ class DashboardRouteTests(unittest.TestCase):
         verified_query.limit.assert_not_called()
         verified_query.filter.assert_called_once()
         note_query.filter_by.assert_has_calls(
-            [call(is_verified=True), call(is_verified=True), call(user_id=42), call(user_id=42)]
+            [call(is_verified=True), call(user_id=42)]
         )

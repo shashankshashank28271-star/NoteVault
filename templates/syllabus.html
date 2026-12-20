@@ -7,7 +7,6 @@
 {% block title %}RRCE Syllabus | NoteVault{% endblock %}
 
 {% block content %}
-{% set completed_total = completed_modules|length %}
 <section class="syllabus-section syllabus-experience">
     <div class="syllabus-ambient-shape syllabus-ambient-shape-one" aria-hidden="true"></div>
     <div class="syllabus-ambient-shape syllabus-ambient-shape-two" aria-hidden="true"></div>
@@ -53,7 +52,6 @@
         </div>
     </header>
 
-    {% set total_modules = total_module_count|default(0, true)|int %}
     <section class="syllabus-overview-grid" aria-label="Syllabus overview">
         <article class="syllabus-overview-card">
             <span class="syllabus-overview-icon" aria-hidden="true">
@@ -79,90 +77,6 @@
             <strong>Total Subjects</strong>
             <small>Distinct subjects in the RRCE catalog</small>
         </article>
-        <article class="syllabus-overview-card">
-            <span class="syllabus-overview-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none">
-                    <path d="M4 4h16v16H4zM8 8h8m-8 4h8m-8 4h5"
-                          stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-            </span>
-            <span class="syllabus-overview-value" data-syllabus-counter="{{ total_modules }}">0</span>
-            <strong>Total Modules</strong>
-            <small>Modules listed in the curriculum catalog</small>
-        </article>
-        <article class="syllabus-overview-card syllabus-overview-card-progress">
-            <span class="syllabus-overview-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none">
-                    <path d="M5 12.5 9.5 17 19 7.5" stroke="currentColor" stroke-width="2"
-                          stroke-linecap="round" stroke-linejoin="round"/>
-                    <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/>
-                </svg>
-            </span>
-            {% if user %}
-                <span class="syllabus-overview-value" data-syllabus-completed-total>{{ completed_total }}</span>
-                <strong>Completed Modules</strong>
-                <small>Your saved syllabus progress</small>
-            {% else %}
-                <span class="syllabus-overview-value syllabus-overview-signin">—</span>
-                <strong>Completed Modules</strong>
-                <small>Sign in to track your progress</small>
-            {% endif %}
-        </article>
-    </section>
-
-    <section class="syllabus-progress-panel" aria-label="Academic progress">
-        <div class="syllabus-progress-intro">
-            <span class="syllabus-section-kicker">YOUR LEARNING PATH</span>
-            <h2>Academic progress</h2>
-            <p>Progress is saved to your NoteVault profile as you complete modules.</p>
-        </div>
-        {% if user and selection_complete and subjects %}
-            {% for subject in subjects %}
-                {% set subject_progress = progress_by_subject.get(subject.id, {}) %}
-                {% set progress_completed = subject_progress.get('completed', 0)|int %}
-                {% set progress_total = subject_progress.get('total', 0)|int %}
-                {% set progress_percent = subject_progress.get('percent', 0)|int %}
-                {% set remaining_modules = progress_total - progress_completed %}
-                <div class="syllabus-progress-summary" data-subject-progress
-                     data-subject-code="{{ subject.code }}" data-total="{{ progress_total }}"
-                     data-completed="{{ progress_completed }}">
-                    <div class="syllabus-progress-ring" aria-hidden="true">
-                        <svg viewBox="0 0 100 100">
-                            <circle class="syllabus-progress-ring-track" cx="50" cy="50" r="39"></circle>
-                            <circle class="syllabus-progress-ring-fill" data-progress-ring-fill
-                                    cx="50" cy="50" r="39" stroke-dasharray="245.04"
-                                    stroke-dashoffset="{{ 245.04 * (1 - progress_percent / 100) }}"></circle>
-                        </svg>
-                        <span><strong data-progress-percent>{{ progress_percent }}%</strong><small>complete</small></span>
-                    </div>
-                    <div class="syllabus-progress-details">
-                        <div class="syllabus-progress-counts">
-                            <span><strong data-progress-completed>{{ progress_completed }}</strong> completed</span>
-                            <span><strong data-progress-remaining>{{ remaining_modules }}</strong> remaining</span>
-                            <span><strong data-progress-total>{{ progress_total }}</strong> total modules</span>
-                        </div>
-                        <div class="syllabus-progress-track" role="progressbar"
-                             aria-label="{{ subject.name }} module completion"
-                             aria-valuemin="0" aria-valuemax="{{ progress_total }}"
-                             aria-valuenow="{{ progress_completed }}"
-                             aria-valuetext="{{ progress_percent }}% completed">
-                            <span data-progress-bar-fill style="width: {{ progress_percent }}%"></span>
-                        </div>
-                        <p>{{ subject.name }} <span>·</span> {{ selected_semester }}</p>
-                    </div>
-                </div>
-            {% endfor %}
-        {% elif user %}
-            <div class="syllabus-progress-empty">
-                <span aria-hidden="true">◎</span>
-                <p>Select a department, semester, and subject to see your saved module progress.</p>
-            </div>
-        {% else %}
-            <div class="syllabus-progress-empty">
-                <span aria-hidden="true">◎</span>
-                <p>Sign in to save module completions and track your academic progress.</p>
-            </div>
-        {% endif %}
     </section>
 
     <form method="GET" action="{{ url_for('syllabus') }}"
@@ -244,10 +158,6 @@
         {% elif subjects %}
             {% for subject in subjects %}
                 {% set subject_modules = modules_by_subject.get(subject.id, []) %}
-                {% set subject_progress = progress_by_subject.get(subject.id, {}) %}
-                {% set progress_completed = subject_progress.get('completed', 0)|int %}
-                {% set progress_total = subject_progress.get('total', 0)|int %}
-                {% set progress_percent = subject_progress.get('percent', 0)|int %}
                 <details class="syllabus-card tracker-subject-card" open>
                     <summary class="syllabus-card-header tracker-subject-summary">
                         <span class="syllabus-subject-mark" aria-hidden="true">
@@ -384,5 +294,5 @@
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
 <script src="{{ url_for('static', filename='js/curriculum_selects.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/syllabus.js', v='progress-v1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/syllabus.js', v='module-completion-v2') }}" defer></script>
 {% endblock %}

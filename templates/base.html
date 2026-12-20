@@ -33,7 +33,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/theme.css', v='46') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='50') }}">
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/microinteractions.css', v='5') }}">
 
@@ -334,7 +334,7 @@
                 <button class="note-ai-trigger" type="button" data-ai-action="ask"
                         data-note-id="" data-note-title="">Ask AI</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
-                        data-note-id="" data-note-title="">A4 Mind Map</button>
+                        data-note-id="" data-note-title="">Mind Map</button>
             </nav>
             <p id="noteAiStatus" class="reader-status note-ai-status"
                role="status" aria-live="polite"></p>
@@ -352,18 +352,18 @@
                 </div>
             </section>
             <section id="noteAiMindMapPanel" class="note-ai-panel" hidden>
-                <h3>A4 Mind Map</h3>
+                <h3>Mind Map</h3>
                 <div class="note-ai-mind-map-actions">
                     <button id="downloadNoteAiMindMap" class="primary-btn" type="button" disabled>
-                        Download A4 Mind Map
+                        Download Mind Map
                     </button>
                     <button id="printNoteAiMindMap" class="secondary-btn" type="button" disabled>
-                        Print A4
+                        Print Mind Map
                     </button>
                 </div>
                 <div class="note-ai-mind-map-wrap">
                     <svg id="noteAiMindMap" class="note-ai-mind-map" role="img"
-                         aria-label="A4 mind map for this note" viewBox="0 0 840 1188"></svg>
+                         aria-label="Mind map for this note" viewBox="0 0 840 1188"></svg>
                 </div>
             </section>
             <!-- CONTROLS: Section content on the all NoteVault pages. -->
@@ -418,7 +418,7 @@
 
     {% block extra_js %}{% endblock %}
     <script src="{{ url_for('static', filename='js/note_ratings.js', v='2') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/note_ai.js', v='6') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/note_ai.js', v='7') }}" defer></script>
     <script src="{{ url_for('static', filename='js/microinteractions.js', v='2') }}" defer></script>
     <script>
     (() => {

@@ -18,36 +18,35 @@ class NoteRepositoryContributorTests(unittest.TestCase):
         self.query.in_.return_value = self.query
         self.query.range.return_value = self.query
 
-    def test_contributor_filter_matches_trimmed_case_insensitive_email_exactly(self):
+    def test_uploader_lookup_reuses_exact_trimmed_case_insensitive_leaderboard_match(self):
         self.query.execute.return_value = SimpleNamespace(data=[
             {
                 "note_id": 41,
-                "uploader_name": "Vedanth",
+                "uploader_name": "Yashas",
                 "uploader_email": " VEDANTH@Example.edu ",
             },
             {
                 "note_id": 42,
-                "uploader_name": "Vedanth",
-                "uploader_email": "vedanth@example.edu",
+                "uploader_name": "Yashas",
+                "uploader_email": "yashas.70195@gmail.com",
             },
             {
                 "note_id": 43,
-                "uploader_name": "Another uploader",
-                "uploader_email": "not-vedanth@example.edu",
+                "uploader_name": "Yashas",
+                "uploader_email": " YASHAS.70195@GMAIL.COM ",
             },
         ])
 
         with patch.object(note_repository, "_client", return_value=self.client):
-            result = note_repository.get_notes_for_uploader(" VEDANTH@Example.edu ")
+            result = note_repository.get_notes_for_uploader(
+                " yashas.70195@gmail.com "
+            )
 
-        self.assertEqual(result, {"name": "Vedanth", "note_ids": [41, 42]})
+        self.assertEqual(result, {"name": "Yashas", "note_ids": [42, 43]})
         self.query.select.assert_called_once_with(
             "note_id,uploader_name,uploader_email"
         )
-        self.query.ilike.assert_called_once_with(
-            "uploader_email",
-            "%vedanth@example.edu%",
-        )
+        self.query.ilike.assert_not_called()
         self.assertEqual(
             [call.args for call in self.query.eq.call_args_list],
             [("is_active", True)],
@@ -175,6 +174,22 @@ class NoteRepositoryContributorTests(unittest.TestCase):
                 },
             ],
         )
+        self.query.eq.assert_called_once_with("is_active", True)
+
+    def test_active_note_count_includes_available_notes_without_uploader_identity(self):
+        self.query.execute.return_value = SimpleNamespace(data=[
+            {"note_id": 41},
+            {"note_id": 42},
+            {"note_id": 42},
+            {"note_id": None},
+        ])
+
+        with patch.object(note_repository, "_client", return_value=self.client):
+            result = note_repository.count_active_notes()
+
+        self.assertEqual(result, 2)
+        self.client.table.assert_called_once_with("note_ai_cache")
+        self.query.select.assert_called_once_with("note_id")
         self.query.eq.assert_called_once_with("is_active", True)
 
     def test_leaderboard_includes_profile_avatar_urls(self):

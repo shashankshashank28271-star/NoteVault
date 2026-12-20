@@ -244,12 +244,12 @@
                     <span class="upload-section-number">03</span>
                     <div>
                         <h3>Your document</h3>
-                        <p>PDF or DOCX · Maximum 20 MB · Securely uploaded to Supabase Storage</p>
+                        <p>PDF or DOCX · Maximum 25 MB · Securely uploaded to Supabase Storage</p>
                     </div>
                 </div>
 
                 <div class="file-dropzone upload-dropzone" id="dropzone" role="button" tabindex="0"
-                     aria-controls="pdfFileInput" aria-describedby="uploadFileHint">
+                     aria-controls="pdfFileInput" aria-describedby="uploadFileHint uploadSizeCaution">
                     <input type="file" id="pdfFileInput" name="file"
                            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                            class="file-input-hidden" required>
@@ -263,8 +263,13 @@
                     </span>
                     <h4>Drag &amp; Drop Your Files Here</h4>
                     <p id="uploadFileHint">or click to browse your device</p>
-                    <span class="upload-dropzone-formats">PDF or DOCX <span>·</span> Up to 20 MB</span>
+                    <span class="upload-dropzone-formats">PDF or DOCX <span>·</span> Up to 25 MB</span>
                 </div>
+
+                <p class="upload-size-caution" id="uploadSizeCaution" role="note">
+                    <strong>⚠ Note:</strong> Maximum file size is 25 MB. If any file is larger than 25 MB,
+                    please compress it and upload.
+                </p>
 
                 <div id="fileSelectedDisplay" class="file-preview-card" hidden>
                     <span class="file-preview-icon" aria-hidden="true">
@@ -347,5 +352,5 @@
 {% block extra_js %}
 <script type="application/json" data-curriculum-subject-catalog>{{ subject_catalog|tojson }}</script>
 <script src="{{ url_for('static', filename='js/curriculum_selects.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/upload.js', v='upload-progress-v2') }}" defer></script>
+<script src="{{ url_for('static', filename='js/upload.js', v='upload-size-v3') }}" defer></script>
 {% endblock %}

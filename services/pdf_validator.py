@@ -16,7 +16,10 @@ import os
 from models.models import Note
 
 # CONTROLS: Stores the max file size bytes value for this module.
-MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB max limit
+MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024
+MAX_FILE_SIZE_ERROR = (
+    "File is larger than 25 MB. Please compress it and upload again."
+)
 
 
 # CONTROLS: Checks that a PDF or DOCX is supported, safe, and within the size limit.
@@ -53,9 +56,7 @@ def validate_pdf_file(file_storage, check_duplicate=True):
         return False, "The selected file is empty (0 bytes).", None
 
     if file_size > MAX_FILE_SIZE_BYTES:
-        # CONTROLS: Stores the max mb value for the validate pdf file workflow.
-        max_mb = MAX_FILE_SIZE_BYTES // (1024 * 1024)
-        return False, f"File exceeds the maximum allowed size of {max_mb} MB.", None
+        return False, MAX_FILE_SIZE_ERROR, None
 
     # 3. Magic Header check
     # All valid PDF files begin with '%PDF-' within the first 1024 bytes

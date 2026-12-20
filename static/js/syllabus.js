@@ -75,13 +75,6 @@ document.addEventListener("DOMContentLoaded", () => {
                     : "Completion removed.";
                 status.dataset.state = "saved";
 
-                if (previousState !== result.completed) {
-                    updateCompletedTotal(result.completed ? 1 : -1);
-                    updateSubjectProgress(
-                        checkbox.dataset.subjectCode,
-                        result.completed ? 1 : -1
-                    );
-                }
             } catch (error) {
                 checkbox.checked = previousState;
                 control.classList.toggle("is-completed", previousState);
@@ -97,37 +90,4 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 
-    function updateCompletedTotal(change) {
-        const total = document.querySelector("[data-syllabus-completed-total]");
-        if (!total) return;
-        total.textContent = String(Math.max(0, Number(total.textContent) + change));
-    }
-
-    function updateSubjectProgress(subjectCode, change) {
-        document.querySelectorAll("[data-subject-progress]").forEach((panel) => {
-            if (panel.dataset.subjectCode !== subjectCode) return;
-
-            const total = Number(panel.dataset.total);
-            const completed = Math.min(
-                total,
-                Math.max(0, Number(panel.dataset.completed) + change)
-            );
-            const remaining = Math.max(0, total - completed);
-            const percent = total ? Math.round((completed / total) * 100) : 0;
-            const circumference = 245.04;
-
-            panel.dataset.completed = String(completed);
-            panel.querySelector("[data-progress-completed]").textContent = String(completed);
-            panel.querySelector("[data-progress-remaining]").textContent = String(remaining);
-            panel.querySelector("[data-progress-percent]").textContent = `${percent}%`;
-            panel.querySelector("[data-progress-bar-fill]").style.width = `${percent}%`;
-            panel.querySelector("[role='progressbar']").setAttribute("aria-valuenow", String(completed));
-            panel.querySelector("[role='progressbar']").setAttribute(
-                "aria-valuetext",
-                `${percent}% completed`
-            );
-            panel.querySelector("[data-progress-ring-fill]").style.strokeDashoffset =
-                String(circumference * (1 - percent / 100));
-        });
-    }
 });

@@ -23,13 +23,14 @@ class AIStudyToolsUITests(unittest.TestCase):
             "Shuffle",
             "Card 0 of 0",
             'id="noteAiMindMap"',
-            "Download A4 Mind Map",
-            "Print A4",
+            "Download Mind Map",
+            "Print Mind Map",
             "3D Flashcards",
-            "A4 Mind Map",
-            "js/note_ai.js?v=6",
+            "Mind Map",
+            "js/note_ai.js?v=7",
         ):
             self.assertIn(expected, html)
+        self.assertNotIn("A4 Mind Map", html)
         self.assertNotIn("Summarize", html)
         self.assertNotIn("noteAiSummaryPanel", html)
 

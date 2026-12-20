@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import app as app_module
+from services import note_repository
 
 
 class NotesRouteTests(unittest.TestCase):
@@ -223,6 +224,99 @@ class NotesRouteTests(unittest.TestCase):
         self.assertNotIn("branch", str(query.filter.call_args_list[0].args[0]))
         query.filter_by.assert_not_called()
         self.assertIn("Structural Analysis", html)
+
+    def test_yashas_contributor_view_notes_returns_two_active_notes(self):
+        note_repository._invalidate_public_read_cache()
+        self.addCleanup(note_repository._invalidate_public_read_cache)
+        cache_rows = [
+            {
+                "note_id": 420,
+                "uploader_name": "Yashas",
+                "uploader_email": "Yashas.70195@gmail.com",
+            },
+            {
+                "note_id": 421,
+                "uploader_name": "Yashas",
+                "uploader_email": " yashas.70195@gmail.com ",
+            },
+        ]
+
+        class SupabaseQuery:
+            def __init__(self, table_name):
+                self.table_name = table_name
+                self.used_ilike = False
+
+            def select(self, *_args):
+                return self
+
+            def eq(self, *_args):
+                return self
+
+            def ilike(self, *_args):
+                self.used_ilike = True
+                return self
+
+            def range(self, *_args):
+                return self
+
+            def in_(self, *_args):
+                return self
+
+            def execute(self):
+                if self.table_name != "note_ai_cache" or self.used_ilike:
+                    return SimpleNamespace(data=[])
+                return SimpleNamespace(data=cache_rows)
+
+        supabase_client = SimpleNamespace(
+            table=lambda table_name: SupabaseQuery(table_name)
+        )
+        first_note = self.note_record()
+        first_note.id = 420
+        first_note.title = "Yashas Note One"
+        first_note.is_verified = False
+        second_note = self.note_record()
+        second_note.id = 421
+        second_note.title = "Yashas Note Two"
+        second_note.is_verified = False
+        query = self.notes_query([first_note, second_note])
+
+        def filter_notes(expression):
+            rendered_filter = str(
+                expression.compile(compile_kwargs={"literal_binds": True})
+            )
+            query.all.return_value = [
+                note
+                for note in (first_note, second_note)
+                if str(note.id) in rendered_filter
+            ]
+            return query
+
+        query.filter.side_effect = filter_notes
+        upvote_query = Mock()
+        upvote_query.filter.return_value.all.return_value = []
+
+        with app_module.app.app_context():
+            with (
+                patch.object(note_repository, "_client", return_value=supabase_client),
+                patch.object(app_module, "get_current_user", return_value=SimpleNamespace(id=1)),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
+                patch.object(app_module, "curriculum_subject_catalog", return_value={}),
+                patch.object(app_module, "subject_choices_for", return_value=[]),
+                patch.object(app_module.Note, "query", query),
+                patch.object(app_module.Upvote, "query", upvote_query),
+            ):
+                contributors = note_repository.top_contributors()
+                response = self.client.get(
+                    "/notes?uploader=yashas.70195@gmail.com"
+                )
+
+        self.assertEqual(contributors[0]["email"], "Yashas.70195@gmail.com")
+        self.assertEqual(contributors[0]["upload_count"], 2)
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Yashas Note One", html)
+        self.assertIn("Yashas Note Two", html)
+        query.filter_by.assert_not_called()
 
     def test_explicit_branch_and_semester_filters_still_apply_to_uploader_notes(self):
         query = self.notes_query([self.note_record()])

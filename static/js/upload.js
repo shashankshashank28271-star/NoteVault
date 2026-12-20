@@ -32,12 +32,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const progressMessage = document.getElementById("uploadProgressMessage");
     const uploadStatus = document.getElementById("uploadStatus");
     const successState = document.getElementById("uploadSuccessState");
-    // CONTROLS: Keeps track of the 20 MiB document size limit.
-    const maxFileSize = 20 * 1024 * 1024;
+    // CONTROLS: Keeps track of the 25 MiB document size limit.
+    const maxFileSize = 25 * 1024 * 1024;
     // CONTROLS: Keeps track of the original upload button text.
     const initialButtonLabel = submitButtonLabel.textContent.trim();
     // CONTROLS: Keeps track of whether a document upload is in progress.
     let submitting = false;
+    let fileSizeExceeded = false;
     // CONTROLS: Keeps track of the Supabase object details returned after upload.
     let completedUpload = null;
     let previewUrl = null;
@@ -103,8 +104,14 @@ document.addEventListener("DOMContentLoaded", () => {
             fileInfo.hidden = true;
             return;
         }
-        if (!/\.(pdf|docx)$/i.test(file.name) || file.size < 1 || file.size > maxFileSize) {
-            setStatus("Choose a non-empty PDF or DOCX file no larger than 20 MB.", "error");
+        if (file.size > maxFileSize) {
+            rejectOversizedFile(file);
+            return;
+        }
+        fileSizeExceeded = false;
+        submitButton.disabled = false;
+        if (!/\.(pdf|docx)$/i.test(file.name) || file.size < 1) {
+            setStatus("Choose a non-empty PDF or DOCX file.", "error");
             fileInput.value = "";
             fileInfo.hidden = true;
             return;
@@ -123,6 +130,18 @@ document.addEventListener("DOMContentLoaded", () => {
         setStatus("");
     }
 
+    function rejectOversizedFile(file) {
+        const sizeInMb = (file.size / (1024 * 1024)).toFixed(2);
+        fileSizeExceeded = true;
+        fileInput.value = "";
+        fileInfo.hidden = true;
+        submitButton.disabled = true;
+        setStatus(
+            `This file is larger than 25 MB (${sizeInMb} MB). Please compress the file and upload it again.`,
+            "warning"
+        );
+    }
+
     function formatFileSize(bytes) {
         if (bytes < 1024) return `${bytes} B`;
         if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -133,7 +152,10 @@ document.addEventListener("DOMContentLoaded", () => {
         uploadStatus.textContent = message;
         uploadStatus.hidden = !message;
         uploadStatus.dataset.state = state || "info";
-        uploadStatus.setAttribute("role", state === "error" ? "alert" : "status");
+        uploadStatus.setAttribute(
+            "role",
+            state === "error" || state === "warning" ? "alert" : "status"
+        );
     }
 
     // CONTROLS: Handles set busy behavior for the upload page.
@@ -293,6 +315,7 @@ document.addEventListener("DOMContentLoaded", () => {
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (submitting) return;
+        if (fileSizeExceeded) return;
         // CONTROLS: Keeps track of the file.
         const file = fileInput.files[0];
         if (!file) {
@@ -300,8 +323,12 @@ document.addEventListener("DOMContentLoaded", () => {
             dropzone.focus();
             return;
         }
-        if (!/\.(pdf|docx)$/i.test(file.name) || file.size < 1 || file.size > maxFileSize) {
-            setStatus("Choose a non-empty PDF or DOCX file no larger than 20 MB.", "error");
+        if (file.size > maxFileSize) {
+            rejectOversizedFile(file);
+            return;
+        }
+        if (!/\.(pdf|docx)$/i.test(file.name) || file.size < 1) {
+            setStatus("Choose a non-empty PDF or DOCX file.", "error");
             return;
         }
 

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Activity Timeline · NoteVault{% endblock %}
+
+{% block content %}
+<section class="admin-activity-page">
+    <a class="admin-activity-back" href="{{ url_for('admin_activity') }}">Back to all users</a>
+    <header class="admin-activity-header admin-activity-detail-header">
+        <div>
+            <span class="admin-activity-eyebrow">USER ACTIVITY</span>
+            <h1>{{ user.full_name or "Unnamed user" }}</h1>
+            <p>{{ user.email }}</p>
+        </div>
+        <span class="admin-role-badge{% if user.role == 'teacher' %} is-teacher{% endif %}">
+            {{ (user.role or "student")|title }}
+        </span>
+    </header>
+
+    <section class="admin-activity-timeline-panel" aria-label="Activity timeline">
+        <h2>Activity timeline</h2>
+        {% if activities %}
+            <ol class="admin-activity-timeline">
+                {% for activity in activities %}
+                    <li>
+                        <span class="admin-timeline-marker" aria-hidden="true"></span>
+                        <article class="admin-timeline-entry">
+                            <div class="admin-timeline-entry-heading">
+                                <h3>{{ activity.action_label }}</h3>
+                                <span class="admin-role-badge{% if activity.role == 'teacher' %} is-teacher{% endif %}">
+                                    {{ activity.role_label }}
+                                </span>
+                            </div>
+                            <p>{{ activity.details or "No additional details." }}</p>
+                            <time>{{ activity.created_at or "Time unavailable" }}</time>
+                        </article>
+                    </li>
+                {% endfor %}
+            </ol>
+        {% else %}
+            <p class="admin-activity-empty">No activity has been recorded for this user.</p>
+        {% endif %}
+    </section>
+</section>
+{% endblock %}

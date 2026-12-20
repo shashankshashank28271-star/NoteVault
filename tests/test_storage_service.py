@@ -65,6 +65,68 @@ class CreateNoteUploadUrlTests(unittest.TestCase):
                     storage_service.create_note_upload_url(file_name, file_size)
         create_client.assert_not_called()
 
+    def test_rejects_files_over_25_mb_with_friendly_message(self):
+        with self.assertRaisesRegex(
+            ValueError,
+            "File is larger than 25 MB. Please compress it and upload again.",
+        ):
+            storage_service.create_note_upload_url(
+                "lecture.pdf",
+                storage_service.MAX_UPLOAD_SIZE_BYTES + 1,
+            )
+
+
+class ServiceRoleClientTests(unittest.TestCase):
+    def setUp(self):
+        self.previous_client = storage_service._service_role_client_instance
+        storage_service._service_role_client_instance = None
+
+    def tearDown(self):
+        storage_service._service_role_client_instance = self.previous_client
+
+    def test_requires_service_role_key_instead_of_falling_back_to_public_key(self):
+        with (
+            patch.dict(
+                "os.environ",
+                {
+                    "SUPABASE_URL": "https://project.supabase.co",
+                    "SUPABASE_KEY": "public-key",
+                    "SUPABASE_SERVICE_ROLE_KEY": "",
+                },
+                clear=False,
+            ),
+            patch.object(storage_service, "create_client") as create_client,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "SUPABASE_SERVICE_ROLE_KEY"):
+                storage_service._service_role_client()
+
+        create_client.assert_not_called()
+
+    def test_creates_service_role_client(self):
+        client = Mock()
+        with (
+            patch.dict(
+                "os.environ",
+                {
+                    "SUPABASE_URL": "https://project.supabase.co",
+                    "SUPABASE_SERVICE_ROLE_KEY": "service-role-key",
+                },
+                clear=False,
+            ),
+            patch.object(
+                storage_service,
+                "create_client",
+                return_value=client,
+            ) as create_client,
+        ):
+            result = storage_service._service_role_client()
+
+        self.assertIs(result, client)
+        create_client.assert_called_once_with(
+            "https://project.supabase.co",
+            "service-role-key",
+        )
+
 
 class NoteStorageTests(unittest.TestCase):
     def test_verifies_normalized_path_in_study_materials_bucket(self):

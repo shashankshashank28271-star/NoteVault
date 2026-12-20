@@ -61,7 +61,7 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     # CONTROLS: Stores the maximum request body size for the Config database model or settings class.
-    MAX_CONTENT_LENGTH = 20 * 1024 * 1024
+    MAX_CONTENT_LENGTH = 25 * 1024 * 1024
 
     # CONTROLS: Stores the session permanent value for the Config database model or settings class.
     SESSION_PERMANENT = True

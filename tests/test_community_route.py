@@ -44,6 +44,28 @@ class CommunityRouteTests(unittest.TestCase):
         self.assertIn(b"Nothing here yet", response.data)
         self.assertIn(b"Learn Together.", response.data)
 
+    def test_composer_keeps_post_and_image_upload_fields(self):
+        user = SimpleNamespace(id=1, branch_code="CV")
+        posts_query = self.posts_query()
+        likes_query = Mock()
+        likes_query.join.return_value.filter.return_value.all.return_value = []
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module.CommunityPost, "query", posts_query),
+                patch.object(app_module.CommunityLike, "query", likes_query),
+            ):
+                response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'action="/community/posts"', response.data)
+        self.assertIn(
+            b'placeholder="Ask a doubt, share notes, or post an exam tip..."',
+            response.data,
+        )
+        self.assertIn(b'name="image"', response.data)
+        self.assertIn(b'href="/community?tab=latest"', response.data)
+
     def test_post_without_id_is_skipped(self):
         post = SimpleNamespace(user_id=2, content="Malformed post")
         query = self.posts_query(posts=[post])
@@ -84,6 +106,75 @@ class CommunityRouteTests(unittest.TestCase):
         self.assertIn(b"Reply", response.data)
         self.assertIn(b"Like", response.data)
 
+    def test_user_sees_another_branches_post_newest_first(self):
+        user_b = SimpleNamespace(id=2, branch_code="CSE")
+        post_by_user_a = SimpleNamespace(
+            id=9,
+            user_id=1,
+            branch_code="CV",
+            content="A post from another branch",
+            image_path=None,
+            image_url=None,
+            author=SimpleNamespace(full_name="User A", semester=4),
+            created_at=None,
+            replies=[],
+            likes=[],
+        )
+        posts_query = self.posts_query(posts=[post_by_user_a])
+        likes_query = Mock()
+        likes_query.join.return_value.filter.return_value.all.return_value = []
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user_b),
+                patch.object(app_module.CommunityPost, "query", posts_query),
+                patch.object(app_module.CommunityLike, "query", likes_query),
+            ):
+                response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"A post from another branch", response.data)
+        self.assertIn(b"User A", response.data)
+        self.assertIn(b"@cv", response.data)
+        posts_query.filter_by.assert_not_called()
+        posts_query.order_by.assert_called_once()
+        self.assertIn("created_at DESC", str(posts_query.order_by.call_args.args[0]))
+        rendered_like_filter = str(likes_query.join.return_value.filter.call_args.args)
+        self.assertNotIn("branch_code", rendered_like_filter)
+
+    def test_user_without_a_branch_can_read_the_community_feed(self):
+        user_b = SimpleNamespace(id=2, branch_code=None)
+        post_by_user_a = SimpleNamespace(
+            id=10,
+            user_id=1,
+            branch_code="CV",
+            content="Readable without a selected branch",
+            image_path=None,
+            image_url=None,
+            author=SimpleNamespace(full_name="User A", semester=4),
+            created_at=None,
+            replies=[],
+            likes=[],
+        )
+        posts_query = self.posts_query(posts=[post_by_user_a])
+        likes_query = Mock()
+        likes_query.join.return_value.filter.return_value.all.return_value = []
+        with self.client.session_transaction() as browser_session:
+            browser_session.pop("branch", None)
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user_b),
+                patch.object(app_module.CommunityPost, "query", posts_query),
+                patch.object(app_module.CommunityLike, "query", likes_query),
+            ):
+                response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Readable without a selected branch", response.data)
+        self.assertIn(b"Finish onboarding", response.data)
+        self.assertNotIn(b'class="community-composer"', response.data)
+
     def test_create_post_keeps_the_existing_posting_action(self):
         user = SimpleNamespace(id=1, branch_code="CV")
         with app_module.app.app_context():
@@ -92,6 +183,7 @@ class CommunityRouteTests(unittest.TestCase):
                 patch.object(app_module, "community_rate_limit_response", return_value=None),
                 patch.object(app_module, "validate_community_content", return_value=None),
                 patch.object(app_module, "CommunityPost") as post_model,
+                patch.object(app_module, "log_user_activity") as log_activity,
                 patch.object(app_module.db.session, "add") as add,
                 patch.object(app_module.db.session, "commit") as commit,
             ):
@@ -109,6 +201,11 @@ class CommunityRouteTests(unittest.TestCase):
         )
         add.assert_called_once_with(post_model.return_value)
         commit.assert_called_once()
+        log_activity.assert_called_once_with(
+            user,
+            "community_post",
+            "Sharing my lecture notes",
+        )
 
     def test_like_action_returns_updated_reaction_state(self):
         user = SimpleNamespace(id=1, branch_code="CV")
