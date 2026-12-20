@@ -3958,20 +3958,22 @@ def find_notes():
             query = query.filter(Note.subject_code.in_(sorted(shared_subject_codes)))
         if selected_note_type == "student_note":
             query = query.filter(
-                Note.uploader_role == "student",
-                Note.resource_type == "Study Notes",
+                func.lower(func.trim(Note.uploader_role)) == "student",
+                func.lower(func.trim(Note.resource_type)) == "study notes",
             )
         elif selected_note_type == "faculty_note":
             query = query.filter(
-                Note.uploader_role == "teacher",
-                Note.resource_type == "Study Notes",
+                func.lower(func.trim(Note.uploader_role)) == "teacher",
+                func.lower(func.trim(Note.resource_type)) == "study notes",
             )
         elif selected_note_type == "pyq":
-            query = query.filter(Note.resource_type.ilike("%pyq%"))
+            query = query.filter(func.lower(func.trim(Note.resource_type)).like("%pyq%"))
         elif selected_note_type == "handwritten":
-            query = query.filter(Note.resource_type.ilike("%handwritten%"))
+            query = query.filter(
+                func.lower(func.trim(Note.resource_type)).like("%handwritten%")
+            )
         elif selected_note_type == "lab_manual":
-            query = query.filter(Note.resource_type.ilike("%lab%"))
+            query = query.filter(func.lower(func.trim(Note.resource_type)).like("%lab%"))
         if sort_by == "upvotes":
             query = query.order_by(
                 Note.is_teacher_verified.desc(),

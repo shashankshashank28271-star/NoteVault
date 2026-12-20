@@ -9080,7 +9080,7 @@ footer {
 }
 
 .notes-results-eyebrow {
-    color: #3979C9;
+    color: #102B50;
     font-size: 9px;
 }
 
@@ -19065,7 +19065,7 @@ html[data-theme="dark"] {
 }
 
 .find-notes-premium .notes-results-heading h2 {
-    color: var(--text-main);
+    color: #102B50;
     font-size: 19px;
 }
 
@@ -19507,7 +19507,8 @@ html[data-theme="dark"] .notes-workspace-header {
 html[data-theme="dark"] .notes-workspace-title h1,
 html[data-theme="dark"] .notes-breadcrumb span:last-child,
 html[data-theme="dark"] .find-notes-premium .notes-filter-heading h2,
-html[data-theme="dark"] .find-notes-premium .notes-results-heading h2 {
+html[data-theme="dark"] .find-notes-premium .notes-results-heading h2,
+html[data-theme="dark"] .find-notes-premium .notes-results-eyebrow {
     color: #F8FAFC;
 }
 
@@ -20200,6 +20201,15 @@ html[data-theme="dark"] .community-empty-state p {
     --editorial-line: #DCE4EF;
     --editorial-dark-line: #1E3A5F;
     color: var(--editorial-navy);
+}
+
+@media (max-width: 768px) {
+    .find-notes-premium .notes-filter-grid #sortFilter {
+        width: 100%;
+        min-width: 0;
+        padding-right: 28px;
+        padding-left: 10px;
+    }
 }
 
 .home-page {

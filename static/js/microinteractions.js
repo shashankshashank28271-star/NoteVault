@@ -164,7 +164,6 @@
 
     const readCopyValue = (button) => {
         if (button.dataset.copyText !== undefined) return button.dataset.copyText;
-        if (button.dataset.copyPageUrl !== undefined) return window.location.href;
         const panel = button.dataset.copyPanel
             ? document.querySelector(button.dataset.copyPanel)
             : null;
@@ -186,7 +185,7 @@
 
     const initializeCopyButtons = () => {
         document.addEventListener("click", async (event) => {
-            const button = event.target.closest("[data-copy-text], [data-copy-panel], [data-copy-page-url]");
+            const button = event.target.closest("[data-copy-text], [data-copy-panel]");
             if (!button || button.disabled) return;
             const text = readCopyValue(button);
             if (!text) {

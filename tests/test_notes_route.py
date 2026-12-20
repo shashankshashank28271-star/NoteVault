@@ -112,6 +112,7 @@ class NotesRouteTests(unittest.TestCase):
         )
         self.assertNotIn('type="search"', html)
         self.assertNotIn('name="q"', html)
+        self.assertIn("All types", html)
         for field in ("branch", "semester", "subject", "note_type", "module_number", "sort"):
             self.assertIn(f'name="{field}"', html)
         self.assertIn('value="student_note" selected', html)
@@ -149,7 +150,7 @@ class NotesRouteTests(unittest.TestCase):
             ):
                 response = self.client.get(
                     "/notes?branch=CSE&semester=Sem+5&subject=B25CE101"
-                    "&note_type=faculty_note&q=ignored"
+                    "&note_type=FACULTY+NOTE&q=ignored"
                 )
 
         self.assertEqual(response.status_code, 200)
@@ -159,8 +160,10 @@ class NotesRouteTests(unittest.TestCase):
             for call in query.filter.call_args_list
             for argument in call.args
         )
-        self.assertIn("teacher", filter_sql)
-        self.assertIn("Study Notes", filter_sql)
+        self.assertIn("faculty_note\" selected", response.get_data(as_text=True))
+        self.assertIn("lower(trim(notes.uploader_role))", filter_sql)
+        self.assertIn("lower(trim(notes.resource_type))", filter_sql)
+        self.assertIn("study notes", filter_sql)
         self.assertIn("B25CE101", filter_sql)
         self.assertIn("B25CE999", filter_sql)
 
@@ -472,7 +475,9 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn(b"Structural Analysis", response.data)
         self.assertIn(b"https://example.test/preview.pdf", response.data)
         self.assertIn(b"/notes/download/42", response.data)
-        self.assertIn(b"Copy share link", response.data)
+        self.assertNotIn(b"Copy share link", response.data)
+        self.assertNotIn(b"data-copy-page-url", response.data)
+        self.assertIn(b"Download file", response.data)
         self.assertIn(b"Uploaded", response.data)
 
     def test_supabase_rating_api_returns_updated_summary(self):

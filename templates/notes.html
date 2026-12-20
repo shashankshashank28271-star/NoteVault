@@ -79,7 +79,7 @@
                         <label for="noteTypeFilter">Note Type</label>
                         <select id="noteTypeFilter" name="note_type" class="form-control">
                             <option value="" {% if not selected_note_type %}selected{% endif %}>
-                                All note types
+                                All types
                             </option>
                             {% for value, label in note_type_options %}
                                 <option value="{{ value }}" {% if selected_note_type == value %}selected{% endif %}>
