@@ -4324,9 +4324,17 @@ def set_student_verification(student_id):
         ):
             abort(403)
 
-        action = request.form.get("action", "").strip().lower()
+        action = str(request.form.get("action") or "").strip().lower()
         if action not in {"verify", "revoke"}:
-            abort(400)
+            flash(
+                "Choose Verify Student or Revoke before submitting.",
+                "error",
+            )
+            return redirect(url_for("dashboard", **{
+                "student_branch": request.form.get("student_branch", "all"),
+                "student_semester": request.form.get("student_semester", "all"),
+                "student_section": request.form.get("student_section", "all"),
+            }))
         actor_id = _user_value(teacher, "auth_user_id") or session.get("user_id")
         if action == "verify":
             try:

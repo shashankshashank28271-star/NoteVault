@@ -611,6 +611,42 @@ class TeacherRoleTests(unittest.TestCase):
             teacher.auth_user_id,
         )
 
+    def test_missing_verification_action_returns_a_friendly_flash(self):
+        self.authenticate()
+        teacher = SimpleNamespace(
+            id=8,
+            auth_user_id="96bc39ad-7152-4c4a-9cdb-b6b0f84fcf61",
+            role="teacher",
+            teacher_status="approved",
+            branch_code="CSE",
+        )
+        student_id = "4fbc410a-7779-4c7a-90c7-931bb43ffb37"
+        with (
+            patch.object(app_module, "get_current_user", return_value=teacher),
+            patch.object(app_module, "get_user_profile", return_value={
+                "user_id": student_id,
+                "role": "student",
+                "branch": "CSE",
+            }),
+            patch.object(app_module, "update_user_profile_admin") as update_profile,
+        ):
+            response = self.client.post(
+                f"/teacher/students/{student_id}/verification",
+                data={},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].startswith("/dashboard?"))
+        update_profile.assert_not_called()
+        with self.client.session_transaction() as browser_session:
+            self.assertIn(
+                (
+                    "error",
+                    "Choose Verify Student or Revoke before submitting.",
+                ),
+                browser_session.get("_flashes", []),
+            )
+
     def test_teacher_can_post_a_branch_and_semester_announcement(self):
         self.authenticate()
         teacher = SimpleNamespace(
