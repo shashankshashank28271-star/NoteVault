@@ -120,6 +120,22 @@ class CommunityServiceTests(unittest.TestCase):
             {table for table, _ in client.selections},
             {"community_posts", "community_replies", "user_profiles"},
         )
+        self.assertEqual(
+            client.selections,
+            [
+                (
+                    "community_posts",
+                    "id,branch,author_name,author_email,academic_year,content,"
+                    "image_url,likes_count,created_at",
+                ),
+                (
+                    "community_replies",
+                    "id,post_id,author_name,author_email,academic_year,content,"
+                    "created_at",
+                ),
+                ("user_profiles", "user_id,email,full_name,branch,semester"),
+            ],
+        )
 
     def test_reads_paginated_results_without_owner_filters(self):
         rows = [

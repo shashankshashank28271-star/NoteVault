@@ -251,6 +251,33 @@ class CommunityRouteTests(unittest.TestCase):
             self.assertIn(b"Reply Author", response.data)
             self.assertIn(b"https://example.test/shared.png", response.data)
 
+    def test_shared_feed_error_is_logged_and_renders_styled_page(self):
+        error = RuntimeError("permission denied for table community_posts")
+        with app_module.app.app_context():
+            with (
+                patch.object(
+                    app_module,
+                    "get_current_user",
+                    return_value=SimpleNamespace(id=2, branch_code="ECE"),
+                ),
+                patch.object(app_module.CommunityPost, "query", self.posts_query()),
+                patch.object(
+                    app_module,
+                    "is_community_feed_configured",
+                    return_value=True,
+                ),
+                patch.object(app_module, "list_community_posts", side_effect=error),
+                patch.object(app_module, "get_verified_profiles", return_value={}),
+            ):
+                with self.assertLogs(app_module.app.logger, level="ERROR") as logs:
+                    response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(b'class="community-empty-state" role="alert"', response.data)
+        self.assertIn(b"Community posts are temporarily unavailable", response.data)
+        self.assertNotIn(b"permission denied for table", response.data)
+        self.assertIn(repr(error), "\n".join(logs.output))
+
     def test_create_post_keeps_the_existing_posting_action(self):
         user = SimpleNamespace(id=1, branch_code="CV")
         with app_module.app.app_context():

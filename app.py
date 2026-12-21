@@ -6864,28 +6864,34 @@ def community():
         post.feed_id = f"local-{getattr(post, 'id', None)}"
         post.is_remote_community_post = False
 
+    feed_error = None
     if is_community_feed_configured():
         try:
             shared_posts = list_community_posts()
-        except Exception:
-            app.logger.exception("Could not load shared Community posts")
-            return "Community posts are temporarily unavailable. Please try again.", 503
-
-        local_post_ids = {
-            str(post.id) for post in local_posts
-            if getattr(post, "id", None) is not None
-        }
-        posts.extend(
-            post for post in shared_posts if str(post.id) not in local_post_ids
-        )
-        posts.sort(
-            key=lambda post: (
-                getattr(post, "created_at", None).timestamp()
-                if getattr(post, "created_at", None)
-                else 0
-            ),
-            reverse=True,
-        )
+        except Exception as error:
+            app.logger.exception(
+                "Could not load shared Community posts: %r",
+                error,
+            )
+            feed_error = (
+                "Community posts are temporarily unavailable. Please try again."
+            )
+        else:
+            local_post_ids = {
+                str(post.id) for post in local_posts
+                if getattr(post, "id", None) is not None
+            }
+            posts.extend(
+                post for post in shared_posts if str(post.id) not in local_post_ids
+            )
+            posts.sort(
+                key=lambda post: (
+                    getattr(post, "created_at", None).timestamp()
+                    if getattr(post, "created_at", None)
+                    else 0
+                ),
+                reverse=True,
+            )
 
     invalid_posts = [post for post in posts if getattr(post, "id", None) is None]
     if invalid_posts:
@@ -6969,7 +6975,8 @@ def community():
         current_branch=branch_code or "",
         active_tab="latest" if request.args.get("tab") == "latest" else "home",
         max_content_length=MAX_CONTENT_LENGTH,
-    )
+        feed_error=feed_error,
+    ), 503 if feed_error else 200
 
 
 # CONTROLS: Flask endpoint /community/posts for the community create post feature.

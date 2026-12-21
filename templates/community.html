@@ -117,6 +117,12 @@
 
     <!-- CONTROLS: Student Community feed on the community page. -->
     <div class="community-feed" id="communityFeed" aria-label="Community posts">
+        {% if feed_error %}
+            <div class="community-empty-state" role="alert">
+                <h2>Community posts are temporarily unavailable</h2>
+                <p>{{ feed_error }}</p>
+            </div>
+        {% endif %}
         {# ITERATES: Shows each post from posts on the community page. #}
         {% for post in posts %}
             <!-- CONTROLS: Student Community feed on the community page. -->
@@ -273,11 +279,13 @@
                 </div>
             </article>
         {% else %}
-            <!-- CONTROLS: Student Community feed on the community page. -->
-            <div class="community-empty-state">
-                <h2>Nothing here yet</h2>
-                <p>Be the first to post in the RRCE Community.</p>
-            </div>
+            {% if not feed_error %}
+                <!-- CONTROLS: Student Community feed on the community page. -->
+                <div class="community-empty-state">
+                    <h2>Nothing here yet</h2>
+                    <p>Be the first to post in the RRCE Community.</p>
+                </div>
+            {% endif %}
         {% endfor %}
     </div>
 </section>
