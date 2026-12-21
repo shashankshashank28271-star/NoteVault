@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 import app as app_module
+from flask import render_template
 
 
 class DashboardRouteTests(unittest.TestCase):
@@ -36,6 +37,47 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertEqual(len(contributors), 1)
         self.assertNotIn("email", contributors[0])
         self.assertEqual(contributors[0]["user_id"], "profile-1")
+
+    def test_student_verification_actions_are_hidden_form_fields(self):
+        user = SimpleNamespace(
+            id=8,
+            role="teacher",
+            full_name="Test Teacher",
+            branch_code="CSE",
+        )
+        for is_verified, action, label in (
+            (False, "verify", "Verify Student"),
+            (True, "revoke", "Revoke"),
+        ):
+            student = {
+                "user_id": "student-id",
+                "full_name": "Test Student",
+                "branch": "CSE",
+                "semester_label": "Sem 1",
+                "section_label": "Sec A",
+                "is_verified": is_verified,
+            }
+            with self.subTest(action=action), app_module.app.test_request_context(
+                "/dashboard"
+            ):
+                html = render_template(
+                    "dashboard.html",
+                    user=user,
+                    current_user=user,
+                    user_role="teacher",
+                    teacher_students=[student],
+                    student_filter_branch="all",
+                    student_filter_semester="all",
+                    student_filter_section="all",
+                    branches=[],
+                )
+
+            self.assertIn(
+                f'<input type="hidden" name="action" value="{action}">',
+                html,
+            )
+            self.assertIn(label, html)
+            self.assertNotIn('button type="submit" name="action"', html)
 
     def test_dashboard_stats_use_active_supabase_contributor_catalog(self):
         verified_query = Mock()

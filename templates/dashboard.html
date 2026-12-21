@@ -282,9 +282,11 @@
                                 <input type="hidden" name="student_semester" value="{{ student_filter_semester }}">
                                 <input type="hidden" name="student_section" value="{{ student_filter_section }}">
                                 {% if student.is_verified %}
-                                    <button class="secondary-btn" type="submit" name="action" value="revoke">Revoke</button>
+                                    <input type="hidden" name="action" value="revoke">
+                                    <button class="secondary-btn" type="submit">Revoke</button>
                                 {% else %}
-                                    <button class="primary-btn" type="submit" name="action" value="verify">Verify Student</button>
+                                    <input type="hidden" name="action" value="verify">
+                                    <button class="primary-btn" type="submit">Verify Student</button>
                                 {% endif %}
                             </form>
                         </li>
