@@ -146,3 +146,28 @@ def list_community_posts():
             )
         )
     return posts
+
+
+def insert_community_post(
+    *,
+    branch,
+    author_name,
+    author_email,
+    academic_year,
+    content,
+    image_url,
+    created_at,
+):
+    """Insert a shared post using the Supabase community_posts schema."""
+    row = {
+        "branch": branch,
+        "author_name": author_name,
+        "author_email": author_email,
+        "academic_year": academic_year,
+        "content": content,
+        "image_url": image_url,
+        "likes_count": 0,
+        "created_at": created_at,
+    }
+    response = _service_role_client().table("community_posts").insert(row).execute()
+    return response.data

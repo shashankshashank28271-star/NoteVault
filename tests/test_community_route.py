@@ -210,6 +210,25 @@ class CommunityRouteTests(unittest.TestCase):
             ],
             likes=[],
         )
+        remote_post_other_branch = SimpleNamespace(
+            id="post-remote-2",
+            feed_id="supabase-post-remote-2",
+            is_remote_community_post=True,
+            user_id=None,
+            branch_code="ECE",
+            content="Shared post from a different branch",
+            image_path=None,
+            image_url=None,
+            created_at=None,
+            author=SimpleNamespace(
+                auth_user_id=None,
+                full_name="Another Shared Author",
+                semester="2",
+                is_verified=False,
+            ),
+            replies=[],
+            likes=[],
+        )
         empty_local_query = self.posts_query()
         for tab in ("home", "latest"):
             with self.subTest(tab=tab), app_module.app.app_context():
@@ -230,7 +249,7 @@ class CommunityRouteTests(unittest.TestCase):
                     patch.object(
                         app_module,
                         "list_community_posts",
-                        return_value=[remote_post],
+                        return_value=[remote_post, remote_post_other_branch],
                     ),
                     patch.object(
                         app_module,
@@ -250,6 +269,8 @@ class CommunityRouteTests(unittest.TestCase):
             self.assertIn(b"Shared reply", response.data)
             self.assertIn(b"Reply Author", response.data)
             self.assertIn(b"https://example.test/shared.png", response.data)
+            self.assertIn(b"Shared post from a different branch", response.data)
+            self.assertIn(b"Another Shared Author", response.data)
 
     def test_vercel_reads_supabase_even_when_feed_config_check_is_false(self):
         remote_post = SimpleNamespace(
@@ -386,6 +407,53 @@ class CommunityRouteTests(unittest.TestCase):
         )
         add.assert_called_once_with(post_model.return_value)
         commit.assert_called_once()
+        log_activity.assert_called_once_with(
+            user,
+            "community_post",
+            "Sharing my lecture notes",
+        )
+
+    def test_configured_create_post_inserts_into_shared_supabase_feed(self):
+        user = SimpleNamespace(
+            id=1,
+            branch_code="CV",
+            full_name="Test Student",
+            email="student@example.com",
+            academic_year="1st Year",
+        )
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "community_rate_limit_response", return_value=None),
+                patch.object(app_module, "validate_community_content", return_value=None),
+                patch.object(app_module, "is_community_feed_configured", return_value=True),
+                patch.object(app_module, "insert_shared_community_post") as insert_post,
+                patch.object(app_module, "log_user_activity") as log_activity,
+                patch.object(app_module.db.session, "add") as add,
+                patch.object(app_module.db.session, "commit") as commit,
+            ):
+                response = self.client.post(
+                    "/community/posts",
+                    data={"content": "Sharing my lecture notes"},
+                )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/community")
+        payload = insert_post.call_args.kwargs
+        self.assertEqual(
+            {key: value for key, value in payload.items() if key != "created_at"},
+            {
+                "branch": "CV",
+                "author_name": "Test Student",
+                "author_email": "student@example.com",
+                "academic_year": "1st Year",
+                "content": "Sharing my lecture notes",
+                "image_url": None,
+            },
+        )
+        self.assertTrue(payload["created_at"])
+        add.assert_not_called()
+        commit.assert_not_called()
         log_activity.assert_called_once_with(
             user,
             "community_post",

@@ -11,6 +11,7 @@ class FakeSupabaseQuery:
         self.table_name = table_name
         self.offset = 0
         self.limit = community_service.PAGE_SIZE
+        self.inserted_row = None
 
     def select(self, columns):
         self.client.selections.append((self.table_name, columns))
@@ -25,7 +26,14 @@ class FakeSupabaseQuery:
         self.limit = end - start + 1
         return self
 
+    def insert(self, row):
+        self.inserted_row = row
+        return self
+
     def execute(self):
+        if self.inserted_row is not None:
+            self.client.insertions.append((self.table_name, self.inserted_row))
+            return SimpleNamespace(data=[self.inserted_row])
         error = self.client.errors.get(self.table_name)
         if error:
             raise error
@@ -39,12 +47,43 @@ class FakeSupabaseClient:
         self.errors = errors or {}
         self.selections = []
         self.orders = []
+        self.insertions = []
 
     def table(self, table_name):
         return FakeSupabaseQuery(self, table_name)
 
 
 class CommunityServiceTests(unittest.TestCase):
+    def test_inserts_shared_post_with_the_supabase_schema_columns(self):
+        client = FakeSupabaseClient({})
+        with patch.object(community_service, "_service_role_client", return_value=client):
+            community_service.insert_community_post(
+                branch="CV",
+                author_name="Test Student",
+                author_email="student@example.com",
+                academic_year="1st Year",
+                content="Sharing a study tip",
+                image_url="community/post.png",
+                created_at="2026-12-21T08:30:00+00:00",
+            )
+
+        self.assertEqual(len(client.insertions), 1)
+        table_name, row = client.insertions[0]
+        self.assertEqual(table_name, "community_posts")
+        self.assertEqual(
+            row,
+            {
+                "branch": "CV",
+                "author_name": "Test Student",
+                "author_email": "student@example.com",
+                "academic_year": "1st Year",
+                "content": "Sharing a study tip",
+                "image_url": "community/post.png",
+                "likes_count": 0,
+                "created_at": "2026-12-21T08:30:00+00:00",
+            },
+        )
+
     def test_reads_all_shared_posts_replies_and_profiles(self):
         client = FakeSupabaseClient(
             {

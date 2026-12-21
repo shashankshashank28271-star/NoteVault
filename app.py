@@ -130,6 +130,7 @@ from services.announcement_service import (
     list_class_announcements,
 )
 from services.community_service import (
+    insert_community_post as insert_shared_community_post,
     is_community_feed_configured,
     list_community_posts,
 )
@@ -7128,6 +7129,18 @@ def community():
         db.session.rollback()
         local_posts = []
 
+    invalid_local_posts = [
+        post for post in local_posts if getattr(post, "id", None) is None
+    ]
+    if invalid_local_posts:
+        app.logger.warning(
+            "Skipping %d local Community posts without an id",
+            len(invalid_local_posts),
+        )
+        local_posts = [
+            post for post in local_posts if getattr(post, "id", None) is not None
+        ]
+
     posts = local_posts
     for post in local_posts:
         post.feed_id = f"local-{getattr(post, 'id', None)}"
@@ -7146,13 +7159,7 @@ def community():
                 "Community posts are temporarily unavailable. Please try again."
             )
         else:
-            local_post_ids = {
-                str(post.id) for post in local_posts
-                if getattr(post, "id", None) is not None
-            }
-            posts.extend(
-                post for post in shared_posts if str(post.id) not in local_post_ids
-            )
+            posts.extend(shared_posts)
             posts.sort(
                 key=lambda post: (
                     getattr(post, "created_at", None).timestamp()
@@ -7161,14 +7168,6 @@ def community():
                 ),
                 reverse=True,
             )
-
-    invalid_posts = [post for post in posts if getattr(post, "id", None) is None]
-    if invalid_posts:
-        app.logger.warning(
-            "Skipping %d Community posts without an id",
-            len(invalid_posts),
-        )
-        posts = [post for post in posts if getattr(post, "id", None) is not None]
 
     community_profile_ids = set()
     for post in posts:
@@ -7317,25 +7316,48 @@ def community_create_post():
             app.logger.exception("Could not upload a Community image")
             return "The image could not be uploaded. Please try again.", 503
 
-    # CONTROLS: Stores the post value for the community create post workflow.
-    post = CommunityPost(
-        user_id=user.id,
-        branch_code=branch_code,
-        content=content.strip(),
-        image_path=image_path,
-    )
-    db.session.add(post)
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        if image_path:
-            try:
-                delete_community_image(image_path)
-            except Exception:
-                app.logger.exception("Could not clean up an unreferenced Community image")
-        app.logger.exception("Could not save a Community post")
-        return "Your post could not be saved. Please try again.", 500
+    if is_community_feed_configured() or IS_VERCEL:
+        try:
+            insert_shared_community_post(
+                branch=branch_code,
+                author_name=getattr(user, "full_name", None) or "Community member",
+                author_email=getattr(user, "email", None),
+                academic_year=getattr(user, "academic_year", None),
+                content=content.strip(),
+                image_url=image_path,
+                created_at=datetime.now(timezone.utc).isoformat(),
+            )
+        except Exception:
+            if image_path:
+                try:
+                    delete_community_image(image_path)
+                except Exception:
+                    app.logger.exception(
+                        "Could not clean up an unreferenced Community image"
+                    )
+            app.logger.exception("Could not save a shared Community post")
+            return "Your post could not be saved. Please try again.", 503
+    else:
+        post = CommunityPost(
+            user_id=user.id,
+            branch_code=branch_code,
+            content=content.strip(),
+            image_path=image_path,
+        )
+        db.session.add(post)
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            if image_path:
+                try:
+                    delete_community_image(image_path)
+                except Exception:
+                    app.logger.exception(
+                        "Could not clean up an unreferenced Community image"
+                    )
+            app.logger.exception("Could not save a Community post")
+            return "Your post could not be saved. Please try again.", 500
     log_user_activity(user, "community_post", content.strip()[:240])
     return redirect(url_for("community"))
 
