@@ -26,13 +26,17 @@ class FakeSupabaseQuery:
         return self
 
     def execute(self):
+        error = self.client.errors.get(self.table_name)
+        if error:
+            raise error
         rows = self.client.rows[self.table_name]
         return SimpleNamespace(data=rows[self.offset : self.offset + self.limit])
 
 
 class FakeSupabaseClient:
-    def __init__(self, rows):
+    def __init__(self, rows, errors=None):
         self.rows = rows
+        self.errors = errors or {}
         self.selections = []
         self.orders = []
 
@@ -166,3 +170,55 @@ class CommunityServiceTests(unittest.TestCase):
             [post.content for post in posts],
             ["Post 0", "Post 1", "Post 2"],
         )
+
+    def test_profile_lookup_failure_logs_and_keeps_posts_visible(self):
+        client = FakeSupabaseClient(
+            {
+                "community_posts": [{
+                    "id": "post-1",
+                    "branch": "CSE",
+                    "author_name": "Stored Author",
+                    "author_email": "author@example.com",
+                    "academic_year": "2025-2026",
+                    "content": "Post without profile",
+                    "image_url": None,
+                    "likes_count": 0,
+                    "created_at": "2026-12-20T10:00:00Z",
+                }],
+                "community_replies": [],
+                "user_profiles": [],
+            },
+            errors={"user_profiles": RuntimeError("profile access denied")},
+        )
+        with (
+            patch.object(community_service, "_service_role_client", return_value=client),
+            self.assertLogs("services.community_service", level="ERROR") as logs,
+        ):
+            posts = community_service.list_community_posts()
+
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0].content, "Post without profile")
+        self.assertEqual(posts[0].author.full_name, "Stored Author")
+        self.assertIn("profile access denied", "\n".join(logs.output))
+
+    def test_missing_profile_row_uses_stored_author_name(self):
+        client = FakeSupabaseClient({
+            "community_posts": [{
+                "id": "post-1",
+                "branch": "CSE",
+                "author_name": "Stored Author",
+                "author_email": "author@example.com",
+                "academic_year": "2025-2026",
+                "content": "Post without matching profile",
+                "image_url": None,
+                "likes_count": 0,
+                "created_at": "2026-12-20T10:00:00Z",
+            }],
+            "community_replies": [],
+            "user_profiles": [],
+        })
+        with patch.object(community_service, "_service_role_client", return_value=client):
+            posts = community_service.list_community_posts()
+
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0].author.full_name, "Stored Author")

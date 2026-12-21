@@ -1,11 +1,13 @@
 """Shared Community feed reads from Supabase."""
 
+import logging
 from datetime import datetime
 from types import SimpleNamespace
 
 from services.storage_service import _service_role_client
 
 
+logger = logging.getLogger(__name__)
 PAGE_SIZE = 1000
 
 
@@ -63,11 +65,17 @@ def list_community_posts():
         descending=False,
     )
 
-    profile_rows = _read_all_rows(
-        client,
-        "user_profiles",
-        "user_id,email,full_name,branch,semester",
-    )
+    try:
+        profile_rows = _read_all_rows(
+            client,
+            "user_profiles",
+            "user_id,email,full_name,branch,semester",
+        )
+    except Exception:
+        logger.exception(
+            "Could not load Community author profiles; using stored author details"
+        )
+        profile_rows = []
     profiles = {
         str(row.get("email") or "").strip().casefold(): row
         for row in profile_rows

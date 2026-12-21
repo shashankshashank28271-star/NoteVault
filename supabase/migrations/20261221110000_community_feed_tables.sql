@@ -62,5 +62,19 @@ create policy "Service role can manage community replies"
     using (true)
     with check (true);
 
+drop policy if exists "Authenticated users can read all community posts"
+    on public.community_posts;
+create policy "Authenticated users can read all community posts"
+    on public.community_posts for select to authenticated
+    using (true);
+
+drop policy if exists "Authenticated users can read all community replies"
+    on public.community_replies;
+create policy "Authenticated users can read all community replies"
+    on public.community_replies for select to authenticated
+    using (true);
+
+grant select on public.community_posts to authenticated;
+grant select on public.community_replies to authenticated;
 grant select, insert, update, delete on public.community_posts to service_role;
 grant select, insert, update, delete on public.community_replies to service_role;

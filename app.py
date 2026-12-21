@@ -7212,8 +7212,8 @@ def community():
             app.logger.exception("Could not load the user's Community likes")
             db.session.rollback()
 
-    try:
-        for post in posts:
+    for post in posts:
+        try:
             # CONTROLS: Stores the image url value for the community workflow.
             image_path = getattr(post, "image_path", None)
             if image_path and str(image_path).strip().lower().startswith(
@@ -7224,9 +7224,12 @@ def community():
                 post.image_url = (
                     create_community_image_url(image_path) if image_path else None
                 )
-    except Exception:
-        app.logger.exception("Could not load a Community image from Supabase Storage")
-        return "Community images are temporarily unavailable. Please try again.", 503
+        except Exception:
+            app.logger.exception(
+                "Could not load the image for Community post %s",
+                getattr(post, "id", "unknown"),
+            )
+            post.image_url = None
 
     return render_template(
         "community.html",

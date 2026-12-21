@@ -278,6 +278,50 @@ class CommunityRouteTests(unittest.TestCase):
         self.assertNotIn(b"permission denied for table", response.data)
         self.assertIn(repr(error), "\n".join(logs.output))
 
+    def test_post_image_error_is_logged_without_hiding_the_feed(self):
+        remote_post = SimpleNamespace(
+            id="remote-image-error",
+            feed_id="supabase-remote-image-error",
+            is_remote_community_post=True,
+            user_id=None,
+            branch_code="CSE",
+            content="Post remains visible when its image fails",
+            image_path="community/missing.png",
+            image_url=None,
+            created_at=None,
+            author=SimpleNamespace(
+                auth_user_id=None,
+                full_name="Shared Author",
+                semester="4",
+                is_verified=False,
+            ),
+            replies=[],
+            likes=[],
+        )
+        with app_module.app.app_context():
+            with (
+                patch.object(
+                    app_module,
+                    "get_current_user",
+                    return_value=SimpleNamespace(id=2, branch_code="ECE"),
+                ),
+                patch.object(app_module.CommunityPost, "query", self.posts_query()),
+                patch.object(app_module, "is_community_feed_configured", return_value=True),
+                patch.object(app_module, "list_community_posts", return_value=[remote_post]),
+                patch.object(app_module, "get_verified_profiles", return_value={}),
+                patch.object(
+                    app_module,
+                    "create_community_image_url",
+                    side_effect=RuntimeError("storage unavailable"),
+                ),
+                self.assertLogs(app_module.app.logger, level="ERROR") as logs,
+            ):
+                response = self.client.get("/community")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Post remains visible when its image fails", response.data)
+        self.assertIn("storage unavailable", "\n".join(logs.output))
+
     def test_create_post_keeps_the_existing_posting_action(self):
         user = SimpleNamespace(id=1, branch_code="CV")
         with app_module.app.app_context():
