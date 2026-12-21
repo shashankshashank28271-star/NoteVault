@@ -84,7 +84,7 @@ class UiEssentialsTests(unittest.TestCase):
             "Study Smarter.",
             "Share Faster.",
             "Verified Notes",
-            "3D Flashcards",
+            "Flashcards",
             "Mind Maps",
             "AI-Ready Notes",
             "RRCE Trusted",

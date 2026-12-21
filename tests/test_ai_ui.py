@@ -21,21 +21,37 @@ class AIStudyToolsUITests(unittest.TestCase):
             'data-ai-action="mind-map"',
             'id="noteAiSummaryPanel"',
             'id="noteAiSummaryText"',
-            "Previous",
-            "Next",
+            "<h3>Flashcards</h3>",
+            "Download Flashcards",
             "Shuffle",
-            "Card 0 of 0",
+            'id="noteAiShuffleCards"',
             'id="noteAiMindMap"',
             "Download Mind Map",
             "Print Mind Map",
-            "3D Flashcards",
+            "Flashcards",
             "Mind Map",
             "Summary",
             "Four ways to make an idea stick.",
-            "js/note_ai.js?v=8",
+            "js/note_ai.js?v=9",
         ):
             self.assertIn(expected, html)
         self.assertNotIn("A4 Mind Map", html)
+        self.assertNotIn("3D Flashcards", html)
+        self.assertNotIn("noteAiPreviousCard", html)
+        self.assertNotIn("noteAiNextCard", html)
+        self.assertNotIn("Card 0 of 0", html)
+
+    def test_flashcard_script_renders_independent_cards_in_a_list(self):
+        response = self.client.get("/static/js/note_ai.js")
+
+        self.assertEqual(response.status_code, 200)
+        source = response.get_data(as_text=True)
+        self.assertIn("flashcardDeck.forEach((card, cardIndex)", source)
+        self.assertIn('flipCard.setAttribute("aria-pressed", "false")', source)
+        self.assertIn('flipCard.classList.toggle("is-flipped", flipped)', source)
+        self.assertNotIn("activeCardIndex", source)
+        self.assertNotIn("noteAiPreviousCard", source)
+        self.assertNotIn("noteAiNextCard", source)
 
     def test_study_tools_use_relative_api_paths_and_lock_page_scroll(self):
         response = self.client.get("/static/js/note_ai.js")
@@ -57,3 +73,6 @@ class AIStudyToolsUITests(unittest.TestCase):
         self.assertIn("body.is-ai-loading .page-progress", styles)
         self.assertIn("rotateY(180deg)", styles)
         self.assertIn("overscroll-behavior: contain", styles)
+        self.assertIn("scroll-behavior: smooth", styles)
+        self.assertIn("position: sticky", styles)
+        self.assertIn("grid-template-columns: minmax(0, 1fr)", styles)

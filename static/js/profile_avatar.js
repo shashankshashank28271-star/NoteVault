@@ -24,7 +24,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     document.body.appendChild(modal);
 
-    const outputSize = 400;
+    const outputSize = 512;
     const maxFileSize = 2 * 1024 * 1024;
     const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
     const context = preview.getContext("2d");
@@ -39,8 +39,10 @@ document.addEventListener("DOMContentLoaded", () => {
     let offsetX = 0;
     let offsetY = 0;
     let rotation = 0;
-    let dragging = false;
+    const activePointers = new Map();
+    let dragPointerId = null;
     let lastPointer = null;
+    let pinchStart = null;
     let uploadInProgress = false;
 
     const hasCurrentPhoto = () => (
@@ -95,7 +97,7 @@ document.addEventListener("DOMContentLoaded", () => {
         context.fillStyle = "#F8F5ED";
         context.fillRect(0, 0, outputSize, outputSize);
         drawImage(context, outputSize);
-        zoomValue.textContent = `${Number(zoomSlider.value).toFixed(1)}×`;
+        zoomValue.textContent = `${Number(zoomSlider.value).toFixed(2).replace(/0$/, "")}×`;
     };
 
     const clampOffsets = () => {
@@ -104,14 +106,22 @@ document.addEventListener("DOMContentLoaded", () => {
         const scale = imageScale();
         const width = dimensions.width * scale;
         const height = dimensions.height * scale;
-        offsetX = Math.max(
-            outputSize - width / 2,
-            Math.min(width / 2 - outputSize, offsetX)
-        );
-        offsetY = Math.max(
-            outputSize - height / 2,
-            Math.min(height / 2 - outputSize, offsetY)
-        );
+        const maxOffsetX = Math.max(0, (width - outputSize) / 2);
+        const maxOffsetY = Math.max(0, (height - outputSize) / 2);
+        offsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, offsetX));
+        offsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, offsetY));
+    };
+
+    const setZoom = (value) => {
+        const minimum = Number(zoomSlider.min);
+        const maximum = Number(zoomSlider.max);
+        const step = Number(zoomSlider.step) || 0.05;
+        const boundedValue = Math.max(minimum, Math.min(maximum, Number(value)));
+        const steppedValue = minimum
+            + Math.round((boundedValue - minimum) / step) * step;
+        zoomSlider.value = steppedValue.toFixed(2);
+        clampOffsets();
+        drawPreview();
     };
 
     const resetEditor = () => {
@@ -263,10 +273,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     changePhotoButton.addEventListener("click", () => fileInput.click());
-    zoomSlider.addEventListener("input", () => {
-        clampOffsets();
-        drawPreview();
-    });
+    zoomSlider.addEventListener("input", () => setZoom(zoomSlider.value));
     rotateButton.addEventListener("click", () => {
         rotation = (rotation + 1) % 4;
         clampOffsets();
@@ -274,29 +281,85 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     resetButton.addEventListener("click", resetEditor);
 
+    const pointerDistance = (first, second) => Math.hypot(
+        second.x - first.x,
+        second.y - first.y,
+    );
+
+    const startPinch = () => {
+        const [first, second] = Array.from(activePointers.values()).slice(0, 2);
+        if (!first || !second) return;
+        pinchStart = {
+            distance: Math.max(1, pointerDistance(first, second)),
+            zoom: Number(zoomSlider.value),
+        };
+        dragPointerId = null;
+        lastPointer = null;
+    };
+
     preview.addEventListener("pointerdown", (event) => {
-        if (!sourceImage || uploadInProgress) return;
-        dragging = true;
-        lastPointer = { x: event.clientX, y: event.clientY };
+        if (!sourceImage || uploadInProgress || event.button !== 0) return;
+        event.preventDefault();
+        activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
         preview.setPointerCapture(event.pointerId);
+        if (activePointers.size === 1) {
+            dragPointerId = event.pointerId;
+            lastPointer = { x: event.clientX, y: event.clientY };
+        } else if (activePointers.size === 2) {
+            startPinch();
+        }
     });
 
     preview.addEventListener("pointermove", (event) => {
-        if (!dragging || !lastPointer) return;
-        const scale = outputSize / preview.clientWidth;
-        offsetX += (event.clientX - lastPointer.x) * scale;
-        offsetY += (event.clientY - lastPointer.y) * scale;
-        lastPointer = { x: event.clientX, y: event.clientY };
+        if (!activePointers.has(event.pointerId)) return;
+        const currentPointer = { x: event.clientX, y: event.clientY };
+        activePointers.set(event.pointerId, currentPointer);
+
+        if (activePointers.size >= 2 && pinchStart) {
+            const [first, second] = Array.from(activePointers.values()).slice(0, 2);
+            setZoom(
+                pinchStart.zoom
+                * pointerDistance(first, second)
+                / pinchStart.distance,
+            );
+            return;
+        }
+
+        if (event.pointerId !== dragPointerId || !lastPointer) return;
+        const previewBounds = preview.getBoundingClientRect();
+        const scale = outputSize / previewBounds.width;
+        offsetX += (currentPointer.x - lastPointer.x) * scale;
+        offsetY += (currentPointer.y - lastPointer.y) * scale;
+        lastPointer = currentPointer;
         clampOffsets();
         drawPreview();
     });
 
-    const stopDragging = () => {
-        dragging = false;
+    const finishPointer = (event) => {
+        if (!activePointers.delete(event.pointerId)) return;
+        if (activePointers.size >= 2) {
+            startPinch();
+            return;
+        }
+        pinchStart = null;
+        if (activePointers.size === 1) {
+            const [[pointerId, point]] = activePointers.entries();
+            dragPointerId = pointerId;
+            lastPointer = { ...point };
+            return;
+        }
+        dragPointerId = null;
         lastPointer = null;
     };
-    preview.addEventListener("pointerup", stopDragging);
-    preview.addEventListener("pointercancel", stopDragging);
+
+    preview.addEventListener("pointerup", finishPointer);
+    preview.addEventListener("pointercancel", finishPointer);
+    preview.addEventListener("lostpointercapture", finishPointer);
+    preview.addEventListener("wheel", (event) => {
+        if (!sourceImage || uploadInProgress) return;
+        event.preventDefault();
+        setZoom(Number(zoomSlider.value) - event.deltaY * 0.002);
+    }, { passive: false });
 
     modal.querySelectorAll("[data-avatar-crop-close]").forEach((button) => {
         button.addEventListener("click", closeModal);
@@ -314,9 +377,35 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!outputContext || !sourceImage) {
             throw new Error("Could not prepare the cropped profile picture.");
         }
+        const drawCircularCrop = () => {
+            outputContext.save();
+            outputContext.beginPath();
+            outputContext.arc(
+                outputSize / 2,
+                outputSize / 2,
+                outputSize / 2,
+                0,
+                Math.PI * 2,
+            );
+            outputContext.clip();
+            drawImage(outputContext, outputSize);
+            outputContext.restore();
+        };
+        drawCircularCrop();
+
+        const pngBlob = await new Promise((resolve) => {
+            output.toBlob(resolve, "image/png");
+        });
+        if (!pngBlob) {
+            throw new Error("Could not export the cropped profile picture.");
+        }
+        if (pngBlob.size <= maxFileSize) {
+            return new File([pngBlob], "avatar.png", { type: "image/png" });
+        }
+
         outputContext.fillStyle = "#F8F5ED";
         outputContext.fillRect(0, 0, outputSize, outputSize);
-        drawImage(outputContext, outputSize);
+        drawCircularCrop();
 
         for (const quality of [0.9, 0.78, 0.65, 0.5]) {
             const blob = await new Promise((resolve) => {

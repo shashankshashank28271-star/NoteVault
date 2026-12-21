@@ -238,7 +238,7 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn('id="avatarCropModal"', html)
         self.assertIn('id="avatarCropRotate"', html)
         self.assertIn('id="avatarCropChangePhoto"', html)
-        self.assertIn("profile_avatar.js?v=avatar-crop-v3", html)
+        self.assertIn("profile_avatar.js?v=avatar-crop-v4", html)
         verified_query.limit.assert_not_called()
         verified_query.filter.assert_called_once()
         note_query.filter_by.assert_has_calls(

@@ -405,7 +405,7 @@
                                 <button class="note-ai-trigger" type="button" data-ai-action="summary"
                                         data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Summarize</button>
                                 <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
-                                        data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">3D Flashcards</button>
+                                        data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Flashcards</button>
                                 <button class="note-ai-trigger" type="button" data-ai-action="ask"
                                         data-note-id="{{ note.id }}" data-note-title="{{ note.title }}">Ask AI</button>
                                 <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
@@ -661,6 +661,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-crop-v3') }}" defer></script>
+<script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-crop-v4') }}" defer></script>
 <script src="{{ url_for('static', filename='js/dashboard.js', v='1') }}" defer></script>
 {% endblock %}

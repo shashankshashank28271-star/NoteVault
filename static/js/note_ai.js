@@ -22,10 +22,7 @@
     const downloadSummaryButton = document.getElementById("downloadNoteAiSummary");
     const downloadFlashcardsButton = document.getElementById("downloadNoteAiFlashcards");
     const downloadChatButton = document.getElementById("downloadNoteAiChat");
-    const previousCardButton = document.getElementById("noteAiPreviousCard");
-    const nextCardButton = document.getElementById("noteAiNextCard");
     const shuffleCardsButton = document.getElementById("noteAiShuffleCards");
-    const cardProgress = document.getElementById("noteAiCardProgress");
     const closeDialogButton = document.getElementById("closeNoteAiDialog");
     if ([
         title,
@@ -47,10 +44,7 @@
         downloadSummaryButton,
         downloadFlashcardsButton,
         downloadChatButton,
-        previousCardButton,
-        nextCardButton,
         shuffleCardsButton,
-        cardProgress,
         closeDialogButton
     ].some((element) => !element)) return;
     const histories = new Map();
@@ -58,7 +52,6 @@
     let aiProgressTimer = 0;
     let activeNoteId = null;
     let flashcardDeck = [];
-    let activeCardIndex = 0;
     let summaryText = "";
     function setAiLoading(isLoading) {
         status.classList.toggle("is-loading", isLoading);
@@ -381,83 +374,72 @@
         downloadChatButton.disabled = history.length === 0;
     }
 
-    function updateCardControls() {
-        const count = flashcardDeck.length;
-        cardProgress.textContent = count
-            ? `Card ${activeCardIndex + 1} of ${count}`
-            : "Card 0 of 0";
-        previousCardButton.disabled = count < 2 || activeCardIndex === 0;
-        nextCardButton.disabled = count < 2 || activeCardIndex >= count - 1;
-        shuffleCardsButton.disabled = count < 2;
-    }
-
-    function renderCurrentFlashcard() {
+    function renderFlashcardList() {
         flashcardsContainer.replaceChildren();
-        const card = flashcardDeck[activeCardIndex];
-        if (!card) {
-            updateCardControls();
-            return;
-        }
-        const flipCard = document.createElement("div");
-        flipCard.className = "note-ai-flip-card";
-        flipCard.setAttribute("role", "button");
-        flipCard.setAttribute("tabindex", "0");
-        flipCard.setAttribute("aria-pressed", "false");
-        flipCard.setAttribute("aria-label", `Card ${activeCardIndex + 1}. Tap to reveal answer.`);
-        const inner = document.createElement("div");
-        inner.className = "note-ai-flip-card-inner";
-        const front = document.createElement("div");
-        front.className = "note-ai-flip-face note-ai-flip-front";
-        const number = document.createElement("span");
-        number.className = "note-ai-card-index";
-        number.textContent = `QUESTION ${activeCardIndex + 1}`;
-        const question = document.createElement("div");
-        question.className = "note-ai-flip-copy";
-        renderMarkdown(question, card.question || card.front || "");
-        const instruction = document.createElement("span");
-        instruction.className = "note-ai-flip-hint";
-        instruction.textContent = "Tap to reveal answer";
-        front.append(number, question, instruction);
-
-        const back = document.createElement("div");
-        back.className = "note-ai-flip-face note-ai-flip-back";
-        const answerLabel = document.createElement("span");
-        answerLabel.className = "note-ai-card-index";
-        answerLabel.textContent = "ANSWER";
-        const answer = document.createElement("div");
-        answer.className = "note-ai-flip-copy";
-        renderMarkdown(answer, card.answer || card.back || "");
-        back.append(answerLabel, answer);
-        inner.append(front, back);
-        flipCard.append(inner);
-
-        const flip = () => {
-            const flipped = flipCard.getAttribute("aria-pressed") !== "true";
-            flipCard.setAttribute("aria-pressed", String(flipped));
+        flashcardDeck.forEach((card, cardIndex) => {
+            const flipCard = document.createElement("div");
+            flipCard.className = "note-ai-flip-card";
+            flipCard.setAttribute("role", "button");
+            flipCard.setAttribute("tabindex", "0");
+            flipCard.setAttribute("aria-pressed", "false");
             flipCard.setAttribute(
                 "aria-label",
-                flipped
-                    ? `Card ${activeCardIndex + 1} answer. Tap to show question.`
-                    : `Card ${activeCardIndex + 1}. Tap to reveal answer.`
+                `Flashcard ${cardIndex + 1}. Tap to reveal answer.`,
             );
-            flipCard.classList.toggle("is-flipped", flipped);
-        };
-        flipCard.addEventListener("click", flip);
-        flipCard.addEventListener("keydown", (event) => {
-            if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                flip();
-            }
+            const inner = document.createElement("div");
+            inner.className = "note-ai-flip-card-inner";
+            const front = document.createElement("div");
+            front.className = "note-ai-flip-face note-ai-flip-front";
+            const number = document.createElement("span");
+            number.className = "note-ai-card-index";
+            number.textContent = `QUESTION ${cardIndex + 1}`;
+            const question = document.createElement("div");
+            question.className = "note-ai-flip-copy";
+            renderMarkdown(question, card.question || card.front || "");
+            const instruction = document.createElement("span");
+            instruction.className = "note-ai-flip-hint";
+            instruction.textContent = "Tap to reveal answer";
+            front.append(number, question, instruction);
+
+            const back = document.createElement("div");
+            back.className = "note-ai-flip-face note-ai-flip-back";
+            const answerLabel = document.createElement("span");
+            answerLabel.className = "note-ai-card-index";
+            answerLabel.textContent = "ANSWER";
+            const answer = document.createElement("div");
+            answer.className = "note-ai-flip-copy";
+            renderMarkdown(answer, card.answer || card.back || "");
+            back.append(answerLabel, answer);
+            inner.append(front, back);
+            flipCard.append(inner);
+
+            const flip = () => {
+                const flipped = flipCard.getAttribute("aria-pressed") !== "true";
+                flipCard.setAttribute("aria-pressed", String(flipped));
+                flipCard.setAttribute(
+                    "aria-label",
+                    flipped
+                        ? `Flashcard ${cardIndex + 1} answer. Tap to show question.`
+                        : `Flashcard ${cardIndex + 1}. Tap to reveal answer.`,
+                );
+                flipCard.classList.toggle("is-flipped", flipped);
+            };
+            flipCard.addEventListener("click", flip);
+            flipCard.addEventListener("keydown", (event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    flip();
+                }
+            });
+            flashcardsContainer.append(flipCard);
         });
-        flashcardsContainer.append(flipCard);
-        updateCardControls();
+        shuffleCardsButton.disabled = flashcardDeck.length < 2;
     }
 
     function renderFlashcards(cards) {
         flashcardDeck = cards.slice();
-        activeCardIndex = 0;
         downloadFlashcardsButton.disabled = flashcardDeck.length === 0;
-        renderCurrentFlashcard();
+        renderFlashcardList();
     }
 
     function downloadFlashcards() {
@@ -479,14 +461,6 @@
         if (content.trim()) status.textContent = "Q&A transcript downloaded.";
     }
 
-    function moveCard(offset) {
-        activeCardIndex = Math.max(
-            0,
-            Math.min(flashcardDeck.length - 1, activeCardIndex + offset)
-        );
-        renderCurrentFlashcard();
-    }
-
     function shuffleCards() {
         for (let index = flashcardDeck.length - 1; index > 0; index -= 1) {
             const randomIndex = Math.floor(Math.random() * (index + 1));
@@ -495,8 +469,7 @@
                 flashcardDeck[index]
             ];
         }
-        activeCardIndex = 0;
-        renderCurrentFlashcard();
+        renderFlashcardList();
     }
 
     const svgNamespace = "http://www.w3.org/2000/svg";
@@ -746,9 +719,8 @@
             summaryContainer.replaceChildren();
         } else if (action === "flashcards") {
             flashcardDeck = [];
-            activeCardIndex = 0;
             downloadFlashcardsButton.disabled = true;
-            renderCurrentFlashcard();
+            renderFlashcardList();
         } else if (action === "mind-map") {
             mindMapSvg.replaceChildren();
             downloadMindMapButton.disabled = true;
@@ -822,8 +794,6 @@
     dialog.addEventListener("click", (event) => {
         if (event.target === dialog) dialog.close();
     });
-    previousCardButton.addEventListener("click", () => moveCard(-1));
-    nextCardButton.addEventListener("click", () => moveCard(1));
     shuffleCardsButton.addEventListener("click", shuffleCards);
     downloadMindMapButton.addEventListener("click", downloadMindMap);
     downloadSummaryButton.addEventListener("click", () => {
