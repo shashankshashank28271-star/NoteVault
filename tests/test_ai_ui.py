@@ -32,7 +32,7 @@ class AIStudyToolsUITests(unittest.TestCase):
             "Mind Map",
             "Summary",
             "Four ways to make an idea stick.",
-            "js/note_ai.js?v=9",
+            "js/note_ai.js?v=10",
         ):
             self.assertIn(expected, html)
         self.assertNotIn("A4 Mind Map", html)
@@ -70,6 +70,8 @@ class AIStudyToolsUITests(unittest.TestCase):
         self.assertIn("].some((element) => !element)) return;", source)
         self.assertIn('classList.add("is-ai-loading")', source)
         self.assertIn('summary: "summary"', source)
+        self.assertIn(r'if (!/^[1-9]\d*$/.test(activeNoteId))', source)
+        self.assertIn("note_context: activeNoteContext", source)
         self.assertIn("body.is-ai-loading .page-progress", styles)
         self.assertIn("rotateY(180deg)", styles)
         self.assertIn("overscroll-behavior: contain", styles)

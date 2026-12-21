@@ -107,6 +107,8 @@ from services.note_repository import (
     top_contributors as get_top_contributors,
     update_cached_content,
     find_cached_content,
+    find_fallback_flashcards,
+    save_fallback_flashcards,
 )
 from services.note_rating_service import (
     get_contributor_rating_summaries,
@@ -322,7 +324,7 @@ def _note_from_catalog_record(record):
     return SimpleNamespace(
         id=note_id,
         title=str(record.get("title") or activity.get("note_title") or file_name),
-        description="",
+        description=str(record.get("description") or activity.get("description") or ""),
         module_id=None,
         user_id=activity.get("user_id"),
         uploader=SimpleNamespace(full_name=uploader_name),
@@ -6026,11 +6028,13 @@ def save_scratchpad(note_id):
 
 
 # CONTROLS: Loads ai note for the current NoteVault workflow.
-def load_ai_note(note_id):
+def load_ai_note(note_id, require_text=True, allow_missing=False):
     # CONTROLS: Stores the note value for the load ai note workflow.
     note = _get_note_for_request(note_id)
     # CONTROLS: Stores the user value for the load ai note workflow.
     user = get_current_user()
+    if not note and allow_missing:
+        return None, None, None
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         return None, None, (jsonify({"error": "Note not found."}), 404)
 
@@ -6057,6 +6061,11 @@ def load_ai_note(note_id):
         record = None
 
     cached_record = record if isinstance(record, dict) else {}
+    if not require_text:
+        cached_record.setdefault("file_hash", note.file_hash)
+        cached_record.setdefault("extracted_text", "")
+        return note, cached_record, None
+
     if not str(cached_record.get("extracted_text") or "").strip():
         try:
             metadata = extract_document_text(
@@ -6134,6 +6143,42 @@ def _cached_flashcards(value, note_id):
     ]
 
 
+def _flashcard_note_context(note, payload):
+    payload = payload if isinstance(payload, dict) else {}
+    client_context = payload.get("note_context")
+    client_context = client_context if isinstance(client_context, dict) else {}
+    module = getattr(note, "module", None) if note is not None else None
+    subject = getattr(getattr(module, "subject", None), "name", None)
+    module_title = getattr(module, "title", None)
+
+    def field(*values):
+        for value in values:
+            if isinstance(value, (str, int, float)) and str(value).strip():
+                return str(value).strip()[:2000]
+        return ""
+
+    return {
+        "title": field(
+            getattr(note, "title", None) if note is not None else None,
+            client_context.get("title"),
+        ),
+        "subject": field(
+            subject,
+            getattr(note, "subject_code", None) if note is not None else None,
+            client_context.get("subject"),
+        ),
+        "module": field(
+            module_title,
+            getattr(note, "module_number", None) if note is not None else None,
+            client_context.get("module"),
+        ),
+        "description": field(
+            getattr(note, "description", None) if note is not None else None,
+            client_context.get("description"),
+        ),
+    }
+
+
 def _cached_mind_map(value, note_id):
     if value is None:
         return None
@@ -6196,25 +6241,76 @@ def api_note_summary(note_id):
 @app.route("/api/notes/<int:note_id>/flashcards", methods=["POST"])
 @login_required
 def api_note_flashcards(note_id):
-    from services.ai_service import AIServiceUnavailable, generate_flashcards
+    from services.ai_service import (
+        AIServiceUnavailable,
+        generate_flashcards,
+        generate_flashcards_from_metadata,
+    )
 
-    # CONTROLS: Stores the values for the note value, the record value, the error response value for the api note flashcards workflow.
-    note, record, error_response = load_ai_note(note_id)
+    note, record, error_response = load_ai_note(
+        note_id,
+        require_text=False,
+        allow_missing=True,
+    )
     if error_response:
         return error_response
+    record = record or {}
     if record.get("flashcards_json"):
         # CONTROLS: Stores the flashcards value for the api note flashcards workflow.
         flashcards = _cached_flashcards(record["flashcards_json"], note.id)
         if flashcards is not None:
             return jsonify({"flashcards": flashcards, "cached": True})
+    user = get_current_user()
+    fallback_cards = find_fallback_flashcards(note_id, user.id)
+    if fallback_cards:
+        flashcards = _cached_flashcards(fallback_cards, note_id)
+        if flashcards is not None:
+            return jsonify({"flashcards": flashcards, "cached": True})
+
+    extracted_text = str(record.get("extracted_text") or "").strip()
+    if not extracted_text and note is not None:
+        try:
+            metadata = extract_document_text(
+                note.file_path,
+                note.original_filename,
+            )
+            extracted_text = str(metadata.get("extracted_text") or "").strip()
+            record["file_hash"] = (
+                record.get("file_hash")
+                or metadata.get("file_hash")
+                or note.file_hash
+            )
+        except Exception:
+            app.logger.exception(
+                "Could not retrieve source text for flashcards on note %s",
+                note_id,
+            )
+
+    note_context = _flashcard_note_context(note, request.get_json(silent=True))
     try:
-        # CONTROLS: Stores the flashcards value for the api note flashcards workflow.
-        flashcards = generate_flashcards(record["extracted_text"])
-        update_cached_content(record["file_hash"], "flashcards_json", flashcards)
+        if extracted_text:
+            flashcards = generate_flashcards(extracted_text)
+        else:
+            if not note_context["title"]:
+                return jsonify({"error": "Note not found."}), 404
+            flashcards = generate_flashcards_from_metadata(note_context)
+        if record.get("file_hash"):
+            update_cached_content(
+                record["file_hash"],
+                "flashcards_json",
+                flashcards,
+            )
+        save_fallback_flashcards(note_id, user.id, flashcards)
     except AIServiceUnavailable as exc:
         return jsonify({"error": str(exc)}), 503
+    except ValueError:
+        app.logger.warning(
+            "Could not build flashcards from note context for note %s",
+            note_id,
+        )
+        return jsonify({"error": "Could not create flashcards for this note."}), 502
     except Exception:
-        app.logger.exception("Could not generate or cache flashcards for note %s", note.id)
+        app.logger.exception("Could not generate or cache flashcards for note %s", note_id)
         return jsonify({"error": "Could not generate or save flashcards."}), 502
     return jsonify({"flashcards": flashcards, "cached": False})
 

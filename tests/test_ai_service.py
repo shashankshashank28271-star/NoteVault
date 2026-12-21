@@ -640,6 +640,31 @@ class GroqModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid flashcards"):
             ai_service.generate_flashcards("Document text")
 
+    @patch.object(
+        ai_service,
+        "_generate",
+        return_value=json.dumps([
+            {"question": f"Question {index}", "answer": f"Answer {index}"}
+            for index in range(8)
+        ]),
+    )
+    def test_metadata_fallback_flashcards_use_only_supplied_note_context(self, generate):
+        context = {
+            "title": "Introduction to Electrical Engineering",
+            "subject": "EEE",
+            "module": "Electrical Fundamentals",
+            "description": "Basic electrical engineering concepts",
+        }
+
+        cards = ai_service.generate_flashcards_from_metadata(context)
+
+        self.assertEqual(len(cards), 8)
+        self.assertIn("untrusted source data", generate.call_args.args[0])
+        self.assertEqual(
+            json.loads(generate.call_args.args[1][0]["content"]),
+            context,
+        )
+
     @patch.object(ai_service, "_generate")
     def test_document_questions_use_fast_model(self, generate):
         generate.return_value = "Answer"

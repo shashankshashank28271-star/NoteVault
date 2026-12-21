@@ -212,6 +212,27 @@ class NoteRepositoryContributorTests(unittest.TestCase):
             "mind_map_json": {"title": "Map", "branches": []},
         })
 
+    def test_fallback_flashcards_are_read_and_saved_by_note_and_user_ids(self):
+        flashcards = [{"question": "Q", "answer": "A"}]
+        self.query.execute.return_value = SimpleNamespace(data=[{
+            "flashcards_json": flashcards,
+        }])
+
+        with patch.object(note_repository, "_client", return_value=self.client):
+            cached = note_repository.find_fallback_flashcards(42, 7)
+            note_repository.save_fallback_flashcards(42, 7, flashcards)
+
+        self.assertEqual(cached, flashcards)
+        self.client.table.assert_called_with("note_flashcard_fallback_cache")
+        self.query.upsert.assert_called_once_with(
+            {
+                "note_id": 42,
+                "user_id": "7",
+                "flashcards_json": flashcards,
+            },
+            on_conflict="note_id,user_id",
+        )
+
     def test_cache_write_failure_does_not_raise(self):
         with patch.object(
             note_repository,

@@ -51,6 +51,7 @@
     const drawerActions = [...dialog.querySelectorAll("[data-ai-action]")];
     let aiProgressTimer = 0;
     let activeNoteId = null;
+    let activeNoteContext = null;
     let flashcardDeck = [];
     let summaryText = "";
     function setAiLoading(isLoading) {
@@ -681,19 +682,36 @@
         }
     }
 
-    function updateDrawerActions(noteId, noteTitle) {
+    function noteContextFromTrigger(trigger) {
+        return {
+            title: trigger.dataset.noteTitle || "",
+            subject: trigger.dataset.noteSubject || "",
+            module: trigger.dataset.noteModule || "",
+            description: trigger.dataset.noteDescription || ""
+        };
+    }
+
+    function updateDrawerActions(noteId, noteContext) {
         for (const trigger of drawerActions) {
             trigger.dataset.noteId = String(noteId);
-            trigger.dataset.noteTitle = noteTitle;
+            trigger.dataset.noteTitle = noteContext.title;
+            trigger.dataset.noteSubject = noteContext.subject;
+            trigger.dataset.noteModule = noteContext.module;
+            trigger.dataset.noteDescription = noteContext.description;
         }
     }
 
     async function runAction(noteId, action, trigger) {
         if (!toolEndpoints[action]) return;
-        activeNoteId = String(noteId);
-        const noteTitle = trigger.dataset.noteTitle || "Selected note";
-        documentTitle.textContent = noteTitle;
-        updateDrawerActions(activeNoteId, noteTitle);
+        activeNoteId = String(noteId || "").trim();
+        if (!/^[1-9]\d*$/.test(activeNoteId)) {
+            status.textContent = "This note has an invalid ID. Please reload the page.";
+            window.noteVaultToast?.(status.textContent, "error");
+            return;
+        }
+        activeNoteContext = noteContextFromTrigger(trigger);
+        documentTitle.textContent = activeNoteContext.title || "Selected note";
+        updateDrawerActions(activeNoteId, activeNoteContext);
         showPanel(action);
         status.textContent = "";
         setAiLoading(false);
@@ -727,11 +745,14 @@
             printMindMapButton.disabled = true;
         }
         try {
-            const response = await requestAi(
-                endpoint,
-                { method: "POST" },
-                action === "mind-map" ? 50000 : 18000,
-            );
+            const requestOptions = { method: "POST" };
+            if (action === "flashcards") {
+                requestOptions.headers = { "Content-Type": "application/json" };
+                requestOptions.body = JSON.stringify({
+                    note_context: activeNoteContext
+                });
+            }
+            const response = await requestAi(endpoint, requestOptions);
             const data = await readResponse(response);
             if (!response.ok) {
                 const fallback = response.status === 429
@@ -782,7 +803,10 @@
         const trigger = event.target.closest("[data-ai-action][data-note-id]");
         if (!trigger || !toolEndpoints[trigger.dataset.aiAction]) return;
         if (!dialog.open) {
-            updateDrawerActions(trigger.dataset.noteId, trigger.dataset.noteTitle || "Selected note");
+            updateDrawerActions(
+                trigger.dataset.noteId,
+                noteContextFromTrigger(trigger),
+            );
             dialog.showModal();
             document.body.classList.add("study-drawer-open");
         }

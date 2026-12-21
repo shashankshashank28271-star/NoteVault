@@ -5,13 +5,25 @@
     <!-- CONTROLS: Study-tool buttons attached to each uploaded note. -->
     <div class="note-ai-actions" aria-label="AI study tools">
         <button class="note-ai-trigger" type="button" data-ai-action="summary"
-                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Summarize</button>
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}"
+                data-note-subject="{{ note.subject_code|default('', true) }}"
+                data-note-module="{{ note.module_number|default('', true) }}"
+                data-note-description="{{ note.description|default('', true) }}">Summarize</button>
         <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
-                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Flashcards</button>
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}"
+                data-note-subject="{{ note.subject_code|default('', true) }}"
+                data-note-module="{{ note.module_number|default('', true) }}"
+                data-note-description="{{ note.description|default('', true) }}">Flashcards</button>
         <button class="note-ai-trigger" type="button" data-ai-action="ask"
-                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Ask AI</button>
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}"
+                data-note-subject="{{ note.subject_code|default('', true) }}"
+                data-note-module="{{ note.module_number|default('', true) }}"
+                data-note-description="{{ note.description|default('', true) }}">Ask AI</button>
         <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
-                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}">Mind Map</button>
+                data-note-id="{{ note.id|default(0, true) }}" data-note-title="{{ note.title|default('', true) }}"
+                data-note-subject="{{ note.subject_code|default('', true) }}"
+                data-note-module="{{ note.module_number|default('', true) }}"
+                data-note-description="{{ note.description|default('', true) }}">Mind Map</button>
     </div>
 {% else %}
     <!-- CONTROLS: Sign-in link shown when study tools require an account. -->

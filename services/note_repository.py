@@ -13,6 +13,7 @@ from services.storage_service import _client
 logger = logging.getLogger(__name__)
 # CONTROLS: Stores the table name value for this module.
 TABLE_NAME = "note_ai_cache"
+FLASHCARD_FALLBACK_TABLE = "note_flashcard_fallback_cache"
 # CONTROLS: Stores the page size value for this module.
 PAGE_SIZE = 1000
 _PUBLIC_READ_CACHE_LOCK = RLock()
@@ -427,6 +428,44 @@ def update_cached_content(file_hash, field, content):
     except Exception as exc:
         logger.warning(
             "Optional note AI cache write failed (%s).",
+            type(exc).__name__,
+        )
+
+
+def find_fallback_flashcards(note_id, user_id):
+    try:
+        rows = _data(
+            _client()
+            .table(FLASHCARD_FALLBACK_TABLE)
+            .select("flashcards_json")
+            .eq("note_id", int(note_id))
+            .eq("user_id", str(user_id))
+            .limit(1)
+            .execute()
+        )
+    except Exception as exc:
+        logger.warning(
+            "Optional fallback flashcard cache read failed (%s).",
+            type(exc).__name__,
+        )
+        return None
+    return rows[0].get("flashcards_json") if rows else None
+
+
+def save_fallback_flashcards(note_id, user_id, flashcards):
+    record = {
+        "note_id": int(note_id),
+        "user_id": str(user_id),
+        "flashcards_json": flashcards,
+    }
+    try:
+        _client().table(FLASHCARD_FALLBACK_TABLE).upsert(
+            record,
+            on_conflict="note_id,user_id",
+        ).execute()
+    except Exception as exc:
+        logger.warning(
+            "Optional fallback flashcard cache write failed (%s).",
             type(exc).__name__,
         )
 

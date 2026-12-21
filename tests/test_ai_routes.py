@@ -23,8 +23,12 @@ class AIRouteTests(unittest.TestCase):
         self.user = SimpleNamespace(id=1)
         self.note = SimpleNamespace(
             id=42,
+            title="Introduction to Electrical Engineering",
+            description="Basic electrical engineering concepts",
             is_verified=True,
             user_id=1,
+            subject_code="EEE",
+            module_number="Electrical Fundamentals",
             file_path="notes/test.pdf",
             original_filename="test.pdf",
             file_hash="a" * 64,
@@ -197,6 +201,8 @@ class AIRouteTests(unittest.TestCase):
                 ),
                 patch.object(ai_service, "generate_flashcards", return_value=flashcards),
                 patch.object(app_module, "update_cached_content"),
+                patch.object(app_module, "find_fallback_flashcards", return_value=None),
+                patch.object(app_module, "save_fallback_flashcards"),
             ],
             "/api/notes/42/flashcards",
         )
@@ -213,17 +219,22 @@ class AIRouteTests(unittest.TestCase):
                 for index in range(8)
             ],
         }
-        response = self.request_with(
-            [
-                patch.object(
-                    app_module,
-                    "get_note_record",
-                    return_value=cached_record,
-                ),
-                patch.object(ai_service, "generate_flashcards", return_value=[]),
-            ],
-            "/api/notes/42/flashcards",
-        )
+        with patch.object(
+            app_module,
+            "get_note_record",
+            return_value=cached_record,
+        ) as cached_record_lookup:
+            response = self.request_with(
+                [
+                    patch.object(ai_service, "generate_flashcards", return_value=[]),
+                    patch.object(
+                        app_module,
+                        "find_fallback_flashcards",
+                        return_value=None,
+                    ),
+                ],
+                "/api/notes/42/flashcards",
+            )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
@@ -231,6 +242,135 @@ class AIRouteTests(unittest.TestCase):
             {"question": "Question 0", "answer": "Answer 0"},
         )
         self.assertTrue(response.get_json()["cached"])
+        cached_record_lookup.assert_called_once_with(42)
+
+    def test_flashcards_generate_from_metadata_when_note_id_is_missing(self):
+        context = {
+            "title": "Introduction to Electrical Engineering",
+            "subject": "EEE",
+            "module": "Electrical Fundamentals",
+            "description": "Basic electrical engineering concepts",
+        }
+        flashcards = [
+            {"question": f"Question {index}", "answer": f"Answer {index}"}
+            for index in range(8)
+        ]
+        with (
+            patch.object(app_module, "find_fallback_flashcards", return_value=None),
+            patch.object(app_module, "save_fallback_flashcards") as save_cache,
+            patch.object(
+                ai_service,
+                "generate_flashcards_from_metadata",
+                return_value=flashcards,
+            ) as generate,
+        ):
+            response = self.request_with(
+                [
+                    patch.object(app_module.db.session, "get", return_value=None),
+                    patch.object(app_module, "get_note_record", return_value=None),
+                ],
+                "/api/notes/42/flashcards",
+                json={"note_context": context},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["flashcards"], flashcards)
+        self.assertFalse(response.get_json()["cached"])
+        generate.assert_called_once_with(context)
+        save_cache.assert_called_once_with(42, 1, flashcards)
+
+    def test_missing_note_uses_user_scoped_fallback_flashcard_cache(self):
+        flashcards = [
+            {"question": f"Question {index}", "answer": f"Answer {index}"}
+            for index in range(8)
+        ]
+        with (
+            patch.object(app_module, "find_fallback_flashcards", return_value=flashcards)
+                as find_cache,
+            patch.object(
+                ai_service,
+                "generate_flashcards_from_metadata",
+            ) as generate,
+        ):
+            response = self.request_with(
+                [
+                    patch.object(app_module.db.session, "get", return_value=None),
+                    patch.object(app_module, "get_note_record", return_value=None),
+                ],
+                "/api/notes/42/flashcards",
+                json={"note_context": {
+                    "title": "Introduction to Electrical Engineering",
+                }},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["cached"])
+        self.assertEqual(response.get_json()["flashcards"], flashcards)
+        find_cache.assert_called_once_with(42, 1)
+        generate.assert_not_called()
+
+    def test_flashcards_fall_back_to_note_metadata_when_storage_is_unavailable(self):
+        flashcards = [
+            {"question": f"Question {index}", "answer": f"Answer {index}"}
+            for index in range(8)
+        ]
+        with (
+            patch.object(app_module, "find_fallback_flashcards", return_value=None),
+            patch.object(app_module, "save_fallback_flashcards"),
+            patch.object(app_module, "update_cached_content") as update_cache,
+            patch.object(
+                app_module,
+                "extract_document_text",
+                side_effect=RuntimeError("Storage unavailable"),
+            ),
+            patch.object(
+                ai_service,
+                "generate_flashcards_from_metadata",
+                return_value=flashcards,
+            ) as generate,
+        ):
+            response = self.request_with(
+                [
+                    patch.object(
+                        app_module,
+                        "get_note_record",
+                        return_value={**self.record, "extracted_text": ""},
+                    ),
+                ],
+                "/api/notes/42/flashcards",
+                json={"note_context": {"subject": "client subject"}},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        generate.assert_called_once_with({
+            "title": "Introduction to Electrical Engineering",
+            "subject": "EEE",
+            "module": "Electrical Fundamentals",
+            "description": "Basic electrical engineering concepts",
+        })
+        update_cache.assert_called_once_with(
+            self.note.file_hash,
+            "flashcards_json",
+            flashcards,
+        )
+
+    def test_flashcards_metadata_fallback_does_not_bypass_note_ownership(self):
+        self.note.is_verified = False
+        self.note.user_id = 99
+        with patch.object(
+            ai_service,
+            "generate_flashcards_from_metadata",
+        ) as generate:
+            response = self.request_with(
+                [],
+                "/api/notes/42/flashcards",
+                json={"note_context": {
+                    "title": "Introduction to Electrical Engineering",
+                }},
+            )
+
+        self.assertEqual(response.status_code, 404)
+        generate.assert_not_called()
 
     def test_mind_map_endpoint_saves_generated_shallow_data(self):
         mind_map = {
