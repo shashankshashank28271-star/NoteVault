@@ -79,6 +79,9 @@ class SettingsRouteTests(unittest.TestCase):
             "Log Out",
             "Preferences",
             'data-theme-toggle',
+            'data-motion-toggle',
+            'data-motion-status',
+            "Reduce motion",
             "Danger Zone",
             "Hold to Delete Account",
             "btn-hold-confirm",
@@ -94,6 +97,7 @@ class SettingsRouteTests(unittest.TestCase):
         self.assertIn('name="section"', html)
         self.assertIn('title="Settings" aria-label="Settings"', html)
         self.assertIn('href="/settings"', html)
+        self.assertIn('localStorage.getItem("notevault_motion")', html)
         self.assertIn('width="20" height="20" viewBox="0 0 24 24" fill="none"', html)
         self.assertIn('<circle cx="12" cy="12" r="3"/>', html)
         self.assertIn('stroke-width="1.8" stroke-linecap="round"', html)

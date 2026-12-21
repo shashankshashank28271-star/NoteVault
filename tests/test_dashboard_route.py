@@ -22,6 +22,21 @@ class DashboardRouteTests(unittest.TestCase):
                 }
             )
 
+    def test_contributor_data_removes_email_before_template_rendering(self):
+        with app_module.app.app_context():
+            with patch.object(app_module, "get_top_contributors", return_value=[{
+                "name": "Student",
+                "email": "private@example.edu",
+                "user_id": "profile-1",
+                "branch": "CSE",
+            }]):
+                contributors, error = app_module.contributor_data()
+
+        self.assertIsNone(error)
+        self.assertEqual(len(contributors), 1)
+        self.assertNotIn("email", contributors[0])
+        self.assertEqual(contributors[0]["user_id"], "profile-1")
+
     def test_dashboard_stats_use_active_supabase_contributor_catalog(self):
         verified_query = Mock()
         verified_query.options.return_value = verified_query
@@ -88,8 +103,12 @@ class DashboardRouteTests(unittest.TestCase):
                 patch.object(app_module, "contributor_data", return_value=(
                     [{
                         "name": "Yashas",
-                        "email": "yashas.70195@gmail.com",
+                        "user_id": "profile-yashas",
                         "upload_count": 2,
+                        "note_ids": [420, 421],
+                        "branch": "CSE",
+                        "semester": 1,
+                        "section": "A",
                         "avatar_url": "https://example.test/yashas.png",
                     }],
                     None,
@@ -104,7 +123,7 @@ class DashboardRouteTests(unittest.TestCase):
                 ) as uploader_notes,
                 patch.object(app_module, "count_active_notes", return_value=2) as active_note_count,
                 patch.object(app_module, "get_contributor_rating_summaries", return_value={
-                    "yashas.70195@gmail.com": {
+                    "profile-yashas": {
                         "average_rating": 4.8,
                         "rating_count": 12,
                     },
@@ -137,6 +156,12 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn("Semester</small><strong>5</strong>", html)
         self.assertIn("Section</small><strong>A</strong>", html)
         self.assertIn("https://example.test/yashas.png", html)
+        leaderboard_html = html.split('<ol class="top-contributors-list">', 1)[1].split(
+            "</ol>", 1
+        )[0]
+        self.assertNotIn("yashas.70195@gmail.com", leaderboard_html)
+        self.assertIn("CSE · Sem 1 · Sec A", leaderboard_html)
+        self.assertIn("uploader_id=profile-yashas", leaderboard_html)
         self.assertIn('data-dashboard-counter="2"', html)
         self.assertIn('data-dashboard-counter="17"', html)
         self.assertIn('data-dashboard-counter="8"', html)
@@ -180,7 +205,7 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn("4.8 ★", html)
         self.assertIn("(12)", html)
         self.assertIn("View Notes", html)
-        self.assertIn("/notes?uploader=yashas.70195@gmail.com", html)
+        self.assertIn("/notes?uploader_id=profile-yashas", html)
         for href in (
             'href="/upload"',
             'href="#dashboard-overview"',

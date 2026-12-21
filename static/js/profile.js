@@ -1,6 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
     const counters = document.querySelectorAll("[data-profile-counter]");
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = document.documentElement.dataset.motion === "reduced";
 
     counters.forEach((counter) => {
         const target = Number(counter.dataset.profileCounter);

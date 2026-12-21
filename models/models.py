@@ -224,6 +224,9 @@ class Announcement(db.Model):
     teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     branch = db.Column(db.String(10), nullable=False, index=True)
     semester = db.Column(db.String(10), nullable=False, index=True)
+    target_branch = db.Column(db.String(10), nullable=False, default="all")
+    target_semester = db.Column(db.Integer, nullable=True)
+    target_section = db.Column(db.String(20), nullable=False, default="all")
     message = db.Column(db.String(280), nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 

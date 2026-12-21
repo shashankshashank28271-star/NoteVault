@@ -79,16 +79,6 @@ class NoteRatingServiceTests(unittest.TestCase):
 
     def test_contributor_summary_averages_ratings_received_by_their_notes(self):
         client = Mock()
-        notes_table = Mock()
-        notes_query = notes_table.select.return_value
-        notes_query.in_.return_value = notes_query
-        notes_query.eq.return_value = notes_query
-        notes_query.range.return_value = notes_query
-        notes_query.execute.return_value = SimpleNamespace(data=[
-            {"note_id": 12, "uploader_email": "Grace@Example.com"},
-            {"note_id": 13, "uploader_email": "Grace@Example.com"},
-        ])
-
         ratings_table = Mock()
         ratings_query = ratings_table.select.return_value
         ratings_query.in_.return_value = ratings_query
@@ -97,22 +87,17 @@ class NoteRatingServiceTests(unittest.TestCase):
             {"note_id": 12, "rating": 4},
             {"note_id": 13, "rating": 5},
         ])
-        client.table.side_effect = lambda name: (
-            notes_table if name == "note_ai_cache" else ratings_table
-        )
+        client.table.return_value = ratings_table
 
         with patch.object(note_rating_service, "_client", return_value=client):
             summary = note_rating_service.get_contributor_rating_summaries([
-                {"email": "Grace@Example.com"},
+                {"user_id": "profile-12", "note_ids": [12, 13]},
             ])
 
         self.assertEqual(summary, {
-            "grace@example.com": {
+            "profile-12": {
                 "average_rating": 4.5,
                 "rating_count": 2,
             },
         })
-        notes_query.in_.assert_called_once_with(
-            "uploader_email",
-            ["Grace@Example.com"],
-        )
+        ratings_query.in_.assert_called_once_with("note_id", [12, 13])

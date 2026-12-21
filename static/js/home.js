@@ -1,8 +1,6 @@
 (() => {
     const home = document.querySelector(".home-page");
-    const prefersReducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)"
-    ).matches;
+    const prefersReducedMotion = document.documentElement.dataset.motion === "reduced";
     if (!home || prefersReducedMotion || !("IntersectionObserver" in window)) return;
 
     const revealItems = home.querySelectorAll("[data-home-reveal]");

@@ -24,8 +24,8 @@ class UiEssentialsTests(unittest.TestCase):
         self.assertIn('rel="icon" type="image/png"', html)
         self.assertIn('rel="apple-touch-icon"', html)
         self.assertIn('class="brand-logo-img" width="32" height="32"', html)
-        self.assertIn("theme.css?v=53", html)
-        self.assertIn("microinteractions.css?v=5", html)
+        self.assertIn("theme.css?v=55", html)
+        self.assertIn("microinteractions.css?v=6", html)
         logo = self.client.get("/static/img/notevault-logo.png")
         self.assertEqual(logo.status_code, 200)
         self.assertEqual(logo.mimetype, "image/png")
@@ -38,8 +38,8 @@ class UiEssentialsTests(unittest.TestCase):
 
     def test_mobile_navigation_uses_notes_route_and_center_upload_action(self):
         response = self.client.get("/")
-        css_response = self.client.get("/static/css/theme.css?v=53")
-        micro_css_response = self.client.get("/static/css/microinteractions.css?v=5")
+        css_response = self.client.get("/static/css/theme.css?v=55")
+        micro_css_response = self.client.get("/static/css/microinteractions.css?v=6")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(css_response.status_code, 200)

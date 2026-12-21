@@ -33,7 +33,7 @@
     <header class="dashboard-header dashboard-welcome" data-dashboard-reveal>
         <div class="dashboard-welcome-copy">
             <span class="dashboard-tag type-badge">
-                {% if user_role == 'teacher' %}FACULTY DASHBOARD{% else %}STUDENT DASHBOARD{% endif %}
+                {% if user_role == 'admin' %}ADMIN DASHBOARD{% elif user_role == 'teacher' %}FACULTY DASHBOARD{% else %}STUDENT DASHBOARD{% endif %}
             </span>
             <h1 class="type-page-title">
                 Hello, <span class="dashboard-welcome-name">{{ user_name }}</span>!
@@ -81,7 +81,7 @@
     </header>
 
     <section class="profile-card dashboard-profile-card"
-             aria-label="{% if user_role == 'teacher' %}Faculty information{% else %}Student information{% endif %}"
+             aria-label="{% if user_role in ['teacher', 'admin'] %}Faculty information{% else %}Student information{% endif %}"
              data-dashboard-reveal>
         <div class="profile-avatar profile-avatar-control">
             <button class="profile-avatar-button" id="avatarChangeButton" type="button"
@@ -113,16 +113,24 @@
         <div class="profile-card-content dashboard-profile-content">
             <div class="dashboard-profile-heading">
                 <div>
-                    <h2>{{ user_name }}</h2>
+                    <h2>
+                        {{ user_name }}
+                        {% if user.is_verified %}
+                            <span class="student-verified-badge" title="Verified account"
+                                  aria-label="Verified account">
+                                ✓ {{ 'Verified teacher' if user_role == 'teacher' else 'Verified student' }}
+                            </span>
+                        {% endif %}
+                    </h2>
                     <p class="dashboard-profile-email">{{ user_email }}</p>
                 </div>
-                <span class="dashboard-role-pill {% if user_role == 'teacher' %}is-teacher{% else %}is-student{% endif %}">
-                    {{ 'Faculty / Teacher' if user_role == 'teacher' else 'Student' }}
+                <span class="dashboard-role-pill {% if user_role in ['teacher', 'admin'] %}is-teacher{% else %}is-student{% endif %}">
+                    {{ 'Administrator' if user_role == 'admin' else 'Faculty / Teacher' if user_role == 'teacher' else 'Student' }}
                 </span>
             </div>
             <div class="dashboard-profile-meta">
                 <span><small>Branch</small><strong>{{ user_branch|default('—', true) }}</strong></span>
-                {% if user_role == 'teacher' %}
+                {% if user_role in ['teacher', 'admin'] %}
                     <span><small>Designation</small><strong>{{ user.designation|default('Faculty', true) }}</strong></span>
                 {% else %}
                     <span><small>Semester</small><strong>{{ user_semester|default('—', true) }}</strong></span>
@@ -134,6 +142,16 @@
         </div>
     </section>
 
+    {% if user.teacher_status == 'pending' %}
+        <p class="teacher-approval-banner" role="status">
+            Your teacher account is pending admin approval. You can browse and use NoteVault as usual, and teacher tools will unlock once approved.
+        </p>
+    {% elif user.teacher_status == 'rejected' %}
+        <p class="teacher-approval-banner" role="status">
+            Your Teacher request was not approved. Your account remains a Student account.
+        </p>
+    {% endif %}
+
     {% include "_avatar_crop_modal.html" %}
 
     {% if dashboard_announcements %}
@@ -142,13 +160,19 @@
                 <article class="class-announcement-banner">
                     <span class="class-announcement-label">CLASS ANNOUNCEMENT</span>
                     <p>{{ announcement.message }}</p>
-                    <small>{{ announcement.branch }} · {{ announcement.semester }}</small>
+                    <small>
+                        {% if announcement.target_branch|default('all', true)|lower == 'all' %}All branches{% else %}{{ announcement.target_branch|default(announcement.branch, true) }}{% endif %}
+                        ·
+                        {% if announcement.target_semester|default(none, true) %}Sem {{ announcement.target_semester }}{% elif announcement.target_semester is defined %}All semesters{% else %}{{ announcement.semester }}{% endif %}
+                        ·
+                        {% if announcement.target_section|default('all', true)|lower == 'all' %}All sections{% else %}Section {{ announcement.target_section }}{% endif %}
+                    </small>
                 </article>
             {% endfor %}
         </section>
     {% endif %}
 
-    {% if user_role == 'teacher' %}
+    {% if user_role in ['teacher', 'admin'] %}
         <section class="dashboard-panel teacher-announcement-panel" aria-labelledby="announcementHeading">
             <div class="dashboard-panel-heading">
                 <div>
@@ -158,21 +182,28 @@
             </div>
             <form method="post" action="{{ url_for('post_announcement') }}" class="teacher-announcement-form">
                 <label for="announcementBranch">Branch</label>
-                <select id="announcementBranch" name="branch" required>
+                <select id="announcementBranch" name="target_branch" required>
+                    <option value="all">All branches</option>
                     {% for branch in branches %}
-                        <option value="{{ branch.code }}"
-                                {% if branch.code == user_branch %}selected{% endif %}>
+                        <option value="{{ branch.code }}">
                             {{ branch.code }} — {{ branch.name }}
                         </option>
                     {% endfor %}
                 </select>
                 <label for="announcementSemester">Semester</label>
-                <select id="announcementSemester" name="semester" required>
+                <select id="announcementSemester" name="target_semester" required>
+                    <option value="all">All semesters</option>
                     {% for semester in range(1, 9) %}
-                        <option value="Sem {{ semester }}"
-                                {% if semester|string == user_semester|string %}selected{% endif %}>
+                        <option value="{{ semester }}">
                             Semester {{ semester }}
                         </option>
+                    {% endfor %}
+                </select>
+                <label for="announcementSection">Class / Section</label>
+                <select id="announcementSection" name="target_section" required>
+                    <option value="all">All sections</option>
+                    {% for section in ('A', 'B', 'C', 'D') %}
+                        <option value="{{ section }}">Section {{ section }}</option>
                     {% endfor %}
                 </select>
                 <label for="announcementMessage">Message</label>
@@ -181,10 +212,92 @@
                 <button class="primary-btn" type="submit">Post announcement</button>
             </form>
         </section>
+
+        <section class="dashboard-panel teacher-student-verification"
+                 aria-labelledby="studentVerificationHeading">
+            <div class="dashboard-panel-heading">
+                <div>
+                    <span class="dashboard-section-kicker">TRUSTED CAMPUS COMMUNITY</span>
+                    <h2 id="studentVerificationHeading">Student Verification</h2>
+                </div>
+                {% if user_role == 'admin' %}
+                    <a class="dashboard-panel-link" href="{{ url_for('admin_activity') }}">Teacher approvals →</a>
+                {% endif %}
+            </div>
+            <form method="get" action="{{ url_for('dashboard') }}"
+                  class="teacher-student-filter-form">
+                <label for="studentBranchFilter">Branch</label>
+                <select id="studentBranchFilter" name="student_branch">
+                    <option value="all">All branches</option>
+                    {% for branch in branches %}
+                        <option value="{{ branch.code }}"
+                                {% if student_filter_branch|upper == branch.code %}selected{% endif %}>
+                            {{ branch.code }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <label for="studentSemesterFilter">Semester</label>
+                <select id="studentSemesterFilter" name="student_semester">
+                    <option value="all">All semesters</option>
+                    {% for semester in range(1, 9) %}
+                        <option value="{{ semester }}"
+                                {% if student_filter_semester|string == semester|string %}selected{% endif %}>
+                            Sem {{ semester }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <label for="studentSectionFilter">Section</label>
+                <select id="studentSectionFilter" name="student_section">
+                    <option value="all">All sections</option>
+                    {% for section in ('A', 'B', 'C', 'D') %}
+                        <option value="{{ section }}"
+                                {% if student_filter_section|upper == section %}selected{% endif %}>
+                            Section {{ section }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <button class="secondary-btn" type="submit">Filter students</button>
+            </form>
+            {% if student_list_error %}
+                <p class="top-contributors-empty" role="status">{{ student_list_error }}</p>
+            {% elif teacher_students %}
+                <ul class="teacher-student-list">
+                    {% for student in teacher_students %}
+                        <li>
+                            <div>
+                                <strong>
+                                    {{ student.full_name|default('Student', true) }}
+                                    {% if student.is_verified %}
+                                        <span class="student-verified-badge" title="Verified student"
+                                              aria-label="Verified student">✓ Verified</span>
+                                    {% endif %}
+                                </strong>
+                                <span>
+                                    {{ student.branch }}{% if student.semester_label %} · {{ student.semester_label }}{% endif %}{% if student.section_label %} · {{ student.section_label }}{% endif %}
+                                </span>
+                            </div>
+                            <form method="post"
+                                  action="{{ url_for('set_student_verification', student_id=student.user_id) }}">
+                                <input type="hidden" name="student_branch" value="{{ student_filter_branch }}">
+                                <input type="hidden" name="student_semester" value="{{ student_filter_semester }}">
+                                <input type="hidden" name="student_section" value="{{ student_filter_section }}">
+                                {% if student.is_verified %}
+                                    <button class="secondary-btn" type="submit" name="action" value="revoke">Revoke</button>
+                                {% else %}
+                                    <button class="primary-btn" type="submit" name="action" value="verify">Verify Student</button>
+                                {% endif %}
+                            </form>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="top-contributors-empty">No students match these filters.</p>
+            {% endif %}
+        </section>
     {% endif %}
 
     <section class="dashboard-stat-grid" id="dashboard-overview" aria-label="Academic statistics">
-        {% if user_role == 'teacher' %}
+        {% if user_role in ['teacher', 'admin'] %}
             {% set stats = teacher_stats|default({}, true) %}
             <article class="dashboard-stat-card" data-dashboard-reveal>
                 <span class="dashboard-stat-value">{{ stats.notes_published|default(0, true)|int }}</span>

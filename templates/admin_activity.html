@@ -9,9 +9,51 @@
             <span class="admin-activity-eyebrow">ADMINISTRATION</span>
             <h1>Users &amp; Activity</h1>
             <p>Registered NoteVault accounts and their recent activity.</p>
+            <a class="secondary-btn admin-approvals-activity-link"
+               href="{{ url_for('admin_approvals') }}">Admin Approvals</a>
         </div>
         <span class="admin-activity-count">{{ users|length }} users</span>
     </header>
+
+    <section class="admin-teacher-approvals" aria-labelledby="teacherApprovalsHeading">
+        <div class="admin-teacher-approvals-heading">
+            <div>
+                <span class="admin-activity-eyebrow">ACCESS REVIEW</span>
+                <h2 id="teacherApprovalsHeading">Pending Teacher Approvals</h2>
+            </div>
+            <span class="admin-action-count">{{ pending_teacher_approvals|length }} pending</span>
+        </div>
+        {% if pending_teacher_approvals %}
+            <ul class="admin-teacher-approval-list">
+                {% for applicant in pending_teacher_approvals %}
+                    <li>
+                        <div>
+                            <strong>{{ applicant.full_name|default('Student', true) }}</strong>
+                            <span>{{ applicant.email }}</span>
+                            <small>
+                                {% if applicant.branch %}{{ applicant.branch }}{% endif %}
+                                {% if applicant.semester %} · Sem {{ applicant.semester }}{% endif %}
+                                {% if applicant.section %} · {{ applicant.section }}{% endif %}
+                                {% if applicant.designation %} · {{ applicant.designation }}{% endif %}
+                            </small>
+                        </div>
+                        <div class="admin-teacher-approval-actions">
+                            <form method="post"
+                                  action="{{ url_for('approve_teacher', user_id=applicant.user_id) }}">
+                                <button class="primary-btn" type="submit">Approve</button>
+                            </form>
+                            <form method="post"
+                                  action="{{ url_for('reject_teacher', user_id=applicant.user_id) }}">
+                                <button class="secondary-btn" type="submit">Reject</button>
+                            </form>
+                        </div>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="admin-teacher-approvals-empty">There are no teacher requests awaiting review.</p>
+        {% endif %}
+    </section>
 
     <div class="admin-activity-table-wrap">
         <table class="admin-activity-table">

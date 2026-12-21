@@ -42,6 +42,11 @@ def _invalidate_public_read_cache():
         _PUBLIC_READ_CACHE.clear()
 
 
+def _safe_display_name(value):
+    name = str(value or "").strip()
+    return name if name and "@" not in name else "Student"
+
+
 # CONTROLS: Handles data for the current NoteVault workflow.
 def _data(response):
     # CONTROLS: Stores the rows value for the data workflow.
@@ -132,9 +137,38 @@ def get_notes_for_uploader(email):
 
     contributor = _active_contributor_index().get(email)
     if not contributor:
-        return {"name": email, "note_ids": []}
+        return {"name": "Student", "note_ids": []}
     return {
         "name": contributor["name"],
+        "note_ids": contributor["note_ids"],
+    }
+
+
+def get_notes_for_user_id(user_id):
+    """Find active notes for a contributor using their non-email profile ID."""
+    user_id = str(user_id or "").strip()
+    if not user_id:
+        return {"name": "Student", "note_ids": []}
+
+    try:
+        rows = _data(
+            _client().table("user_profiles")
+            .select("email,full_name")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        logger.exception("Could not resolve a contributor profile for note filtering")
+        raise
+    if not rows:
+        return {"name": "Student", "note_ids": []}
+
+    profile = rows[0]
+    contributor = get_notes_for_uploader(profile.get("email"))
+    profile_name = _safe_display_name(profile.get("full_name"))
+    return {
+        "name": profile_name if profile_name != "Student" else contributor["name"],
         "note_ids": contributor["note_ids"],
     }
 
@@ -304,17 +338,19 @@ def _load_active_contributor_index():
             # CONTROLS: Stores the uploader email value for the top contributors workflow.
             email = str(row.get("uploader_email") or "").strip()
             row_name = str(row.get("uploader_name") or "").strip()
-            if not email or not row_name:
+            if not email:
                 logger.warning("Skipped an active note without uploader identity.")
                 continue
             # CONTROLS: Stores the key value for the top contributors workflow.
             key = email.casefold()
             # CONTROLS: Stores the contributor value for the top contributors workflow.
             contributor = contributors.setdefault(key, {
-                "name": row_name,
+                "name": _safe_display_name(row_name),
                 "email": email,
                 "note_ids": [],
             })
+            if contributor["name"] == "Student" and "@" not in row_name:
+                contributor["name"] = _safe_display_name(row_name)
             contributor["note_ids"].append(note_id)
         if len(rows) < PAGE_SIZE:
             break
@@ -401,39 +437,90 @@ def _load_top_contributors(limit):
         (
             {
                 "name": contributor["name"],
-                "email": contributor["email"],
+                "_email": contributor["email"],
                 "upload_count": len(contributor["note_ids"]),
+                "note_ids": list(contributor["note_ids"]),
             }
             for contributor in contributor_index.values()
         ),
         key=lambda contributor: (
             -contributor["upload_count"],
             contributor["name"].casefold(),
-            contributor["email"].casefold(),
+            contributor["_email"].casefold(),
         ),
     )
     ranked = ranked[:limit]
     if ranked:
+        profile_columns = (
+            "user_id,email,full_name,branch,semester,section,avatar_url,is_verified,role"
+        )
         try:
             profile_rows = _data(
                 client.table("user_profiles")
-                .select("email,avatar_url")
+                .select(profile_columns)
                 .in_(
                     "email",
-                    [contributor["email"].casefold() for contributor in ranked],
+                    [contributor["_email"] for contributor in ranked],
                 )
                 .execute()
             )
         except Exception:
-            logger.exception("Could not load contributor avatar URLs from Supabase")
+            logger.exception("Could not load contributor profiles from Supabase")
             profile_rows = []
-        avatar_urls = {
-            str(profile.get("email") or "").casefold(): profile.get("avatar_url")
+        profiles_by_email = {
+            str(profile.get("email") or "").strip().casefold(): profile
             for profile in profile_rows
             if profile.get("email")
         }
+        missing_profiles = {
+            contributor["_email"].casefold()
+            for contributor in ranked
+        } - profiles_by_email.keys()
+        if missing_profiles:
+            offset = 0
+            try:
+                while True:
+                    profile_page = _data(
+                        client.table("user_profiles")
+                        .select(profile_columns)
+                        .range(offset, offset + PAGE_SIZE - 1)
+                        .execute()
+                    )
+                    for profile in profile_page:
+                        normalized_email = str(
+                            profile.get("email") or ""
+                        ).strip().casefold()
+                        if normalized_email in missing_profiles:
+                            profiles_by_email[normalized_email] = profile
+                            missing_profiles.discard(normalized_email)
+                    if not missing_profiles or len(profile_page) < PAGE_SIZE:
+                        break
+                    offset += PAGE_SIZE
+            except Exception:
+                logger.exception("Could not resolve contributor profiles by normalized email")
         for contributor in ranked:
-            contributor["avatar_url"] = avatar_urls.get(
-                contributor["email"].casefold()
+            profile = profiles_by_email.get(contributor["_email"].casefold(), {})
+            contributor["user_id"] = str(profile.get("user_id") or "")
+            profile_name = _safe_display_name(profile.get("full_name"))
+            contributor_name = _safe_display_name(contributor.get("name"))
+            contributor["name"] = (
+                profile_name if profile_name != "Student" else contributor_name
             )
+            contributor["branch"] = str(profile.get("branch") or "").strip()
+            contributor["semester"] = profile.get("semester")
+            contributor["section"] = str(profile.get("section") or "").strip()
+            contributor["avatar_url"] = profile.get("avatar_url")
+            contributor["is_verified"] = bool(profile.get("is_verified"))
+            contributor["role"] = str(profile.get("role") or "student")
+            contributor.pop("_email", None)
+    else:
+        for contributor in ranked:
+            contributor["user_id"] = ""
+            contributor["branch"] = ""
+            contributor["semester"] = None
+            contributor["section"] = ""
+            contributor["avatar_url"] = None
+            contributor["is_verified"] = False
+            contributor["role"] = "student"
+            contributor.pop("_email", None)
     return ranked

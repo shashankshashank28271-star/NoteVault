@@ -22,6 +22,11 @@ USER_PROFILES_TABLE = "user_profiles"
 # CONTROLS: Stores the user profile columns value for this module.
 USER_PROFILE_COLUMNS = (
     "user_id,email,full_name,branch,semester,academic_year,section,"
+    "onboarding_completed,avatar_url,role,designation,gender,"
+    "teacher_status,is_verified,verified_by"
+)
+PREVIOUS_USER_PROFILE_COLUMNS = (
+    "user_id,email,full_name,branch,semester,academic_year,section,"
     "onboarding_completed,avatar_url,role,designation,gender"
 )
 ROLE_USER_PROFILE_COLUMNS = (
@@ -132,9 +137,13 @@ def sign_up_with_password(
     role="student",
     profile_metadata=None,
 ):
-    role = "teacher" if str(role).strip().lower() == "teacher" else "student"
+    requested_teacher = str(role).strip().lower() == "teacher"
     user_metadata = dict(profile_metadata or {})
-    user_metadata["role"] = role
+    user_metadata["role"] = "student"
+    user_metadata["requested_role"] = "teacher" if requested_teacher else "student"
+    user_metadata["teacher_status"] = (
+        "pending" if requested_teacher else "not_requested"
+    )
     return _auth_client().auth.sign_up({
         "email": email,
         "password": password,
@@ -398,7 +407,10 @@ def _find_profile_by_email(client, email):
 def _is_missing_profile_columns(error):
     message = str(error).casefold()
     return (
-        any(column in message for column in ("role", "designation", "gender"))
+        any(column in message for column in (
+            "role", "designation", "gender", "teacher_status",
+            "is_verified", "verified_by",
+        ))
         and any(marker in message for marker in (
             "does not exist", "schema cache", "could not find", "unknown column"
         ))
@@ -435,13 +447,6 @@ def _find_profile_with_legacy_columns(
     original_error,
     email_lookup=False,
 ):
-    message = str(original_error).casefold()
-    columns = (
-        ROLE_USER_PROFILE_COLUMNS
-        if "gender" in message and not _is_missing_profile_role_columns(original_error)
-        else LEGACY_USER_PROFILE_COLUMNS
-    )
-
     def execute_lookup(selected_columns):
         query = client.table(USER_PROFILES_TABLE).select(selected_columns)
         query = (
@@ -451,23 +456,40 @@ def _find_profile_with_legacy_columns(
         )
         return query.limit(1).execute()
 
-    try:
-        return execute_lookup(columns)
-    except Exception as error:
-        if columns != ROLE_USER_PROFILE_COLUMNS or not _is_missing_profile_role_columns(error):
-            raise
-        return execute_lookup(LEGACY_USER_PROFILE_COLUMNS)
+    last_error = original_error
+    candidates = (
+        PREVIOUS_USER_PROFILE_COLUMNS,
+        ROLE_USER_PROFILE_COLUMNS,
+        LEGACY_USER_PROFILE_COLUMNS,
+    )
+    for columns in candidates:
+        try:
+            return execute_lookup(columns)
+        except Exception as error:
+            if not _is_missing_profile_columns(error):
+                raise
+            last_error = error
+    raise last_error
 
 
 
 # CONTROLS: Handles profile is complete for the current NoteVault workflow.
 def _profile_is_complete(profile):
+    if not profile:
+        return False
+    teacher_status = str(profile.get("teacher_status") or "").strip().lower()
+    role = str(profile.get("role") or "student").strip().lower()
+    if role == "admin" or (role == "teacher" and teacher_status == "approved"):
+        return bool(str(profile.get("full_name") or "").strip())
+    if teacher_status in {"pending", "rejected"}:
+        return bool(
+            profile.get("onboarding_completed")
+            and str(profile.get("full_name") or "").strip()
+            and str(profile.get("semester") or "").strip()
+        )
     return bool(
         profile
-        and (
-            str(profile.get("role") or "student").lower() == "teacher"
-            or str(profile.get("branch") or "").strip()
-        )
+        and str(profile.get("branch") or "").strip()
         and str(profile.get("semester") or "").strip()
     )
 
@@ -697,7 +719,11 @@ def _is_unique_violation(error):
 
 
 # CONTROLS: Creates or updates the student academic profile in Supabase.
-def save_user_profile(profile):
+def save_user_profile(
+    profile,
+    teacher_approved=False,
+    preserve_admin=False,
+):
     # CONTROLS: Stores the profile payload value for the save user profile workflow.
     profile_payload = dict(profile)
     # CONTROLS: Stores the student account identifier for the save user profile workflow.
@@ -709,11 +735,41 @@ def save_user_profile(profile):
     # CONTROLS: Stores the branch value for the save user profile workflow.
     profile_payload["branch"] = str(profile_payload.get("branch") or "").strip().upper()
     # CONTROLS: Stores the semester value for the save user profile workflow.
-    profile_payload["role"] = (
-        "teacher"
-        if str(profile_payload.get("role") or "student").strip().lower() == "teacher"
-        else "student"
+    requested_teacher = (
+        str(profile_payload.get("role") or "student").strip().lower()
+        == "teacher"
+        or str(profile_payload.get("teacher_status") or "").strip().lower()
+        == "pending"
     )
+    preserve_admin = bool(
+        preserve_admin
+        and str(profile_payload.get("role") or "").strip().lower() == "admin"
+    )
+    if preserve_admin:
+        profile_payload["role"] = "admin"
+        profile_payload["teacher_status"] = "not_requested"
+    elif requested_teacher and teacher_approved:
+        profile_payload["role"] = "teacher"
+        profile_payload["teacher_status"] = "approved"
+    elif (
+        requested_teacher
+        and str(profile_payload.get("teacher_status") or "").strip().lower()
+        == "rejected"
+    ):
+        profile_payload["role"] = "student"
+        profile_payload["teacher_status"] = "rejected"
+    elif requested_teacher:
+        profile_payload["role"] = "student"
+        profile_payload["teacher_status"] = "pending"
+    else:
+        profile_payload["role"] = "student"
+        profile_payload["teacher_status"] = "not_requested"
+    if preserve_admin:
+        profile_payload["is_verified"] = bool(profile_payload.get("is_verified"))
+    else:
+        profile_payload["is_verified"] = bool(
+            teacher_approved and profile_payload["role"] == "teacher"
+        )
     profile_payload["designation"] = (
         str(profile_payload.get("designation") or "").strip()[:100] or None
     )
@@ -728,6 +784,7 @@ def save_user_profile(profile):
         or not profile_payload["full_name"]
         or (
             profile_payload["role"] == "student"
+            and profile_payload["teacher_status"] == "not_requested"
             and not profile_payload["branch"]
         )
         or not 1 <= profile_payload["semester"] <= 8
@@ -739,9 +796,14 @@ def save_user_profile(profile):
     )
     if (
         profile_payload["role"] == "student"
+        and profile_payload["teacher_status"] == "not_requested"
         and profile_payload.get("section") not in SECTION_OPTIONS
     ):
         raise ValueError("Choose a valid section.")
+    if profile_payload["teacher_status"] == "pending":
+        profile_payload["section"] = (
+            str(profile_payload.get("section") or "").strip() or None
+        )
     if not profile_payload["branch"]:
         profile_payload["branch"] = None
     # CONTROLS: Stores the onboarding completed value for the save user profile workflow.
@@ -775,6 +837,76 @@ def save_user_profile(profile):
     )
 
 
+def get_verified_profiles(user_ids):
+    """Return verification state keyed by valid Supabase user ID."""
+    normalized_ids = set()
+    for user_id in user_ids or ():
+        try:
+            normalized_ids.add(str(UUID(str(user_id))))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    if not normalized_ids:
+        return {}
+    response = (
+        _profile_admin_client().table(USER_PROFILES_TABLE)
+        .select("user_id,is_verified,role")
+        .in_("user_id", sorted(normalized_ids))
+        .execute()
+    )
+    rows = getattr(response, "data", None)
+    if not isinstance(rows, list):
+        raise TypeError("Supabase returned invalid user profile rows")
+    return {
+        str(row.get("user_id")): bool(
+            row.get("is_verified")
+            and str(row.get("role") or "").strip().lower() == "student"
+        )
+        for row in rows
+        if row.get("user_id")
+    }
+
+
+def list_student_profiles(branch=None, limit=500):
+    """List student profiles for the teacher dashboard's verification panel."""
+    query = (
+        _profile_admin_client().table(USER_PROFILES_TABLE)
+        .select("user_id,full_name,branch,semester,section,is_verified")
+        .eq("role", "student")
+        .order("full_name")
+        .limit(max(1, min(int(limit), 1000)))
+    )
+    if branch:
+        query = query.eq("branch", str(branch).strip().upper())
+    response = query.execute()
+    rows = getattr(response, "data", None)
+    if not isinstance(rows, list):
+        raise TypeError("Supabase returned invalid student profile rows")
+    return rows
+
+
+def update_user_profile_admin(user_id, updates):
+    """Update an account profile through the server-side service-role client."""
+    normalized_id = str(UUID(str(user_id)))
+    response = (
+        _profile_admin_client().table(USER_PROFILES_TABLE)
+        .update(dict(updates))
+        .eq("user_id", normalized_id)
+        .execute()
+    )
+    rows = getattr(response, "data", None)
+    return rows[0] if isinstance(rows, list) and rows else None
+
+
+def update_auth_user_metadata(user_id, metadata):
+    """Synchronize non-authoritative role metadata after a trusted profile change."""
+    normalized_id = str(UUID(str(user_id)))
+    response = _profile_admin_client().auth.admin.update_user_by_id(
+        normalized_id,
+        {"user_metadata": dict(metadata)},
+    )
+    return getattr(response, "user", None) or response
+
+
 def _write_profile_with_compatibility(
     client,
     profile_payload,
@@ -786,6 +918,29 @@ def _write_profile_with_compatibility(
             client, profile_payload, user_profile, email_profile
         )
     except Exception as error:
+        message = str(error).casefold()
+        approval_columns = ("teacher_status", "is_verified", "verified_by")
+        if (
+            _is_missing_profile_columns(error)
+            and any(column in message for column in approval_columns)
+        ):
+            if (
+                str(profile_payload.get("role") or "").strip().lower() == "teacher"
+                or str(profile_payload.get("teacher_status") or "").strip().lower()
+                in {"pending", "approved", "rejected"}
+            ):
+                raise RuntimeError(
+                    "Teacher approval columns are required to save this account. "
+                    "Apply the teacher approval migration and retry."
+                ) from error
+            for column in approval_columns:
+                profile_payload.pop(column, None)
+            try:
+                return _write_existing_profile(
+                    client, profile_payload, user_profile, email_profile
+                )
+            except Exception as retry_error:
+                error = retry_error
         if "gender" in str(error).casefold() and _is_missing_profile_columns(error):
             profile_payload.pop("gender", None)
             logging.getLogger(__name__).warning(

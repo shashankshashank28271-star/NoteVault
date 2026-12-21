@@ -119,6 +119,35 @@ class MissingDesignationProfileWriteClient:
         return self.query
 
 
+class MissingApprovalProfileWriteQuery:
+    def __init__(self):
+        self.payloads = []
+        self.payload = None
+
+    def update(self, payload):
+        self.payload = dict(payload)
+        self.payloads.append(self.payload)
+        return self
+
+    def eq(self, *_args):
+        return self
+
+    def execute(self):
+        if "teacher_status" in self.payload:
+            raise RuntimeError(
+                "Could not find the 'teacher_status' column in the schema cache"
+            )
+        return SimpleNamespace(data=[{"user_id": USER_ID}])
+
+
+class MissingApprovalProfileWriteClient:
+    def __init__(self):
+        self.query = MissingApprovalProfileWriteQuery()
+
+    def table(self, _table_name):
+        return self.query
+
+
 class ProfileCreateQuery:
     def __init__(self):
         self.payload = None
@@ -218,6 +247,46 @@ class GenderProfileCompatibilityTests(unittest.TestCase):
         self.assertEqual(client.query.payloads[1]["role"], "teacher")
         self.assertNotIn("designation", client.query.payloads[1])
 
+    def test_student_profile_save_falls_back_without_approval_columns(self):
+        client = MissingApprovalProfileWriteClient()
+        payload = {
+            "user_id": USER_ID,
+            "email": "student@example.com",
+            "role": "student",
+            "teacher_status": "not_requested",
+            "is_verified": False,
+            "verified_by": None,
+        }
+
+        auth_service._write_profile_with_compatibility(
+            client,
+            payload,
+            {"user_id": USER_ID},
+            None,
+        )
+
+        self.assertEqual(len(client.query.payloads), 2)
+        self.assertNotIn("teacher_status", client.query.payloads[1])
+        self.assertNotIn("is_verified", client.query.payloads[1])
+        self.assertNotIn("verified_by", client.query.payloads[1])
+
+    def test_teacher_request_never_saves_without_approval_columns(self):
+        client = MissingApprovalProfileWriteClient()
+        payload = {
+            "user_id": USER_ID,
+            "email": "teacher@example.com",
+            "role": "student",
+            "teacher_status": "pending",
+        }
+
+        with self.assertRaisesRegex(RuntimeError, "approval columns are required"):
+            auth_service._write_profile_with_compatibility(
+                client,
+                payload,
+                {"user_id": USER_ID},
+                None,
+            )
+
     def test_teacher_role_is_included_in_the_supabase_profile_write(self):
         client = ProfileCreateClient()
         profile = {
@@ -235,7 +304,8 @@ class GenderProfileCompatibilityTests(unittest.TestCase):
             "_profile_admin_client",
             return_value=client,
         ):
-            auth_service.save_user_profile(profile)
+            auth_service.save_user_profile(profile, teacher_approved=True)
 
         self.assertEqual(client.query.payload["role"], "teacher")
         self.assertEqual(client.query.payload["designation"], "Professor")
+        self.assertEqual(client.query.payload["teacher_status"], "approved")

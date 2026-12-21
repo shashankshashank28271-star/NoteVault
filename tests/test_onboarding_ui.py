@@ -31,7 +31,7 @@ class OnboardingUiTests(unittest.TestCase):
             "Just a few details to personalise your NoteVault academic experience.",
             html,
         )
-        self.assertIn("theme.css?v=53", html)
+        self.assertIn("theme.css?v=55", html)
         self.assertIn('action="/onboarding"', html)
         for field in ("user_id", "email", "onboarding_session_token", "full_name",
                       "branch", "semester", "section"):
@@ -104,6 +104,7 @@ class OnboardingUiTests(unittest.TestCase):
             }),
             patch.object(app_module, "get_user_profile", return_value=None),
             patch.object(app_module, "save_user_profile") as save_profile,
+            patch.object(app_module, "update_auth_user_metadata"),
             patch.object(app_module, "_local_user_from_profile", return_value=user),
             patch.object(app_module, "delete_auth_session"),
             patch.object(
@@ -140,9 +141,10 @@ class OnboardingUiTests(unittest.TestCase):
             id=13,
             full_name="Ada Faculty",
             branch_code=None,
-            role="teacher",
+            role="student",
             academic_year="2026-2027",
             designation="Professor",
+            teacher_status="pending",
         )
 
         with (
@@ -153,6 +155,7 @@ class OnboardingUiTests(unittest.TestCase):
             }),
             patch.object(app_module, "get_user_profile", return_value=None),
             patch.object(app_module, "save_user_profile") as save_profile,
+            patch.object(app_module, "update_auth_user_metadata"),
             patch.object(app_module, "_local_user_from_profile", return_value=user),
             patch.object(app_module, "delete_auth_session"),
             patch.object(
@@ -176,8 +179,58 @@ class OnboardingUiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         saved_profile = save_profile.call_args.args[0]
         self.assertEqual(saved_profile["role"], "teacher")
+        self.assertEqual(saved_profile["teacher_status"], "pending")
         self.assertEqual(saved_profile["designation"], "Professor")
         self.assertEqual(saved_profile["semester"], 1)
         self.assertEqual(saved_profile["section"], "")
-        self.assertEqual(auth_session.call_args.kwargs["role"], "teacher")
+        save_profile.assert_called_once()
+        self.assertFalse(save_profile.call_args.kwargs["teacher_approved"])
+        self.assertEqual(auth_session.call_args.kwargs["role"], "student")
         self.assertEqual(auth_session.call_args.kwargs["designation"], "Professor")
+
+    def test_faculty_invite_code_cannot_bypass_admin_approval(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["email"] = "teacher@example.com"
+        user = SimpleNamespace(
+            id=13,
+            full_name="Ada Faculty",
+            branch_code="CSE",
+            role="student",
+            academic_year="2026-2027",
+            designation="Professor",
+            teacher_status="pending",
+        )
+        with (
+            patch.object(app_module, "restore_onboarding_session", return_value={
+                "user_id": "supabase-user",
+                "email": "teacher@example.com",
+                "auth_session_id": "auth-session",
+            }),
+            patch.object(app_module, "get_user_profile", return_value=None),
+            patch.object(app_module, "save_user_profile") as save_profile,
+            patch.object(app_module, "update_auth_user_metadata"),
+            patch.object(app_module, "_local_user_from_profile", return_value=user),
+            patch.object(app_module, "delete_auth_session"),
+            patch.object(
+                app_module,
+                "set_auth_session",
+                side_effect=lambda response, *args, **kwargs: response,
+            ) as auth_session,
+        ):
+            response = self.client.post(
+                "/onboarding",
+                data={
+                    "user_id": "supabase-user",
+                    "email": "teacher@example.com",
+                    "onboarding_session_token": "test-token",
+                    "role": "teacher",
+                    "full_name": "Ada Faculty",
+                    "branch": "CSE",
+                    "faculty_invite_code": "UNTRUSTED-SUBMITTED-VALUE",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302, response.get_data(as_text=True))
+        self.assertFalse(save_profile.call_args.kwargs["teacher_approved"])
+        self.assertEqual(auth_session.call_args.kwargs["role"], "student")
+        self.assertEqual(auth_session.call_args.kwargs["teacher_status"], "pending")

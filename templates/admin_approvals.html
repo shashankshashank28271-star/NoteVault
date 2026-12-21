@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}Admin Approvals | NoteVault{% endblock %}
+
+{% block content %}
+<section class="admin-activity-page admin-approvals-page">
+    <header class="admin-activity-header">
+        <div>
+            <span class="admin-activity-eyebrow">ADMINISTRATION</span>
+            <h1>Admin Approvals</h1>
+            <p>Review teacher requests and manage approved teacher access.</p>
+        </div>
+        <a class="secondary-btn admin-approvals-activity-link"
+           href="{{ url_for('admin_activity') }}">Users &amp; Activity</a>
+    </header>
+
+    <section class="admin-teacher-approvals" aria-labelledby="pendingTeachersHeading">
+        <div class="admin-teacher-approvals-heading">
+            <div>
+                <span class="admin-activity-eyebrow">ACCESS REVIEW</span>
+                <h2 id="pendingTeachersHeading">Pending Teacher Approvals</h2>
+            </div>
+            <span class="admin-action-count">{{ pending_teacher_approvals|length }} pending</span>
+        </div>
+        {% if pending_teacher_approvals %}
+            <ul class="admin-teacher-approval-list">
+                {% for applicant in pending_teacher_approvals %}
+                    <li>
+                        <div class="admin-approval-teacher-details">
+                            <strong>{{ applicant.full_name|default('Student', true) }}</strong>
+                            <span>{{ applicant.email }}</span>
+                            <small>
+                                {% if applicant.branch %}{{ applicant.branch }}{% endif %}
+                                {% if applicant.designation %} · {{ applicant.designation }}{% endif %}
+                            </small>
+                            {% if applicant.created_at %}
+                                <time datetime="{{ applicant.created_at }}">
+                                    Signed up {{ applicant.created_at[:10] }}
+                                </time>
+                            {% endif %}
+                        </div>
+                        <div class="admin-teacher-approval-actions">
+                            <form method="post"
+                                  action="{{ url_for('approve_teacher', user_id=applicant.user_id) }}">
+                                <button class="primary-btn" type="submit">Approve</button>
+                            </form>
+                            <form method="post"
+                                  action="{{ url_for('reject_teacher', user_id=applicant.user_id) }}">
+                                <button class="secondary-btn" type="submit">Reject</button>
+                            </form>
+                        </div>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="admin-teacher-approvals-empty">There are no teacher requests awaiting review.</p>
+        {% endif %}
+    </section>
+
+    <section class="admin-teacher-approvals" aria-labelledby="approvedTeachersHeading">
+        <div class="admin-teacher-approvals-heading">
+            <div>
+                <span class="admin-activity-eyebrow">CURRENT ACCESS</span>
+                <h2 id="approvedTeachersHeading">Approved Teachers</h2>
+            </div>
+            <span class="admin-action-count">{{ approved_teachers|length }} approved</span>
+        </div>
+        {% if approved_teachers %}
+            <ul class="admin-teacher-approval-list">
+                {% for teacher in approved_teachers %}
+                    <li>
+                        <div class="admin-approval-teacher-details">
+                            <strong>{{ teacher.full_name|default('Teacher', true) }}</strong>
+                            <span>{{ teacher.email }}</span>
+                            <small>
+                                {% if teacher.branch %}{{ teacher.branch }}{% endif %}
+                                {% if teacher.designation %} · {{ teacher.designation }}{% endif %}
+                            </small>
+                            {% if teacher.created_at %}
+                                <time datetime="{{ teacher.created_at }}">
+                                    Signed up {{ teacher.created_at[:10] }}
+                                </time>
+                            {% endif %}
+                        </div>
+                        <form method="post"
+                              action="{{ url_for('revoke_teacher', user_id=teacher.user_id) }}">
+                            <button class="secondary-btn admin-teacher-revoke" type="submit">
+                                Revoke
+                            </button>
+                        </form>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="admin-teacher-approvals-empty">There are no approved teachers yet.</p>
+        {% endif %}
+    </section>
+</section>
+{% endblock %}

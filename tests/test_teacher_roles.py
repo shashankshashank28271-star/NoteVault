@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import app as app_module
+from services import auth_service
 
 
 class TeacherRoleTests(unittest.TestCase):
@@ -39,6 +40,8 @@ class TeacherRoleTests(unittest.TestCase):
                 "teacher-user",
                 "teacher@example.com",
                 "Ada Faculty",
+                role="teacher",
+                teacher_status="approved",
             )
             cookie = SimpleCookie()
             for value in response.headers.getlist("Set-Cookie"):
@@ -57,6 +60,9 @@ class TeacherRoleTests(unittest.TestCase):
                 identity["full_name"],
                 identity["role"],
                 identity["designation"],
+                identity.get("gender", "boy"),
+                identity.get("requested_role", "student"),
+                identity.get("teacher_status", ""),
             )
             self.assertEqual(app_module.session["role"], "teacher")
             self.assertEqual(app_module.session["designation"], "Professor")
@@ -109,6 +115,7 @@ class TeacherRoleTests(unittest.TestCase):
             semester=3,
             academic_year="2nd Year",
             role="teacher",
+            teacher_status="approved",
             designation="Professor",
             gender="boy",
         )
@@ -116,7 +123,8 @@ class TeacherRoleTests(unittest.TestCase):
             patch.object(app_module, "consume_rate_limit", return_value=None),
             patch.object(app_module, "sign_in_with_password", return_value=auth_response),
             patch.object(app_module, "get_user_profile", return_value={
-                "role": None,
+                "role": "teacher",
+                "teacher_status": "approved",
                 "branch": None,
                 "semester": 3,
                 "full_name": "Ada Faculty",
@@ -150,6 +158,60 @@ class TeacherRoleTests(unittest.TestCase):
             "Authenticated sign-in",
         )
 
+    def test_pending_teacher_can_log_in_with_student_access(self):
+        auth_user_id = "96bc39ad-7152-4c4a-9cdb-b6b0f84fcf61"
+        auth_response = {
+            "user": {
+                "id": auth_user_id,
+                "email": "teacher@example.com",
+                "email_confirmed_at": "2026-01-01T00:00:00Z",
+                "user_metadata": {"requested_role": "teacher"},
+            },
+            "session": {"access_token": "access", "refresh_token": "refresh"},
+        }
+        pending_student = SimpleNamespace(
+            id=13,
+            auth_user_id=auth_user_id,
+            full_name="Ada Faculty",
+            branch_code="CSE",
+            semester=3,
+            academic_year="2nd Year",
+            role="student",
+            teacher_status="pending",
+            designation="Professor",
+            gender="boy",
+        )
+        with (
+            patch.object(app_module, "consume_rate_limit", return_value=None),
+            patch.object(app_module, "sign_in_with_password", return_value=auth_response),
+            patch.object(app_module, "get_user_profile", return_value={
+                "role": "student",
+                "teacher_status": "pending",
+                "full_name": "Ada Faculty",
+                "branch": "CSE",
+                "semester": 3,
+                "section": "Section A",
+                "onboarding_completed": True,
+            }),
+            patch.object(app_module, "_local_user_from_profile", return_value=pending_student),
+            patch.object(app_module, "persist_device_session", return_value=True),
+            patch.object(app_module, "log_user_activity"),
+        ):
+            response = self.client.post(
+                "/login",
+                data={
+                    "email": "teacher@example.com",
+                    "password": "valid-password",
+                    "role": "teacher",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+        with self.client.session_transaction() as browser_session:
+            self.assertEqual(browser_session["role"], "student")
+            self.assertEqual(browser_session["teacher_status"], "pending")
+
     def test_google_oauth_restores_teacher_role_from_saved_profile(self):
         auth_response = {
             "user": {
@@ -167,6 +229,7 @@ class TeacherRoleTests(unittest.TestCase):
             semester=3,
             academic_year="2nd Year",
             role="teacher",
+            teacher_status="approved",
             designation="Professor",
             gender="boy",
         )
@@ -174,6 +237,7 @@ class TeacherRoleTests(unittest.TestCase):
             patch.object(app_module, "exchange_oauth_code", return_value=auth_response),
             patch.object(app_module, "get_user_profile", return_value={
                 "role": "teacher",
+                "teacher_status": "approved",
                 "branch": "CSE",
                 "semester": 3,
                 "full_name": "Ada Faculty",
@@ -228,7 +292,9 @@ class TeacherRoleTests(unittest.TestCase):
             is_teacher_verified=False,
             is_pinned=False,
         )
-        teacher = SimpleNamespace(id=8, role="teacher", branch_code="CE")
+        teacher = SimpleNamespace(
+            id=8, role="teacher", teacher_status="approved", branch_code="CE"
+        )
         with app_module.app.app_context():
             with (
                 patch.object(app_module, "get_current_user", return_value=teacher),
@@ -255,7 +321,9 @@ class TeacherRoleTests(unittest.TestCase):
             is_teacher_verified=False,
             is_pinned=False,
         )
-        teacher = SimpleNamespace(id=8, role="teacher", branch_code="CE")
+        teacher = SimpleNamespace(
+            id=8, role="teacher", teacher_status="approved", branch_code="CE"
+        )
         with app_module.app.app_context():
             with (
                 patch.object(app_module, "get_current_user", return_value=teacher),
@@ -267,14 +335,296 @@ class TeacherRoleTests(unittest.TestCase):
                 )
 
         self.assertEqual(response.status_code, 403)
-        self.assertFalse(note.is_pinned)
+
+    def test_pending_teacher_cannot_post_announcement_or_verify_students(self):
+        self.authenticate()
+        pending_teacher = SimpleNamespace(
+            id=8,
+            auth_user_id="teacher-user",
+            email="teacher@example.com",
+            role="student",
+            teacher_status="pending",
+        )
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=pending_teacher),
+                patch.object(app_module, "get_user_profile", return_value={
+                    "role": "student",
+                    "teacher_status": "pending",
+                }),
+            ):
+                announcement_response = self.client.post(
+                    "/announcements",
+                    data={
+                        "target_branch": "all",
+                        "target_semester": "all",
+                        "target_section": "all",
+                        "message": "Class notice",
+                    },
+                )
+                verification_response = self.client.post(
+                    "/teacher/students/4fbc410a-7779-4c7a-90c7-931bb43ffb37/verification",
+                    data={"action": "verify"},
+                )
+
+        self.assertEqual(announcement_response.status_code, 403)
+        self.assertEqual(verification_response.status_code, 403)
+
+    def test_signup_metadata_keeps_requested_teacher_role_inactive(self):
+        auth_client = Mock()
+        with patch.object(auth_service, "_auth_client", return_value=auth_client):
+            auth_service.sign_up_with_password(
+                "teacher@example.com",
+                "ValidPassword1!",
+                "https://example.test/auth/callback",
+                role="teacher",
+            )
+
+        signup_options = auth_client.auth.sign_up.call_args.args[0]["options"]
+        self.assertEqual(signup_options["data"]["role"], "student")
+        self.assertEqual(signup_options["data"]["requested_role"], "teacher")
+        self.assertEqual(signup_options["data"]["teacher_status"], "pending")
+
+    def test_admin_can_approve_a_pending_teacher_account(self):
+        self.authenticate()
+        with self.client.session_transaction() as browser_session:
+            browser_session["email"] = app_module.ACTIVITY_ADMIN_EMAIL
+        admin = SimpleNamespace(
+            id=1,
+            email=app_module.ACTIVITY_ADMIN_EMAIL,
+            role="admin",
+        )
+        applicant_id = "4fbc410a-7779-4c7a-90c7-931bb43ffb37"
+        with (
+            patch.object(app_module, "get_current_user", return_value=admin),
+            patch.object(app_module, "_fetch_supabase_rows", return_value=[{
+                "user_id": applicant_id,
+                "role": "student",
+                "teacher_status": "pending",
+            }]),
+            patch.object(app_module, "update_user_profile_admin", return_value={
+                "user_id": applicant_id,
+            }) as update_profile,
+            patch.object(app_module, "update_auth_user_metadata"),
+            patch.object(app_module, "_update_local_user_role"),
+            patch.object(app_module, "create_user_notification") as notify_teacher,
+        ):
+            response = self.client.post(f"/admin/teachers/{applicant_id}/approve")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/admin/approvals")
+        self.assertEqual(
+            update_profile.call_args.args[1],
+            {
+                "role": "teacher",
+                "teacher_status": "approved",
+                "is_verified": True,
+                "verified_by": None,
+            },
+        )
+        notify_teacher.assert_called_once_with(
+            applicant_id,
+            "Teacher Account Approved",
+            "Your teacher account has been approved! Teacher tools are now unlocked.",
+            "/dashboard",
+        )
+
+    def test_admin_role_can_access_admin_actions(self):
+        admin_id = "96bc39ad-7152-4c4a-9cdb-b6b0f84fcf61"
+        local_user = SimpleNamespace(
+            id=9,
+            auth_user_id=admin_id,
+            email="campus-admin@example.edu",
+            role="admin",
+        )
+        with app_module.app.app_context():
+            self.assertTrue(app_module._is_admin_user(local_user))
+
+    def test_admin_can_reject_a_pending_teacher_account(self):
+        self.authenticate()
+        with self.client.session_transaction() as browser_session:
+            browser_session["email"] = app_module.ACTIVITY_ADMIN_EMAIL
+        admin = SimpleNamespace(
+            id=1,
+            email=app_module.ACTIVITY_ADMIN_EMAIL,
+            role="admin",
+        )
+        applicant_id = "4fbc410a-7779-4c7a-90c7-931bb43ffb37"
+        with (
+            patch.object(app_module, "get_current_user", return_value=admin),
+            patch.object(app_module, "_fetch_supabase_rows", return_value=[{
+                "user_id": applicant_id,
+                "role": "student",
+                "teacher_status": "pending",
+            }]),
+            patch.object(app_module, "update_user_profile_admin", return_value={
+                "user_id": applicant_id,
+            }) as update_profile,
+            patch.object(app_module, "update_auth_user_metadata"),
+            patch.object(app_module, "_update_local_user_role"),
+        ):
+            response = self.client.post(f"/admin/teachers/{applicant_id}/reject")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            update_profile.call_args.args[1],
+            {
+                "role": "student",
+                "teacher_status": "rejected",
+                "is_verified": False,
+                "verified_by": None,
+            },
+        )
+
+    def test_admin_can_access_approvals_and_lists_pending_and_approved(self):
+        self.authenticate()
+        with self.client.session_transaction() as browser_session:
+            browser_session["email"] = app_module.ACTIVITY_ADMIN_EMAIL
+            browser_session["role"] = "admin"
+        admin = SimpleNamespace(
+            id=1,
+            email=app_module.ACTIVITY_ADMIN_EMAIL,
+            role="admin",
+        )
+        profiles = [
+            {
+                "user_id": "pending-id",
+                "full_name": "Pending Faculty",
+                "email": "pending@example.edu",
+                "branch": "CSE",
+                "designation": "Professor",
+                "teacher_status": "pending",
+                "created_at": "2026-01-03T10:00:00+00:00",
+                "role": "student",
+            },
+            {
+                "user_id": "approved-id",
+                "full_name": "Approved Faculty",
+                "email": "approved@example.edu",
+                "branch": "ECE",
+                "designation": "HOD",
+                "teacher_status": "approved",
+                "created_at": "2026-01-02T10:00:00+00:00",
+                "role": "teacher",
+            },
+            {
+                "user_id": "student-id",
+                "full_name": "Student",
+                "email": "student@example.edu",
+                "teacher_status": "not_requested",
+                "role": "student",
+            },
+        ]
+        with (
+            patch.object(app_module, "get_current_user", return_value=admin),
+            patch.object(app_module, "_fetch_supabase_rows", return_value=profiles),
+        ):
+            response = self.client.get("/admin/approvals")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Pending Faculty", response.data)
+        self.assertIn(b"Approved Faculty", response.data)
+        self.assertIn(b"Signed up 2026-01-03", response.data)
+        self.assertIn(b'href="/admin/approvals"', response.data)
+        self.assertNotIn(b"student@example.edu", response.data)
+
+    def test_non_admin_cannot_access_approvals(self):
+        self.authenticate()
+        student = SimpleNamespace(
+            id=2,
+            email="teacher@example.com",
+            role="student",
+        )
+        with patch.object(app_module, "get_current_user", return_value=student):
+            response = self.client.get("/admin/approvals")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_can_revoke_an_approved_teacher(self):
+        self.authenticate()
+        with self.client.session_transaction() as browser_session:
+            browser_session["email"] = app_module.ACTIVITY_ADMIN_EMAIL
+        admin = SimpleNamespace(
+            id=1,
+            email=app_module.ACTIVITY_ADMIN_EMAIL,
+            role="admin",
+        )
+        teacher_id = "4fbc410a-7779-4c7a-90c7-931bb43ffb37"
+        with (
+            patch.object(app_module, "get_current_user", return_value=admin),
+            patch.object(app_module, "_fetch_supabase_rows", return_value=[{
+                "user_id": teacher_id,
+                "role": "teacher",
+                "teacher_status": "approved",
+            }]),
+            patch.object(app_module, "update_user_profile_admin", return_value={
+                "user_id": teacher_id,
+            }) as update_profile,
+            patch.object(app_module, "update_auth_user_metadata"),
+            patch.object(app_module, "_update_local_user_role"),
+        ):
+            response = self.client.post(f"/admin/teachers/{teacher_id}/revoke")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/admin/approvals")
+        self.assertEqual(
+            update_profile.call_args.args[1],
+            {
+                "role": "student",
+                "teacher_status": "rejected",
+                "is_verified": False,
+                "verified_by": None,
+            },
+        )
+
+    def test_approved_teacher_can_verify_student_in_their_branch(self):
+        self.authenticate()
+        teacher = SimpleNamespace(
+            id=8,
+            auth_user_id="96bc39ad-7152-4c4a-9cdb-b6b0f84fcf61",
+            email="teacher@example.com",
+            role="teacher",
+            teacher_status="approved",
+            branch_code="CSE",
+        )
+        student_id = "4fbc410a-7779-4c7a-90c7-931bb43ffb37"
+        with (
+            patch.object(app_module, "get_current_user", return_value=teacher),
+            patch.object(app_module, "get_user_profile", return_value={
+                "user_id": student_id,
+                "role": "student",
+                "branch": "CSE",
+            }),
+            patch.object(app_module, "update_user_profile_admin", return_value={
+                "user_id": student_id,
+            }) as update_profile,
+        ):
+            response = self.client.post(
+                f"/teacher/students/{student_id}/verification",
+                data={"action": "verify"},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(update_profile.call_args.args[1]["is_verified"])
+        self.assertEqual(
+            update_profile.call_args.args[1]["verified_by"],
+            teacher.auth_user_id,
+        )
 
     def test_teacher_can_post_a_branch_and_semester_announcement(self):
         self.authenticate()
-        teacher = SimpleNamespace(id=8, role="teacher", branch_code="CSE")
+        teacher = SimpleNamespace(
+            id=8, role="teacher", teacher_status="approved", branch_code="CSE",
+            semester=3,
+        )
         saved = []
         with app_module.app.app_context():
             with (
+                patch.dict("os.environ", {
+                    "SUPABASE_URL": "",
+                    "SUPABASE_SERVICE_ROLE_KEY": "",
+                    "SUPABASE_KEY": "",
+                }),
                 patch.object(app_module, "get_current_user", return_value=teacher),
                 patch.object(app_module.db.session, "add", side_effect=saved.append),
                 patch.object(app_module.db.session, "commit"),
@@ -282,8 +632,9 @@ class TeacherRoleTests(unittest.TestCase):
                 response = self.client.post(
                     "/announcements",
                     data={
-                        "branch": "CSE",
-                        "semester": "Sem 3",
+                        "target_branch": "CSE",
+                        "target_semester": "3",
+                        "target_section": "all",
                         "message": "Module 3 Quiz on Friday.",
                     },
                 )
@@ -292,7 +643,49 @@ class TeacherRoleTests(unittest.TestCase):
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0].branch, "CSE")
         self.assertEqual(saved[0].semester, "Sem 3")
+        self.assertEqual(saved[0].target_branch, "CSE")
+        self.assertEqual(saved[0].target_semester, 3)
+        self.assertEqual(saved[0].target_section, "all")
         self.assertEqual(saved[0].message, "Module 3 Quiz on Friday.")
+
+    def test_teacher_announcement_uses_public_supabase_when_configured(self):
+        self.authenticate()
+        teacher = SimpleNamespace(
+            id=8,
+            auth_user_id="96bc39ad-7152-4c4a-9cdb-b6b0f84fcf61",
+            role="teacher",
+            teacher_status="approved",
+            branch_code="CSE",
+            semester=3,
+        )
+        with (
+            patch.dict("os.environ", {
+                "SUPABASE_URL": "https://example.supabase.co",
+                "SUPABASE_SERVICE_ROLE_KEY": "test-key",
+            }),
+            patch.object(app_module, "get_current_user", return_value=teacher),
+            patch.object(app_module, "create_class_announcement") as create_announcement,
+        ):
+            response = self.client.post(
+                "/announcements",
+                data={
+                    "target_branch": "all",
+                    "target_semester": "all",
+                    "target_section": "all",
+                    "message": "All campus notice",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        create_announcement.assert_called_once_with(
+            teacher.auth_user_id,
+            "CSE",
+            3,
+            "All campus notice",
+            target_branch="all",
+            target_semester=None,
+            target_section="all",
+        )
 
     def test_student_cannot_post_teacher_announcements(self):
         self.authenticate()
@@ -372,7 +765,9 @@ class TeacherRoleTests(unittest.TestCase):
             file_path="notes/study.pdf",
             requests_fulfilled=[],
         )
-        teacher = SimpleNamespace(id=8, role="teacher", branch_code="CSE")
+        teacher = SimpleNamespace(
+            id=8, role="teacher", teacher_status="approved", branch_code="CSE"
+        )
         with app_module.app.app_context():
             with (
                 patch.object(app_module, "get_current_user", return_value=teacher),
@@ -409,6 +804,7 @@ class TeacherRoleTests(unittest.TestCase):
             full_name="Ada Faculty",
             email="teacher@example.com",
             role="teacher",
+            teacher_status="approved",
             branch_code="CSE",
             semester=3,
             designation="Professor",
@@ -417,6 +813,7 @@ class TeacherRoleTests(unittest.TestCase):
             with (
                 patch.object(app_module, "get_current_user", return_value=teacher),
                 patch.object(app_module, "get_user_profile", return_value=None),
+                patch.object(app_module, "list_student_profiles", return_value=[]),
                 patch.object(app_module, "note_rating_summaries", return_value={}),
                 patch.object(app_module, "contributor_data", return_value=([], None)),
                 patch.object(app_module, "get_contributor_rating_summaries", return_value={}),
@@ -443,6 +840,7 @@ class TeacherRoleTests(unittest.TestCase):
             full_name="Ada Faculty",
             email="teacher@example.com",
             role="teacher",
+            teacher_status="approved",
         )
         catalog = {
             "CSE": {

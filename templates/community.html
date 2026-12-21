@@ -120,7 +120,7 @@
         {# ITERATES: Shows each post from posts on the community page. #}
         {% for post in posts %}
             <!-- CONTROLS: Student Community feed on the community page. -->
-            <article class="community-post" id="post-{{ post.id }}" data-community-post-card
+            <article class="community-post" id="post-{{ post.feed_id|default(post.id) }}" data-community-post-card
                      style="animation-delay: {{ [loop.index0 * 45, 450]|min }}ms">
                 <div class="community-avatar" aria-hidden="true">
                     {{ site_image("default_avatar", "", "community-avatar-image", post.author.full_name|default('Community member', true)|initials) }}
@@ -129,13 +129,21 @@
                     <!-- CONTROLS: Student Community feed on the community page. -->
                     <header class="community-post-header">
                         <div class="community-post-identity">
-                            <strong>{{ post.author.full_name|default('Community member', true) }}</strong>
+                            <strong>
+                                {{ post.author.full_name|default('Community member', true) }}
+                                {% if post.author.is_verified|default(false) %}
+                                    <span class="student-verified-badge" title="Verified student"
+                                          aria-label="Verified student">✓ Verified</span>
+                                {% endif %}
+                            </strong>
                             <span class="community-post-meta">
                                 @{{ post.branch_code|default(current_branch, true)|lower }} · Sem {{ post.author.semester|default('—', true) }} ·
                                 <time datetime="{{ post.created_at.isoformat() if post.created_at else '' }}">{{ post.created_at|relative_time }}</time>
                             </span>
                         </div>
-                        {% if post.user_id == current_user.id|default(none) %}
+                        {% if post.id is number
+                              and post.user_id is not none
+                              and post.user_id == current_user.id|default(none) %}
                             <div class="community-post-menu" data-post-menu
                                  data-delete-url="{{ url_for('community_delete_post', post_id=post.id) }}">
                                 <button class="community-delete-button" type="button"
@@ -149,7 +157,9 @@
                         {% endif %}
                     </header>
                     <p class="community-post-content" data-post-content>{{ post.content|default('', true) }}</p>
-                    {% if post.user_id == current_user.id|default(none) %}
+                    {% if post.id is number
+                          and post.user_id is not none
+                          and post.user_id == current_user.id|default(none) %}
                         <!-- CONTROLS: Student Community feed on the community page. -->
                         <form class="community-post-edit-form" data-post-edit-form
                               action="{{ url_for('community_edit_post', post_id=post.id) }}" hidden>
@@ -191,7 +201,7 @@
                     {% endif %}
                     <div class="community-post-actions">
                         <button class="community-action-button" type="button"
-                                data-reply-toggle="replies-{{ post.id }}" aria-expanded="false">
+                                data-reply-toggle="replies-{{ post.feed_id|default(post.id) }}" aria-expanded="false">
                             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                                 <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2 1.2-4A7.5 7.5 0 1 1 20 11.5Z"/>
                             </svg>
@@ -199,24 +209,26 @@
                             <span class="community-action-count">{{ post.replies|default([], true)|length }}</span>
                         </button>
                         <!-- CONTROLS: Student Community feed on the community page. -->
-                        <form class="community-like-form" method="post"
-                              action="{{ url_for('community_toggle_like', post_id=post.id) }}"
-                              data-community-like>
-                            <button class="community-action-button community-like-button {{ 'is-liked' if post.id in liked_post_ids else '' }}"
-                                    type="submit"
-                                    aria-pressed="{{ 'true' if post.id in liked_post_ids else 'false' }}">
-                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                                    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>
-                                </svg>
-                                <span data-like-label>{{ 'Liked' if post.id in liked_post_ids else 'Like' }}</span>
-                                <span class="community-action-count" data-like-count>{{ post.likes|default([], true)|length }}</span>
-                            </button>
-                        </form>
+                        {% if post.id is number %}
+                            <form class="community-like-form" method="post"
+                                  action="{{ url_for('community_toggle_like', post_id=post.id) }}"
+                                  data-community-like>
+                                <button class="community-action-button community-like-button {{ 'is-liked' if post.id in liked_post_ids else '' }}"
+                                        type="submit"
+                                        aria-pressed="{{ 'true' if post.id in liked_post_ids else 'false' }}">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>
+                                    </svg>
+                                    <span data-like-label>{{ 'Liked' if post.id in liked_post_ids else 'Like' }}</span>
+                                    <span class="community-action-count" data-like-count>{{ post.likes|default([], true)|length }}</span>
+                                </button>
+                            </form>
+                        {% endif %}
                     </div>
                     <span class="community-feedback community-like-feedback" role="status"
                           aria-live="polite" data-like-feedback></span>
                     <!-- CONTROLS: Student Community feed on the community page. -->
-                    <section class="community-thread" id="replies-{{ post.id }}" hidden>
+                    <section class="community-thread" id="replies-{{ post.feed_id|default(post.id) }}" hidden>
                         {# ITERATES: Shows each reply from post.replies on the community page. #}
                         {% for reply in post.replies|default([], true) %}
                             <!-- CONTROLS: Student Community feed on the community page. -->
@@ -227,7 +239,13 @@
                                 <div class="community-reply-body">
                                     <!-- CONTROLS: Student Community feed on the community page. -->
                                     <header class="community-reply-header">
-                                        <strong>{{ reply.author.full_name|default('Community member', true) }}</strong>
+                                        <strong>
+                                            {{ reply.author.full_name|default('Community member', true) }}
+                                            {% if reply.author.is_verified|default(false) %}
+                                                <span class="student-verified-badge" title="Verified student"
+                                                      aria-label="Verified student">✓ Verified</span>
+                                            {% endif %}
+                                        </strong>
                                         <span>@{{ post.branch_code|default(current_branch, true)|lower }} · Sem {{ reply.author.semester|default('—', true) }} ·
                                             <time datetime="{{ reply.created_at.isoformat() if reply.created_at else '' }}">
                                                 {{ reply.created_at|relative_time }}
@@ -239,16 +257,18 @@
                             </article>
                         {% endfor %}
                         <!-- CONTROLS: Student Community feed on the community page. -->
-                        <form class="community-reply-form" method="post"
-                              action="{{ url_for('community_create_reply', post_id=post.id) }}"
-                              data-community-reply>
-                            <label class="sr-only" for="reply-{{ post.id }}">Write a reply</label>
-                            <input id="reply-{{ post.id }}" type="text" name="content"
-                                   maxlength="{{ max_content_length }}" placeholder="Post your reply..."
-                                   required>
-                            <button type="submit">Reply</button>
-                            <span class="community-feedback" role="status" aria-live="polite"></span>
-                        </form>
+                        {% if post.id is number %}
+                            <form class="community-reply-form" method="post"
+                                  action="{{ url_for('community_create_reply', post_id=post.id) }}"
+                                  data-community-reply>
+                                <label class="sr-only" for="reply-{{ post.id }}">Write a reply</label>
+                                <input id="reply-{{ post.id }}" type="text" name="content"
+                                       maxlength="{{ max_content_length }}" placeholder="Post your reply..."
+                                       required>
+                                <button type="submit">Reply</button>
+                                <span class="community-feedback" role="status" aria-live="polite"></span>
+                            </form>
+                        {% endif %}
                     </section>
                 </div>
             </article>
@@ -338,7 +358,7 @@
             const replies = document.getElementById(button.dataset.replyToggle);
             replies.hidden = !replies.hidden;
             button.setAttribute("aria-expanded", String(!replies.hidden));
-            if (!replies.hidden) replies.querySelector("input").focus();
+            if (!replies.hidden) replies.querySelector("input")?.focus();
         });
     });
 

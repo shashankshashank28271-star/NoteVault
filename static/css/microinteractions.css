@@ -546,31 +546,29 @@ body.mobile-menu-open .back-to-top {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .micro-glide-indicator,
-    [data-micro-handoff]::after,
-    .btn-hold-confirm::before {
-        transition: none !important;
-        animation: none !important;
-    }
+html[data-motion="reduced"] .micro-glide-indicator,
+html[data-motion="reduced"] [data-micro-handoff]::after,
+html[data-motion="reduced"] .btn-hold-confirm::before {
+    transition: none !important;
+    animation: none !important;
+}
 
-    [data-micro-progress][aria-busy="true"]::after,
-    .notes-skeleton,
-    .note-ai-status.is-loading::before,
-    .note-ai-status.is-loading::after,
-    .back-to-top {
-        animation: none !important;
-    }
+html[data-motion="reduced"] [data-micro-progress][aria-busy="true"]::after,
+html[data-motion="reduced"] .notes-skeleton,
+html[data-motion="reduced"] .note-ai-status.is-loading::before,
+html[data-motion="reduced"] .note-ai-status.is-loading::after,
+html[data-motion="reduced"] .back-to-top {
+    animation: none !important;
+}
 
-    .skip-to-content,
-    .mobile-menu-backdrop,
-    .mobile-menu-drawer,
-    .mobile-menu-links a,
-    .toast-region .alert,
-    .note-ai-copy-button,
-    .back-to-top {
-        transition: none !important;
-    }
+html[data-motion="reduced"] .skip-to-content,
+html[data-motion="reduced"] .mobile-menu-backdrop,
+html[data-motion="reduced"] .mobile-menu-drawer,
+html[data-motion="reduced"] .mobile-menu-links a,
+html[data-motion="reduced"] .toast-region .alert,
+html[data-motion="reduced"] .note-ai-copy-button,
+html[data-motion="reduced"] .back-to-top {
+    transition: none !important;
 }
 
 @media (hover: hover) {
@@ -599,16 +597,14 @@ body.mobile-menu-open .back-to-top {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    :is(
-        .home-filter-submit,
-        .branch-filter-pills button,
-        .semester-filter-pills button,
-        .community-branch-tabs button,
-        .home-action-card,
-        .primary-btn,
-        .secondary-btn
-    ) {
-        transition: none !important;
-    }
+html[data-motion="reduced"] :is(
+    .home-filter-submit,
+    .branch-filter-pills button,
+    .semester-filter-pills button,
+    .community-branch-tabs button,
+    .home-action-card,
+    .primary-btn,
+    .secondary-btn
+) {
+    transition: none !important;
 }

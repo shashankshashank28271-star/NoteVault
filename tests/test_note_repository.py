@@ -17,6 +17,7 @@ class NoteRepositoryContributorTests(unittest.TestCase):
         self.query.ilike.return_value = self.query
         self.query.in_.return_value = self.query
         self.query.range.return_value = self.query
+        self.query.limit.return_value = self.query
 
     def test_uploader_lookup_reuses_exact_trimmed_case_insensitive_leaderboard_match(self):
         self.query.execute.return_value = SimpleNamespace(data=[
@@ -51,6 +52,35 @@ class NoteRepositoryContributorTests(unittest.TestCase):
             [call.args for call in self.query.eq.call_args_list],
             [("is_active", True)],
         )
+
+    def test_user_id_lookup_resolves_notes_without_exposing_email(self):
+        profile_query = Mock()
+        profile_query.select.return_value = profile_query
+        profile_query.eq.return_value = profile_query
+        profile_query.limit.return_value = profile_query
+        profile_query.execute.return_value = SimpleNamespace(data=[{
+            "email": "yashas@example.edu",
+            "full_name": "Yashas",
+        }])
+        notes_query = Mock()
+        notes_query.select.return_value = notes_query
+        notes_query.eq.return_value = notes_query
+        notes_query.range.return_value = notes_query
+        notes_query.execute.return_value = SimpleNamespace(data=[{
+            "note_id": 42,
+            "uploader_name": "Yashas",
+            "uploader_email": "Yashas@Example.edu",
+        }])
+        client = Mock()
+        client.table.side_effect = lambda name: (
+            profile_query if name == "user_profiles" else notes_query
+        )
+
+        with patch.object(note_repository, "_client", return_value=client):
+            result = note_repository.get_notes_for_user_id("profile-42")
+
+        self.assertEqual(result, {"name": "Yashas", "note_ids": [42]})
+        profile_query.eq.assert_called_once_with("user_id", "profile-42")
 
     def test_insert_note_record_matches_supabase_cache_columns(self):
         note = SimpleNamespace(
@@ -191,18 +221,32 @@ class NoteRepositoryContributorTests(unittest.TestCase):
             [
                 {
                     "name": "Shashank",
-                    "email": "shashank@example.edu",
                     "upload_count": 2,
+                    "note_ids": [41, 42],
+                    "user_id": "",
+                    "branch": "",
+                    "semester": None,
+                    "section": "",
                     "avatar_url": None,
+                    "is_verified": False,
+                    "role": "student",
                 },
                 {
                     "name": "Vedanth",
-                    "email": "vedanth@example.edu",
                     "upload_count": 1,
+                    "note_ids": [43],
+                    "user_id": "",
+                    "branch": "",
+                    "semester": None,
+                    "section": "",
                     "avatar_url": None,
+                    "is_verified": False,
+                    "role": "student",
                 },
             ],
         )
+        self.assertTrue(all("email" not in contributor for contributor in result))
+        self.assertTrue(all("@" not in contributor["name"] for contributor in result))
         self.query.eq.assert_called_once_with("is_active", True)
 
     def test_active_note_count_includes_available_notes_without_uploader_identity(self):
@@ -233,6 +277,11 @@ class NoteRepositoryContributorTests(unittest.TestCase):
             SimpleNamespace(data=[
                 {
                     "email": "shashank@example.edu",
+                    "user_id": "profile-41",
+                    "full_name": "Shashank Rao",
+                    "branch": "CSE",
+                    "semester": 2,
+                    "section": "A",
                     "avatar_url": "https://example.test/avatar.png?v=123",
                 },
             ]),
@@ -245,10 +294,44 @@ class NoteRepositoryContributorTests(unittest.TestCase):
             contributors[0]["avatar_url"],
             "https://example.test/avatar.png?v=123",
         )
+        self.assertEqual(contributors[0]["name"], "Shashank Rao")
+        self.assertEqual(contributors[0]["user_id"], "profile-41")
+        self.assertEqual(
+            (contributors[0]["branch"], contributors[0]["semester"],
+             contributors[0]["section"]),
+            ("CSE", 2, "A"),
+        )
+        self.assertNotIn("email", contributors[0])
         self.query.in_.assert_called_once_with(
             "email",
             ["shashank@example.edu"],
         )
+
+    def test_leaderboard_resolves_profile_with_trimmed_case_insensitive_email(self):
+        self.query.execute.side_effect = [
+            SimpleNamespace(data=[{
+                "note_id": 41,
+                "uploader_name": "Shashank",
+                "uploader_email": " SHASHANK@EXAMPLE.EDU ",
+            }]),
+            SimpleNamespace(data=[]),
+            SimpleNamespace(data=[{
+                "user_id": "profile-41",
+                "email": "shashank@example.edu",
+                "full_name": "Shashank Rao",
+                "branch": "CSE",
+                "semester": 2,
+                "section": "A",
+            }]),
+        ]
+
+        with patch.object(note_repository, "_client", return_value=self.client):
+            contributors = note_repository.top_contributors()
+
+        self.assertEqual(contributors[0]["user_id"], "profile-41")
+        self.assertEqual(contributors[0]["name"], "Shashank Rao")
+        self.assertEqual(contributors[0]["branch"], "CSE")
+        self.assertNotIn("email", contributors[0])
 
     def test_leaderboard_includes_all_fifty_active_students(self):
         self.query.execute.return_value = SimpleNamespace(data=[
@@ -264,10 +347,7 @@ class NoteRepositoryContributorTests(unittest.TestCase):
             contributors = note_repository.top_contributors()
 
         self.assertEqual(len(contributors), 50)
-        self.assertEqual(
-            {contributor["email"] for contributor in contributors},
-            {f"student{note_id}@example.edu" for note_id in range(1, 51)},
-        )
+        self.assertTrue(all("email" not in contributor for contributor in contributors))
 
 
 if __name__ == "__main__":

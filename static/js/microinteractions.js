@@ -2,8 +2,7 @@
     const holdButtons = new WeakMap();
     const activeHoldButtons = new Set();
     const authorizedHoldClicks = new WeakSet();
-    const reduceMotion = typeof window.matchMedia === "function"
-        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = document.documentElement.dataset.motion === "reduced";
     const holdProgressProperty = "--micro-hold-progress";
     let pendingConfirmation = null;
 

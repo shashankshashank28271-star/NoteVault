@@ -4,7 +4,7 @@
 
     const revealItems = Array.from(root.querySelectorAll("[data-dashboard-reveal]"));
     const counters = Array.from(root.querySelectorAll("[data-dashboard-counter]"));
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = document.documentElement.dataset.motion === "reduced";
 
     if (reduceMotion || !("IntersectionObserver" in window)) {
         return;

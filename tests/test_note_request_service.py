@@ -106,6 +106,31 @@ class NoteRequestServiceTests(unittest.TestCase):
             call("user_id", "owner-auth-id"),
         ])
 
+    def test_create_notification_inserts_exact_account_message(self):
+        client = Mock()
+        notifications_table = Mock()
+        insert_query = Mock()
+        insert_query.select.return_value = insert_query
+        insert_query.execute.return_value = SimpleNamespace(data=[{"id": 10}])
+        notifications_table.insert.return_value = insert_query
+        client.table.return_value = notifications_table
+
+        with patch.object(note_request_service, "_client", return_value=client):
+            notification = note_request_service.create_user_notification(
+                "teacher-auth-id",
+                "Teacher Account Approved",
+                "Your teacher account has been approved! Teacher tools are now unlocked.",
+                "/dashboard",
+            )
+
+        self.assertEqual(notification, {"id": 10})
+        notifications_table.insert.assert_called_once_with({
+            "user_id": "teacher-auth-id",
+            "title": "Teacher Account Approved",
+            "message": "Your teacher account has been approved! Teacher tools are now unlocked.",
+            "link_url": "/dashboard",
+        })
+
 
 if __name__ == "__main__":
     unittest.main()

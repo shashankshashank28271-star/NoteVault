@@ -12,12 +12,25 @@
     <meta name="theme-color" content="">
     <script>
         (() => {
+            const root = document.documentElement;
             try {
                 const preference = localStorage.getItem("notevault-theme");
-                document.documentElement.dataset.theme = preference === "dark" ? "dark" : "light";
+                root.dataset.theme = preference === "dark" ? "dark" : "light";
             } catch {
-                document.documentElement.dataset.theme = "light";
+                root.dataset.theme = "light";
             }
+
+            let motionPreference = null;
+            try {
+                motionPreference = localStorage.getItem("notevault_motion");
+            } catch {
+                motionPreference = null;
+            }
+            root.dataset.motion = motionPreference === "full" || motionPreference === "reduced"
+                ? motionPreference
+                : (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+                    ? "reduced"
+                    : "full");
         })();
     </script>
 
@@ -33,9 +46,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/theme.css', v='53') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='55') }}">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/microinteractions.css', v='5') }}">
+          href="{{ url_for('static', filename='css/microinteractions.css', v='6') }}">
 
     {% block extra_css %}{% endblock %}
 </head>
@@ -249,6 +262,9 @@
             <a href="{{ url_for('community') }}">Community</a>
             <a href="{{ url_for('note_requests') }}">Note Requests</a>
             {% if is_authenticated %}
+                {% if session.get('email', '')|lower == 'shashankshashank28271@gmail.com' or session.get('role') == 'admin' %}
+                    <a href="{{ url_for('admin_approvals') }}">Admin Approvals</a>
+                {% endif %}
                 <a href="{{ url_for('dashboard') }}">Dashboard</a>
                 <span class="navbar-role-badge {% if session.get('role') == 'teacher' %}is-teacher{% else %}is-student{% endif %}">
                     {{ 'Faculty / Teacher' if session.get('role') == 'teacher' else 'Student' }}

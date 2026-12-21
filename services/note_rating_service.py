@@ -173,47 +173,25 @@ def save_note_rating(
 
 def get_contributor_rating_summaries(contributors):
     """Return weighted rating averages for the supplied contributor records."""
-    email_values = {}
+    note_owner = {}
     for contributor in contributors:
         if not isinstance(contributor, dict):
             continue
-        email = str(contributor.get("email") or "").strip()
-        if email:
-            email_values[email.casefold()] = email
-    emails = set(email_values)
-    if not emails:
+        user_id = str(contributor.get("user_id") or "").strip()
+        if not user_id:
+            continue
+        for note_id in contributor.get("note_ids", []):
+            try:
+                normalized_note_id = int(note_id)
+            except (TypeError, ValueError):
+                continue
+            if normalized_note_id > 0:
+                note_owner[normalized_note_id] = user_id
+    if not note_owner:
         return {}
 
     try:
         client = _client()
-        note_ids_by_email = {}
-        offset = 0
-        while True:
-            rows = _data(
-                client.table(NOTES_TABLE)
-                .select("note_id,uploader_email")
-                .in_("uploader_email", [email_values[email] for email in sorted(emails)])
-                .eq("is_active", True)
-                .range(offset, offset + PAGE_SIZE - 1)
-                .execute()
-            )
-            for row in rows:
-                email = str(row.get("uploader_email") or "").strip().casefold()
-                try:
-                    note_id = int(row.get("note_id"))
-                except (TypeError, ValueError):
-                    continue
-                if email in emails and note_id > 0:
-                    note_ids_by_email.setdefault(email, set()).add(note_id)
-            if len(rows) < PAGE_SIZE:
-                break
-            offset += PAGE_SIZE
-
-        note_owner = {
-            note_id: email
-            for email, note_ids in note_ids_by_email.items()
-            for note_id in note_ids
-        }
         rows = _rating_rows(client, sorted(note_owner))
         totals = {}
         for row in rows:
@@ -223,18 +201,18 @@ def get_contributor_rating_summaries(contributors):
             except (TypeError, ValueError):
                 logger.warning("Skipped a contributor rating with an invalid score.")
                 continue
-            email = note_owner.get(note_id)
-            if email and 1 <= rating <= 5:
-                aggregate = totals.setdefault(email, [0, 0])
+            user_id = note_owner.get(note_id)
+            if user_id and 1 <= rating <= 5:
+                aggregate = totals.setdefault(user_id, [0, 0])
                 aggregate[0] += rating
                 aggregate[1] += 1
 
         return {
-            email: {
+            user_id: {
                 "average_rating": _average_rating(total, count),
                 "rating_count": count,
             }
-            for email, (total, count) in totals.items()
+            for user_id, (total, count) in totals.items()
             if count
         }
     except Exception as exc:

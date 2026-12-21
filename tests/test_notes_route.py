@@ -349,12 +349,43 @@ class NotesRouteTests(unittest.TestCase):
                     "/notes?uploader=yashas.70195@gmail.com"
                 )
 
-        self.assertEqual(contributors[0]["email"], "Yashas.70195@gmail.com")
+        self.assertNotIn("email", contributors[0])
         self.assertEqual(contributors[0]["upload_count"], 2)
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
         self.assertIn("Yashas Note One", html)
         self.assertIn("Yashas Note Two", html)
+        query.filter_by.assert_not_called()
+
+    def test_contributor_profile_id_filter_shows_notes_without_email_parameter(self):
+        note = self.note_record()
+        note.is_verified = False
+        query = self.notes_query([note])
+        upvote_query = Mock()
+        upvote_query.filter.return_value.all.return_value = []
+
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "get_current_user", return_value=SimpleNamespace(id=1)),
+                patch.object(app_module, "note_rating_summaries", return_value={}),
+                patch.object(app_module, "get_notes_for_user_id", return_value={
+                    "name": "Grace Hopper",
+                    "note_ids": [42],
+                }) as get_user_notes,
+                patch.object(app_module, "curriculum_subject_catalog", return_value={}),
+                patch.object(app_module, "subject_choices_for", return_value=[]),
+                patch.object(app_module.Note, "query", query),
+                patch.object(app_module.Upvote, "query", upvote_query),
+            ):
+                response = self.client.get("/notes?uploader_id=profile-42")
+
+        self.assertEqual(response.status_code, 200)
+        get_user_notes.assert_called_once_with("profile-42")
+        html = response.get_data(as_text=True)
+        self.assertIn('name="uploader_id" value="profile-42"', html)
+        self.assertIn("Showing notes uploaded by <strong>Grace Hopper</strong>", html)
+        self.assertIn("Structural Analysis", html)
+        self.assertNotIn("uploader=grace", html)
         query.filter_by.assert_not_called()
 
     def test_explicit_branch_and_semester_filters_still_apply_to_uploader_notes(self):

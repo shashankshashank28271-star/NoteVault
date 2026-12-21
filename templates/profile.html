@@ -63,7 +63,22 @@
             </div>
             <div class="profile-info-block">
                 <span class="profile-hero-kicker">RRCE STUDENT</span>
-                <h2>{{ user.full_name }}</h2>
+                <h2>
+                    {{ user.full_name }}
+                    {% if profile_is_verified %}
+                        <span class="student-verified-badge" title="Verified student"
+                              aria-label="Verified account">
+                            ✓ {{ 'Verified teacher' if user.role == 'teacher' else 'Verified student' }}
+                        </span>
+                    {% endif %}
+                </h2>
+                {% if profile_teacher_status == 'pending' %}
+                    <p class="teacher-approval-status">
+                        Your teacher account is pending admin approval. You can browse and use NoteVault as usual, and teacher tools will unlock once approved.
+                    </p>
+                {% elif profile_teacher_status == 'rejected' %}
+                    <p class="teacher-approval-status">Teacher request was not approved</p>
+                {% endif %}
                 <p class="profile-email-sub">{{ user.email }}</p>
                 <div class="profile-tags-row">
                     <span class="profile-tag-pill">{{ user.branch_code|community_branch }}</span>

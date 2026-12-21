@@ -1,5 +1,5 @@
 document.addEventListener("DOMContentLoaded", () => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotion = document.documentElement.dataset.motion === "reduced";
 
     document.querySelectorAll("[data-syllabus-counter]").forEach((counter) => {
         const target = Number(counter.dataset.syllabusCounter);

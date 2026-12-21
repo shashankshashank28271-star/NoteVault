@@ -8,6 +8,11 @@ import app as app_module
 class CommunityRouteTests(unittest.TestCase):
     def setUp(self):
         self.client = app_module.app.test_client()
+        configured = patch.object(
+            app_module, "is_community_feed_configured", return_value=False
+        )
+        configured.start()
+        self.addCleanup(configured.stop)
         with self.client.session_transaction() as browser_session:
             browser_session.update(
                 {
@@ -174,6 +179,77 @@ class CommunityRouteTests(unittest.TestCase):
         self.assertIn(b"Readable without a selected branch", response.data)
         self.assertIn(b"Finish onboarding", response.data)
         self.assertNotIn(b'class="community-composer"', response.data)
+
+    def test_home_and_latest_render_shared_posts_and_replies(self):
+        remote_post = SimpleNamespace(
+            id="post-remote-1",
+            feed_id="supabase-post-remote-1",
+            is_remote_community_post=True,
+            user_id=None,
+            branch_code="CSE",
+            content="Shared post from another user",
+            image_path="community/shared.png",
+            image_url=None,
+            created_at=None,
+            author=SimpleNamespace(
+                auth_user_id=None,
+                full_name="Shared Author",
+                semester="4",
+                is_verified=False,
+            ),
+            replies=[
+                SimpleNamespace(
+                    content="Shared reply",
+                    created_at=None,
+                    author=SimpleNamespace(
+                        full_name="Reply Author",
+                        semester="2",
+                        is_verified=False,
+                    ),
+                )
+            ],
+            likes=[],
+        )
+        empty_local_query = self.posts_query()
+        for tab in ("home", "latest"):
+            with self.subTest(tab=tab), app_module.app.app_context():
+                with (
+                    patch.object(
+                        app_module,
+                        "get_current_user",
+                        return_value=SimpleNamespace(id=2, branch_code="ECE"),
+                    ),
+                    patch.object(
+                        app_module.CommunityPost, "query", empty_local_query
+                    ),
+                    patch.object(
+                        app_module,
+                        "is_community_feed_configured",
+                        return_value=True,
+                    ),
+                    patch.object(
+                        app_module,
+                        "list_community_posts",
+                        return_value=[remote_post],
+                    ),
+                    patch.object(
+                        app_module,
+                        "create_community_image_url",
+                        return_value="https://example.test/shared.png",
+                    ),
+                ):
+                    response = self.client.get(
+                        "/community" if tab == "home" else "/community?tab=latest"
+                    )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b"Shared post from another user", response.data)
+            self.assertIn(b"Shared Author", response.data)
+            self.assertIn(b"@cse", response.data)
+            self.assertIn(b"Sem 4", response.data)
+            self.assertIn(b"Shared reply", response.data)
+            self.assertIn(b"Reply Author", response.data)
+            self.assertIn(b"https://example.test/shared.png", response.data)
 
     def test_create_post_keeps_the_existing_posting_action(self):
         user = SimpleNamespace(id=1, branch_code="CV")

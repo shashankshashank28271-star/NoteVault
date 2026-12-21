@@ -15,6 +15,9 @@
         {% if uploader_filter %}
             <input type="hidden" name="uploader" value="{{ uploader_filter }}">
         {% endif %}
+        {% if uploader_id_filter %}
+            <input type="hidden" name="uploader_id" value="{{ uploader_id_filter }}">
+        {% endif %}
 
         <header class="notes-workspace-header">
             <div class="notes-workspace-title">
@@ -93,7 +96,7 @@
             </div>
         </header>
 
-        {% if uploader_filter %}
+        {% if uploader_filter or uploader_id_filter %}
             <div class="contributor-filter-banner" role="status">
                 <span>Showing notes uploaded by <strong>{{ uploader_name }}</strong></span>
                 <a href="{{ clear_uploader_url }}">Clear filter</a>

@@ -81,7 +81,9 @@ from services.auth_service import (
     exchange_oauth_code,
     get_active_session_info,
     get_user_profile,
+    get_verified_profiles,
     get_user_from_access_token,
+    list_student_profiles,
     save_user_profile,
     sign_in_with_password,
     sign_up_with_password,
@@ -89,6 +91,8 @@ from services.auth_service import (
     store_auth_session,
     start_google_oauth,
     update_user_avatar,
+    update_auth_user_metadata,
+    update_user_profile_admin,
     verify_email_token,
 )
 from services.note_repository import (
@@ -96,6 +100,7 @@ from services.note_repository import (
     get_active_note_records,
     get_note_record,
     get_notes_for_uploader,
+    get_notes_for_user_id,
     insert_note_record,
     remove_note_record,
     set_note_active,
@@ -111,6 +116,7 @@ from services.note_rating_service import (
 )
 from services.note_request_service import (
     create_shared_note_request,
+    create_user_notification,
     fulfill_matching_note_requests,
     get_shared_note_request,
     list_open_note_requests,
@@ -120,6 +126,10 @@ from services.note_request_service import (
 from services.announcement_service import (
     create_class_announcement,
     list_class_announcements,
+)
+from services.community_service import (
+    is_community_feed_configured,
+    list_community_posts,
 )
 from services.moderation_service import (
     BLOCKED_MESSAGE,
@@ -473,6 +483,36 @@ def migrate_existing_schema():
                     "ALTER TABLE users ADD COLUMN gender VARCHAR(10) "
                     "NOT NULL DEFAULT 'boy'"
                 )
+
+            announcement_table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='announcements'"
+            ).fetchone()
+            if announcement_table:
+                announcement_columns = {
+                    row[1]
+                    for row in connection.execute("PRAGMA table_info(announcements)")
+                }
+                if "target_branch" not in announcement_columns:
+                    connection.execute(
+                        "ALTER TABLE announcements ADD COLUMN "
+                        "target_branch VARCHAR(10) NOT NULL DEFAULT 'all'"
+                    )
+                    connection.execute(
+                        "UPDATE announcements SET target_branch = branch"
+                    )
+                if "target_semester" not in announcement_columns:
+                    connection.execute(
+                        "ALTER TABLE announcements ADD COLUMN target_semester INTEGER"
+                    )
+                    connection.execute(
+                        "UPDATE announcements SET target_semester = "
+                        "CAST(REPLACE(REPLACE(semester, 'Semester ', ''), 'Sem ', '') AS INTEGER)"
+                    )
+                if "target_section" not in announcement_columns:
+                    connection.execute(
+                        "ALTER TABLE announcements ADD COLUMN "
+                        "target_section VARCHAR(20) NOT NULL DEFAULT 'all'"
+                    )
 
             # CONTROLS: Stores the user columns value for the migrate existing schema workflow.
             user_columns = {
@@ -878,13 +918,72 @@ def _fetch_supabase_rows(table_name, columns, user_id=None, order_by=None):
     return rows
 
 
+def _user_value(user, name, default=None):
+    if isinstance(user, dict):
+        return user.get(name, default)
+    return getattr(user, name, default) if user is not None else default
+
+
+def _is_admin_user(user, profile=None):
+    email = str(_user_value(user, "email") or session.get("email") or "")
+    if email.strip().casefold() == ACTIVITY_ADMIN_EMAIL:
+        return True
+    user_role = str(_user_value(user, "role") or "").strip().casefold()
+    if user_role == "admin":
+        return True
+    if user_role in {"student", "teacher"}:
+        return False
+    profile = profile or {}
+    if not profile:
+        user_id = _user_value(user, "auth_user_id") or session.get("user_id")
+        if user_id and not str(user_id).isdecimal():
+            try:
+                profile = get_user_profile(user_id, email) or {}
+            except Exception:
+                app.logger.exception("Could not verify the administrator profile")
+                return False
+    return str(profile.get("role") or "").strip().casefold() == "admin"
+
+
+def _is_approved_teacher(user, profile=None):
+    if _is_admin_user(user, profile):
+        return True
+    user_role = str(_user_value(user, "role") or "").strip().casefold()
+    teacher_status = str(
+        _user_value(user, "teacher_status") or ""
+    ).strip().casefold()
+    if user_role == "teacher" and teacher_status == "approved":
+        return True
+    user_id = _user_value(user, "auth_user_id") or session.get("user_id")
+    email = _user_value(user, "email") or session.get("email")
+    if not user_id or str(user_id).isdecimal():
+        return False
+    try:
+        profile = profile or get_user_profile(user_id, email) or {}
+    except Exception:
+        app.logger.exception("Could not verify teacher approval")
+        return False
+    return (
+        str(profile.get("role") or "").strip().casefold() == "teacher"
+        and str(profile.get("teacher_status") or "").strip().casefold()
+        == "approved"
+    )
+
+
 def _require_activity_admin():
     user = get_current_user()
-    email = str(
-        _activity_user_value(user, "email") or session.get("email") or ""
-    ).strip().casefold()
-    if email != ACTIVITY_ADMIN_EMAIL:
+    if not _is_admin_user(user):
         abort(403)
+
+
+def _uses_supabase_announcements():
+    return bool(
+        os.getenv("SUPABASE_URL")
+        and (
+            os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+            or os.getenv("SUPABASE_KEY")
+        )
+    )
 
 
 # CONTROLS: Check the signed Flask session without resolving the local user record.
@@ -1187,6 +1286,15 @@ def contributor_data():
         contributors = get_top_contributors(limit=3)
         if not isinstance(contributors, list):
             raise TypeError("Top contributors query did not return a list")
+        contributors = [
+            {
+                key: value
+                for key, value in contributor.items()
+                if key.casefold() not in {"email", "user_email", "uploader_email"}
+            }
+            for contributor in contributors
+            if isinstance(contributor, dict)
+        ]
         return contributors, None
     except Exception:
         app.logger.exception("Could not load active NoteVault contributors from Supabase")
@@ -1503,20 +1611,32 @@ def _local_user_from_profile(profile, supabase_user_id, email):
         branch_code = "CE"
     # CONTROLS: Stores the semester value for the local user from profile workflow.
     semester = parse_semester_number(profile.get("semester"))
+    teacher_status = str(profile.get("teacher_status") or "").strip().lower()
+    profile_role = str(profile.get("role") or "").strip().lower()
+    if profile_role == "admin":
+        role = "admin"
+    elif profile_role == "teacher" and teacher_status == "approved":
+        role = "teacher"
+    else:
+        role = "student"
+    pending_teacher = teacher_status in {"pending", "rejected"}
+    if not semester and (
+        role in {"teacher", "admin"} or pending_teacher
+    ):
+        semester = 1
     # CONTROLS: Stores the academic year value for the local user from profile workflow.
     academic_year = academic_year_for_semester(semester) if semester else None
-    role = (
-        "teacher"
-        if str(profile.get("role") or "").strip().lower() == "teacher"
-        else "student"
-    )
     branch_is_valid = bool(db.session.get(Branch, branch_code)) if branch_code else False
     if (
         not full_name
         or len(full_name) > 100
-        or (role == "student" and not branch_is_valid)
+        or (
+            role == "student"
+            and not pending_teacher
+            and not branch_is_valid
+        )
         or (branch_code and not branch_is_valid)
-        or not semester
+        or (role == "student" and not semester)
         or academic_year not in ACADEMIC_YEAR_OPTIONS
     ):
         raise ValueError("The saved profile is missing valid onboarding information.")
@@ -1555,6 +1675,10 @@ def _local_user_from_profile(profile, supabase_user_id, email):
         if profile.get("gender") is not None
         else getattr(user, "gender", None)
     )
+    user.teacher_status = teacher_status or "not_requested"
+    user.is_verified = bool(profile.get("is_verified"))
+    user.verified_by = profile.get("verified_by")
+    user.section = str(profile.get("section") or "").strip()
     db.session.commit()
     return user
 
@@ -1611,6 +1735,7 @@ def set_auth_session(
     designation=None,
     preserve_device_session=False,
     gender=None,
+    teacher_status=None,
 ):
     existing_device_token = session.get("device_session_token")
     existing_device_info = session.get("active_device_info")
@@ -1646,6 +1771,8 @@ def set_auth_session(
     session["active_device_info"] = device_info
     session["last_login_at"] = last_login_at
     session["role"] = role or "student"
+    if teacher_status:
+        session["teacher_status"] = str(teacher_status)
     if semester is not None:
         # CONTROLS: Stores the semester value for the set auth session workflow.
         session["semester"] = semester
@@ -1683,6 +1810,8 @@ def set_auth_session(
         # CONTROLS: Stores the lid value for the set auth session workflow.
         payload["lid"] = int(local_user_id)
     payload["r"] = session["role"]
+    if teacher_status:
+        payload["teacher_status"] = str(teacher_status)
     if academic_year is not None:
         # CONTROLS: Stores the ay value for the set auth session workflow.
         payload["ay"] = academic_year
@@ -1706,12 +1835,22 @@ def set_auth_session(
 
 # CONTROLS: Checks whether the student profile has the required academic details.
 def profile_has_completed_onboarding(profile):
-    return bool(
-        profile
-        and (
-            str(profile.get("role") or "student").strip().lower() == "teacher"
-            or str(profile.get("branch") or "").strip()
+    if not profile:
+        return False
+    profile_role = str(profile.get("role") or "student").strip().lower()
+    teacher_status = str(profile.get("teacher_status") or "").strip().lower()
+    if profile_role == "admin" or (
+        profile_role == "teacher" and teacher_status == "approved"
+    ):
+        return bool(str(profile.get("full_name") or "").strip())
+    if teacher_status in {"pending", "rejected"}:
+        return bool(
+            profile.get("onboarding_completed")
+            and str(profile.get("full_name") or "").strip()
+            and parse_semester_number(profile.get("semester"))
         )
+    return bool(
+        str(profile.get("branch") or "").strip()
         and parse_semester_number(profile.get("semester"))
     )
 
@@ -1746,6 +1885,7 @@ def completed_profile_redirect(user_id, email, profile, fallback_full_name=""):
         academic_year=user.academic_year,
         designation=getattr(user, "designation", None),
         gender=getattr(user, "gender", None),
+        teacher_status=getattr(user, "teacher_status", None),
     )
 
 
@@ -1785,6 +1925,8 @@ def auth_identity_from_cookie():
     role = payload.get("r", "student")
     designation = payload.get("designation")
     gender = payload.get("gender", "boy")
+    teacher_status = payload.get("teacher_status", "")
+    requested_role = payload.get("requested_role", "student")
     # CONTROLS: Stores the academic year value for the auth identity from cookie workflow.
     academic_year = payload.get("ay")
     device_session_token = payload.get("device_session_token")
@@ -1831,6 +1973,8 @@ def auth_identity_from_cookie():
         )
         or not isinstance(gender, str)
         or gender not in {"boy", "girl"}
+        or teacher_status not in {"", "not_requested", "pending", "approved", "rejected"}
+        or requested_role not in {"student", "teacher"}
         or (
             academic_year is not None
             and (not isinstance(academic_year, str) or len(academic_year) > 20)
@@ -1876,6 +2020,10 @@ def auth_identity_from_cookie():
     if "r" in payload:
         # CONTROLS: Stores the role value for the auth identity from cookie workflow.
         identity["role"] = role
+    if teacher_status:
+        identity["teacher_status"] = teacher_status
+    if requested_role == "teacher":
+        identity["requested_role"] = requested_role
     if designation is not None:
         identity["designation"] = designation
     if academic_year is not None:
@@ -1916,6 +2064,8 @@ def restore_auth_session_from_cookie():
         "onboarding_complete",
         "local_user_id",
         "role",
+        "teacher_status",
+        "requested_role",
         "designation",
         "gender",
         "academic_year",
@@ -1946,7 +2096,22 @@ def set_pending_onboarding_session(
     session["email"] = email
     # CONTROLS: Stores the student display name for the set pending onboarding session workflow.
     session["full_name"] = (full_name or "").strip()[:100]
-    if role == "teacher":
+    requested_role = str(
+        (profile_metadata or {}).get("requested_role")
+        or (
+            "teacher"
+            if (profile_metadata or {}).get("teacher_status") == "pending"
+            else role
+        )
+    ).strip().lower()
+    if requested_role == "teacher":
+        session["requested_role"] = "teacher"
+    teacher_status = str(
+        (profile_metadata or {}).get("teacher_status") or ""
+    ).strip().lower()
+    if teacher_status in {"pending", "approved", "rejected"}:
+        session["teacher_status"] = teacher_status
+    if role == "teacher" and teacher_status == "approved":
         session["role"] = "teacher"
         designation = str((profile_metadata or {}).get("designation") or "").strip()
         if designation:
@@ -1984,6 +2149,8 @@ def onboarding_session_token(supabase_user_id, email, auth_session_id):
         "email": str(email).strip().lower(),
         "auth_session_id": auth_session_id,
         "role": session.get("role", "student"),
+        "requested_role": session.get("requested_role", "student"),
+        "teacher_status": session.get("teacher_status", ""),
         "designation": session.get("designation", ""),
         "gender": session.get("gender", "boy"),
     })
@@ -2017,10 +2184,14 @@ def restore_onboarding_session(token, fallback_user_id, fallback_email):
     if auth_session_id is not None and not isinstance(auth_session_id, str):
         return None
     role = payload.get("role", "student")
+    requested_role = payload.get("requested_role", "student")
+    teacher_status = payload.get("teacher_status", "")
     designation = payload.get("designation", "")
     gender = payload.get("gender", "boy")
     if (
         role not in {"student", "teacher"}
+        or requested_role not in {"student", "teacher"}
+        or teacher_status not in {"", "not_requested", "pending", "approved", "rejected"}
         or not isinstance(designation, str)
         or len(designation) > 100
         or not isinstance(gender, str)
@@ -2037,6 +2208,8 @@ def restore_onboarding_session(token, fallback_user_id, fallback_email):
         "email": required_values[1],
         "auth_session_id": auth_session_id,
         "role": role,
+        "requested_role": requested_role,
+        "teacher_status": teacher_status,
         "designation": designation,
         "gender": gender,
     }
@@ -2051,6 +2224,8 @@ def set_signed_identity_cookies(
     role=None,
     designation=None,
     gender=None,
+    requested_role=None,
+    teacher_status=None,
 ):
     profile_role = str(role or session.get("role") or "student").strip().lower()
     if profile_role not in {"student", "teacher"}:
@@ -2066,6 +2241,14 @@ def set_signed_identity_cookies(
         "nv_name": str(full_name or "").strip()[:100],
         "nv_profile": {
             "role": profile_role,
+            "requested_role": (
+                "teacher" if requested_role == "teacher" else "student"
+            ),
+            "teacher_status": (
+                teacher_status
+                if teacher_status in {"not_requested", "pending", "approved", "rejected"}
+                else ""
+            ),
             "designation": profile_designation,
             "gender": profile_gender,
         },
@@ -2157,10 +2340,14 @@ def signed_identity_from_cookies():
         if not isinstance(profile_identity, dict):
             return None
         role = profile_identity.get("role", "student")
+        requested_role = profile_identity.get("requested_role", "student")
+        teacher_status = profile_identity.get("teacher_status", "")
         designation = profile_identity.get("designation", "")
         gender = profile_identity.get("gender", "boy")
         if (
             role not in {"student", "teacher"}
+            or requested_role not in {"student", "teacher"}
+            or teacher_status not in {"", "not_requested", "pending", "approved", "rejected"}
             or not isinstance(designation, str)
             or len(designation) > 100
             or not isinstance(gender, str)
@@ -2168,6 +2355,8 @@ def signed_identity_from_cookies():
         ):
             return None
         identity["role"] = role
+        identity["requested_role"] = requested_role
+        identity["teacher_status"] = teacher_status
         identity["designation"] = designation
         identity["gender"] = gender
     else:
@@ -2204,6 +2393,8 @@ def restore_pending_identity(
     role="student",
     designation="",
     gender="boy",
+    requested_role="student",
+    teacher_status="",
 ):
     session.clear()
     # CONTROLS: Stores the student account identifier for the restore pending identity workflow.
@@ -2213,7 +2404,11 @@ def restore_pending_identity(
     # CONTROLS: Stores the student display name for the restore pending identity workflow.
     session["full_name"] = str(full_name or "")[:100]
     session["gender"] = normalize_gender(gender)
-    if role == "teacher":
+    if requested_role == "teacher":
+        session["requested_role"] = "teacher"
+    if teacher_status in {"pending", "approved", "rejected"}:
+        session["teacher_status"] = teacher_status
+    if role == "teacher" and teacher_status == "approved":
         session["role"] = "teacher"
         if designation:
             session["designation"] = str(designation)[:100]
@@ -2260,12 +2455,20 @@ def complete_supabase_auth(auth_user, auth_session, expected_role=None):
     # CONTROLS: Stores the profile value for the complete supabase auth workflow.
     profile = get_user_profile(user_id, email)
     profile_role = str((profile or {}).get("role") or "").strip().lower()
-    metadata_role = str(user_metadata.get("role") or "").strip().lower()
+    teacher_status = str(
+        (profile or {}).get("teacher_status") or ""
+    ).strip().lower()
     saved_role = (
-        profile_role
-        if profile_role in {"student", "teacher"}
-        else metadata_role
-        if metadata_role in {"student", "teacher"}
+        "admin"
+        if profile_role == "admin"
+        else "teacher"
+        if profile_role == "teacher" and teacher_status == "approved"
+        else "student"
+    )
+    requested_role = (
+        "teacher"
+        if (profile or {}).get("teacher_status") in {"pending", "rejected"}
+        or user_metadata.get("requested_role") == "teacher"
         else "student"
     )
     saved_gender = normalize_gender(
@@ -2274,10 +2477,21 @@ def complete_supabase_auth(auth_user, auth_session, expected_role=None):
     if profile:
         profile = dict(profile)
         profile["role"] = saved_role
+        profile["teacher_status"] = teacher_status
         profile.setdefault("gender", saved_gender)
         if user_metadata.get("designation"):
             profile.setdefault("designation", user_metadata["designation"])
-    if expected_role and saved_role != expected_role:
+    pending_teacher_login = (
+        expected_role == "teacher"
+        and requested_role == "teacher"
+        and saved_role == "student"
+    )
+    if (
+        expected_role
+        and saved_role != expected_role
+        and saved_role != "admin"
+        and not pending_teacher_login
+    ):
         flash(
             "This account is registered as a "
             f"{saved_role.title()}. Select the {saved_role.title()} tab to sign in.",
@@ -2287,6 +2501,12 @@ def complete_supabase_auth(auth_user, auth_session, expected_role=None):
             "login.html",
             auth_view="signin",
             selected_role=expected_role,
+        )
+    if pending_teacher_login:
+        flash(
+            "Your Teacher request is pending admin approval. You are signed in "
+            "with student access until it is approved.",
+            "info",
         )
     if profile_has_completed_onboarding(profile):
         # CONTROLS: Stores the student display name for the complete supabase auth workflow.
@@ -2336,7 +2556,12 @@ def complete_supabase_auth(auth_user, auth_session, expected_role=None):
         auth_session,
         full_name,
         saved_role,
-        user_metadata,
+        {
+            **user_metadata,
+            "requested_role": requested_role,
+            "teacher_status": teacher_status
+            or user_metadata.get("teacher_status", ""),
+        },
     )
     response = set_signed_identity_cookies(
         redirect(url_for("onboarding")),
@@ -2344,6 +2569,10 @@ def complete_supabase_auth(auth_user, auth_session, expected_role=None):
         email,
         full_name,
         gender=saved_gender,
+        role=saved_role if saved_role in {"student", "teacher"} else "student",
+        requested_role=requested_role,
+        teacher_status=teacher_status
+        or user_metadata.get("teacher_status", ""),
     )
     log_user_activity(
         {
@@ -2783,9 +3012,14 @@ def onboarding():
                     identity["role"],
                     identity["designation"],
                     identity["gender"],
+                    identity.get("requested_role", "student"),
+                    identity.get("teacher_status", ""),
                 )
 
-        onboarding_role = session.get("role", "student")
+        onboarding_role = session.get(
+            "requested_role",
+            session.get("role", "student"),
+        )
         # CONTROLS: Stores the profile user id value for the onboarding workflow.
         profile_user_id = session.get("user_id")
         # CONTROLS: Stores the profile email value for the onboarding workflow.
@@ -2810,8 +3044,17 @@ def onboarding():
                     session.get("full_name", ""),
                 )
             saved_role = str((existing_profile or {}).get("role") or "").strip().lower()
-            if saved_role in {"student", "teacher"}:
-                onboarding_role = saved_role
+            saved_status = str(
+                (existing_profile or {}).get("teacher_status") or ""
+            ).strip().lower()
+            if saved_status in {"pending", "rejected"}:
+                onboarding_role = "teacher"
+            elif saved_role in {"student", "teacher"}:
+                onboarding_role = (
+                    "teacher"
+                    if saved_role == "teacher" and saved_status == "approved"
+                    else saved_role
+                )
 
     if request.method == "POST":
         # CONTROLS: Stores the continuation value for the onboarding workflow.
@@ -2837,6 +3080,8 @@ def onboarding():
                 fallback_identity["role"],
                 fallback_identity["designation"],
                 fallback_identity.get("gender", "boy"),
+                fallback_identity.get("requested_role", "student"),
+                fallback_identity.get("teacher_status", ""),
             )
         elif continuation:
             restore_pending_identity(
@@ -2845,6 +3090,8 @@ def onboarding():
                 role=continuation["role"],
                 designation=continuation["designation"],
                 gender=continuation["gender"],
+                requested_role=continuation.get("requested_role", "student"),
+                teacher_status=continuation.get("teacher_status", ""),
             )
 
     # CONTROLS: Stores the supabase user id value for the onboarding workflow.
@@ -2924,6 +3171,18 @@ def onboarding():
             submitted_role = "student"
         role = submitted_role
         designation = request.form.get("designation", "").strip()[:100]
+        existing_profile_role = str(
+            (existing_profile or {}).get("role") or ""
+        ).strip().lower()
+        existing_teacher_approved = (
+            existing_profile_role == "teacher"
+            and str(
+                (existing_profile or {}).get("teacher_status") or ""
+            ).strip().lower() == "approved"
+        )
+        teacher_approved = (
+            role == "teacher" and existing_teacher_approved
+        )
         gender = normalize_gender(session.get("gender"))
         # CONTROLS: Stores the academic year value for the onboarding workflow.
         if role == "teacher" and not semester:
@@ -2972,12 +3231,31 @@ def onboarding():
             "academic_year": academic_year,
             "section": section,
             "role": role,
+            "teacher_status": (
+                "approved" if teacher_approved else "pending"
+            ) if role == "teacher" else "not_requested",
             "designation": designation or None,
             "gender": gender,
             "onboarding_completed": True,
         }
         try:
-            save_user_profile(profile)
+            save_user_profile(profile, teacher_approved=teacher_approved)
+            try:
+                update_auth_user_metadata(
+                    supabase_user_id,
+                    {
+                        "role": "teacher" if teacher_approved else "student",
+                        "requested_role": role,
+                        "teacher_status": (
+                            "approved" if teacher_approved else "pending"
+                        ) if role == "teacher" else "not_requested",
+                        "designation": designation or None,
+                    },
+                )
+            except Exception:
+                app.logger.exception(
+                    "Could not synchronize onboarding role metadata"
+                )
             # CONTROLS: Stores the user value for the onboarding workflow.
             user = _local_user_from_profile(profile, supabase_user_id, email)
             delete_auth_session(auth_session_id)
@@ -3017,8 +3295,18 @@ def onboarding():
             academic_year=user.academic_year,
             designation=getattr(user, "designation", None),
             gender=getattr(user, "gender", gender),
+            teacher_status=(
+                "approved" if teacher_approved else "pending"
+            ) if role == "teacher" else "not_requested",
         )
-        flash(f"Welcome to NoteVault, {user.full_name}!", "success")
+        if role == "teacher" and not teacher_approved:
+            flash(
+                "Teacher account request submitted. Your account has student "
+                "access until an administrator approves it.",
+                "info",
+            )
+        else:
+            flash(f"Welcome to NoteVault, {user.full_name}!", "success")
         return response
 
     return redirect(url_for("dashboard"))
@@ -3119,14 +3407,50 @@ def dashboard():
         "gender": normalize_gender(user_value("gender") or session.get("gender")),
         "points": user_value("points") or 0,
         "notes_count": user_value("notes_count") or 0,
+        "teacher_status": (
+            user_value("teacher_status")
+            or session.get("teacher_status")
+            or ""
+        ),
+        "is_verified": bool(user_value("is_verified")),
     }
     avatar_url = session.get("avatar_url")
+    profile = None
     try:
         profile = get_user_profile(
             user_value("auth_user_id"),
             dashboard_user["email"],
         )
         if profile is not None:
+            profile_role = str(profile.get("role") or "").strip().lower()
+            teacher_status = str(
+                profile.get("teacher_status") or ""
+            ).strip().lower()
+            dashboard_user["role"] = (
+                "admin"
+                if profile_role == "admin"
+                else "teacher"
+                if profile_role == "teacher" and teacher_status == "approved"
+                else "student"
+            )
+            dashboard_user["teacher_status"] = teacher_status
+            dashboard_user["is_verified"] = bool(profile.get("is_verified"))
+            dashboard_user["full_name"] = (
+                str(profile.get("full_name") or "").strip()
+                or dashboard_user["full_name"]
+            )
+            dashboard_user["branch"] = profile.get("branch") or dashboard_user["branch"]
+            dashboard_user["branch_code"] = dashboard_user["branch"]
+            dashboard_user["semester"] = (
+                parse_semester_number(profile.get("semester"))
+                or dashboard_user["semester"]
+            )
+            dashboard_user["designation"] = (
+                profile.get("designation") or dashboard_user["designation"]
+            )
+            dashboard_user["section"] = (
+                profile.get("section") or dashboard_user["section"]
+            )
             avatar_url = profile.get("avatar_url")
             dashboard_user["gender"] = normalize_gender(
                 profile.get("gender") or dashboard_user["gender"]
@@ -3138,7 +3462,20 @@ def dashboard():
                 session.pop("avatar_url", None)
     except Exception:
         app.logger.exception("Could not load the dashboard profile photo")
+    if profile is None:
+        dashboard_user["role"] = (
+            "admin"
+            if str(dashboard_user["email"]).strip().casefold()
+            == ACTIVITY_ADMIN_EMAIL
+            else "teacher"
+            if dashboard_user["role"] == "teacher"
+            and dashboard_user["teacher_status"] == "approved"
+            else "student"
+        )
+    if str(dashboard_user["email"]).strip().casefold() == ACTIVITY_ADMIN_EMAIL:
+        dashboard_user["role"] = "admin"
     dashboard_user["avatar_url"] = avatar_url
+    branch_code = dashboard_user["branch_code"]
     role = dashboard_user["role"]
     branch_scope = note_branch_code(branch_code)
     semester_scope = semester_label(dashboard_user["semester"]) or "Sem 1"
@@ -3149,19 +3486,49 @@ def dashboard():
     )
     announcement_branches = {branch_scope, branch_alias} - {""}
     dashboard_announcements = []
-    if announcement_branches:
-        if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:"):
+    if announcement_branches or role in {"teacher", "admin"}:
+        if not _uses_supabase_announcements():
             try:
-                dashboard_announcements = (
+                candidates = (
                     Announcement.query
-                    .filter(
-                        Announcement.branch.in_(announcement_branches),
-                        Announcement.semester == semester_scope,
-                    )
                     .order_by(Announcement.created_at.desc())
-                    .limit(5)
+                    .limit(250)
                     .all()
                 )
+                student_section = str(dashboard_user["section"] or "")
+                student_section = re.sub(
+                    r"(?i)^section\s*", "", student_section
+                ).strip().casefold()
+                student_branch_values = {
+                    str(normalize_branch(value) or value).strip().casefold()
+                    for value in announcement_branches
+                }
+                student_semester = parse_semester_number(semester_scope)
+                dashboard_announcements = []
+                for item in candidates:
+                    item_branch = normalize_branch(
+                        getattr(item, "target_branch", None) or item.branch
+                    ).casefold()
+                    item_semester = getattr(item, "target_semester", None)
+                    if not hasattr(item, "target_semester"):
+                        item_semester = parse_semester_number(item.semester)
+                    item_section = re.sub(
+                        r"(?i)^section\s*",
+                        "",
+                        str(getattr(item, "target_section", "all") or "all"),
+                    ).strip().casefold()
+                    if (
+                        item_branch not in {"", "all", "*"}
+                        and item_branch not in student_branch_values
+                    ):
+                        continue
+                    if item_semester and item_semester != student_semester:
+                        continue
+                    if item_section not in {"", "all", "*"} and item_section != student_section:
+                        continue
+                    dashboard_announcements.append(item)
+                    if len(dashboard_announcements) >= 5:
+                        break
             except Exception:
                 app.logger.exception("Could not load matching class announcements")
                 db.session.rollback()
@@ -3173,6 +3540,7 @@ def dashboard():
                     dashboard_announcements = list_class_announcements(
                         announcement_branches,
                         semester_number,
+                        dashboard_user["section"],
                     )
             except Exception:
                 app.logger.exception("Could not load matching Supabase announcements")
@@ -3184,7 +3552,7 @@ def dashboard():
         "open_note_requests": 0,
         "student_views_downloads": 0,
     }
-    if role == "teacher" and user is not None:
+    if role in {"teacher", "admin"} and user is not None:
         try:
             teacher_stats["notes_published"] = Note.query.filter_by(
                 user_id=dashboard_user["id"]
@@ -3224,6 +3592,72 @@ def dashboard():
         except Exception:
             app.logger.exception("Could not load student note download count")
             db.session.rollback()
+
+    teacher_students = []
+    teacher_branch = note_branch_code(branch_code)
+    requested_student_branch = request.args.get("student_branch", "").strip()
+    student_filter_branch = (
+        requested_student_branch
+        or (
+            teacher_branch
+            if role == "teacher" and teacher_branch
+            else "all"
+        )
+    )
+    student_filter_semester = request.args.get("student_semester", "all").strip()
+    student_filter_section = request.args.get("student_section", "all").strip()
+    student_list_error = None
+    if role in {"teacher", "admin"}:
+        try:
+            student_rows = list_student_profiles()
+            for student in student_rows:
+                student_branch = str(student.get("branch") or "").strip()
+                normalized_student_branch = note_branch_code(student_branch)
+                if (
+                    role == "teacher"
+                    and teacher_branch
+                    and normalized_student_branch != teacher_branch
+                ):
+                    continue
+                if (
+                    student_filter_branch.casefold() not in {"", "all"}
+                    and normalized_student_branch
+                    != note_branch_code(student_filter_branch)
+                ):
+                    continue
+                student_semester = parse_semester_number(student.get("semester"))
+                student_section = re.sub(
+                    r"(?i)^section\s*",
+                    "",
+                    str(student.get("section") or ""),
+                ).strip()
+                if (
+                    student_filter_semester.casefold() not in {"", "all"}
+                    and student_semester
+                    != parse_semester_number(student_filter_semester)
+                ):
+                    continue
+                if (
+                    student_filter_section.casefold() not in {"", "all"}
+                    and student_section.casefold()
+                    != re.sub(
+                        r"(?i)^section\s*",
+                        "",
+                        student_filter_section,
+                    ).strip().casefold()
+                ):
+                    continue
+                student["branch"] = student_branch
+                student["semester_label"] = (
+                    f"Sem {student_semester}" if student_semester else ""
+                )
+                student["section_label"] = (
+                    f"Sec {student_section}" if student_section else ""
+                )
+                teacher_students.append(student)
+        except Exception:
+            app.logger.exception("Could not load students for teacher verification")
+            student_list_error = "Student verification is temporarily unavailable."
 
     # CONTROLS: Stores the recent notes value for the dashboard workflow.
     recent_notes = []
@@ -3371,6 +3805,9 @@ def dashboard():
     except Exception:
         app.logger.exception("Could not load optional contributor rating summaries")
         contributor_rating_summaries = {}
+    for contributor in top_contributors:
+        if isinstance(contributor, dict):
+            contributor.pop("note_ids", None)
 
     try:
         open_note_requests = list_open_note_requests(limit=6)
@@ -3427,6 +3864,11 @@ def dashboard():
         request_panel_error=request_panel_error,
         dashboard_announcements=dashboard_announcements,
         teacher_stats=teacher_stats,
+        teacher_students=teacher_students,
+        student_list_error=student_list_error,
+        student_filter_branch=student_filter_branch,
+        student_filter_semester=student_filter_semester,
+        student_filter_section=student_filter_section,
         branches=BRANCHES_DATA,
     )
 
@@ -3438,7 +3880,8 @@ def admin_activity():
     try:
         profiles = _fetch_supabase_rows(
             "user_profiles",
-            "user_id,full_name,email,role",
+            "user_id,full_name,email,role,teacher_status,branch,semester,"
+            "section,designation",
         )
         activities = _fetch_supabase_rows(
             "user_activity",
@@ -3464,23 +3907,245 @@ def admin_activity():
         summary["count"] += 1
 
     users = []
+    pending_teacher_approvals = []
     for profile in profiles:
         user_id = str(profile.get("user_id") or "")
         summary = activity_summary.get(user_id, {})
+        teacher_status = str(profile.get("teacher_status") or "").strip().lower()
+        if teacher_status == "pending":
+            pending_teacher_approvals.append(profile)
         users.append({
             "user_id": user_id,
             "full_name": str(profile.get("full_name") or "Unnamed user"),
             "email": str(profile.get("email") or ""),
             "role": (
                 "teacher"
-                if str(profile.get("role") or "").strip().casefold() == "teacher"
+                if (
+                    str(profile.get("role") or "").strip().casefold() == "teacher"
+                    and teacher_status == "approved"
+                )
+                else "admin"
+                if str(profile.get("role") or "").strip().casefold() == "admin"
                 else "student"
             ),
             "last_active": summary.get("last_active"),
             "actions_count": summary.get("count", 0),
         })
     users.sort(key=lambda item: (item["full_name"].casefold(), item["email"].casefold()))
-    return render_template("admin_activity.html", users=users)
+    pending_teacher_approvals.sort(
+        key=lambda profile: str(profile.get("full_name") or "").casefold()
+    )
+    return render_template(
+        "admin_activity.html",
+        users=users,
+        pending_teacher_approvals=pending_teacher_approvals,
+    )
+
+
+@app.route("/admin/approvals")
+@login_required
+def admin_approvals():
+    _require_activity_admin()
+    try:
+        profiles = _fetch_supabase_rows(
+            "user_profiles",
+            "user_id,full_name,email,branch,designation,teacher_status,"
+            "created_at,role",
+            order_by="created_at",
+        )
+    except Exception as exc:
+        app.logger.exception(
+            "Could not load teacher approvals (%s)",
+            type(exc).__name__,
+        )
+        return "Teacher approvals are temporarily unavailable.", 503
+
+    pending = []
+    approved = []
+    for profile in profiles:
+        status = str(profile.get("teacher_status") or "").strip().casefold()
+        role = str(profile.get("role") or "").strip().casefold()
+        if status == "pending":
+            pending.append(profile)
+        elif status == "approved" and role == "teacher":
+            approved.append(profile)
+    return render_template(
+        "admin_approvals.html",
+        pending_teacher_approvals=pending,
+        approved_teachers=approved,
+    )
+
+
+def _update_local_user_role(auth_user_id, role):
+    local_user = User.query.filter_by(auth_user_id=str(auth_user_id)).first()
+    if local_user:
+        local_user.role = role
+        db.session.commit()
+
+
+@app.route("/admin/teachers/<user_id>/approve", methods=["POST"])
+@login_required
+def approve_teacher(user_id):
+    _require_activity_admin()
+    try:
+        normalized_user_id = str(uuid.UUID(user_id))
+        profiles = _fetch_supabase_rows(
+            "user_profiles",
+            "user_id,role,teacher_status",
+            user_id=normalized_user_id,
+        )
+        if not profiles or profiles[0].get("teacher_status") != "pending":
+            abort(404)
+        actor_id = _user_value(get_current_user(), "auth_user_id")
+        try:
+            verified_by = str(uuid.UUID(str(actor_id))) if actor_id else None
+        except (TypeError, ValueError, AttributeError):
+            verified_by = None
+        updated = update_user_profile_admin(
+            normalized_user_id,
+            {
+                "role": "teacher",
+                "teacher_status": "approved",
+                "is_verified": True,
+                "verified_by": verified_by,
+            },
+        )
+        if not updated:
+            abort(404)
+        try:
+            update_auth_user_metadata(
+                normalized_user_id,
+                {
+                    "role": "teacher",
+                    "requested_role": "teacher",
+                    "teacher_status": "approved",
+                },
+            )
+        except Exception:
+            app.logger.exception("Could not synchronize approved teacher metadata")
+        _update_local_user_role(normalized_user_id, "teacher")
+    except Exception as error:
+        if getattr(error, "code", None) == 404:
+            raise
+        db.session.rollback()
+        app.logger.exception("Could not approve teacher account")
+        flash("Teacher approval is temporarily unavailable.", "error")
+        return redirect(url_for("admin_approvals")), 503
+    try:
+        create_user_notification(
+            normalized_user_id,
+            "Teacher Account Approved",
+            "Your teacher account has been approved! Teacher tools are now unlocked.",
+            "/dashboard",
+        )
+    except Exception:
+        app.logger.exception("Could not notify the approved teacher")
+        flash(
+            "Teacher account approved, but the notification could not be sent.",
+            "warning",
+        )
+        return redirect(url_for("admin_approvals"))
+    flash("Teacher account approved.", "success")
+    return redirect(url_for("admin_approvals"))
+
+
+@app.route("/admin/teachers/<user_id>/reject", methods=["POST"])
+@login_required
+def reject_teacher(user_id):
+    _require_activity_admin()
+    try:
+        normalized_user_id = str(uuid.UUID(user_id))
+        profiles = _fetch_supabase_rows(
+            "user_profiles",
+            "user_id,role,teacher_status",
+            user_id=normalized_user_id,
+        )
+        if not profiles or profiles[0].get("teacher_status") != "pending":
+            abort(404)
+        updated = update_user_profile_admin(
+            normalized_user_id,
+            {
+                "role": "student",
+                "teacher_status": "rejected",
+                "is_verified": False,
+                "verified_by": None,
+            },
+        )
+        if not updated:
+            abort(404)
+        try:
+            update_auth_user_metadata(
+                normalized_user_id,
+                {
+                    "role": "student",
+                    "requested_role": "teacher",
+                    "teacher_status": "rejected",
+                },
+            )
+        except Exception:
+            app.logger.exception("Could not synchronize rejected teacher metadata")
+        _update_local_user_role(normalized_user_id, "student")
+    except Exception as error:
+        if getattr(error, "code", None) == 404:
+            raise
+        db.session.rollback()
+        app.logger.exception("Could not reject teacher account")
+        flash("Teacher request could not be rejected. Please try again.", "error")
+        return redirect(url_for("admin_approvals")), 503
+    flash("Teacher request rejected.", "success")
+    return redirect(url_for("admin_approvals"))
+
+
+@app.route("/admin/teachers/<user_id>/revoke", methods=["POST"])
+@login_required
+def revoke_teacher(user_id):
+    _require_activity_admin()
+    try:
+        normalized_user_id = str(uuid.UUID(user_id))
+        profiles = _fetch_supabase_rows(
+            "user_profiles",
+            "user_id,role,teacher_status",
+            user_id=normalized_user_id,
+        )
+        if (
+            not profiles
+            or str(profiles[0].get("role") or "").strip().casefold() != "teacher"
+            or str(profiles[0].get("teacher_status") or "").strip().casefold()
+            != "approved"
+        ):
+            abort(404)
+        updated = update_user_profile_admin(
+            normalized_user_id,
+            {
+                "role": "student",
+                "teacher_status": "rejected",
+                "is_verified": False,
+                "verified_by": None,
+            },
+        )
+        if not updated:
+            abort(404)
+        try:
+            update_auth_user_metadata(
+                normalized_user_id,
+                {
+                    "role": "student",
+                    "requested_role": "teacher",
+                    "teacher_status": "rejected",
+                },
+            )
+        except Exception:
+            app.logger.exception("Could not synchronize revoked teacher metadata")
+        _update_local_user_role(normalized_user_id, "student")
+    except Exception as error:
+        if getattr(error, "code", None) == 404:
+            raise
+        db.session.rollback()
+        app.logger.exception("Could not revoke teacher approval")
+        flash("Teacher access could not be revoked. Please try again.", "error")
+        return redirect(url_for("admin_approvals")), 503
+    flash("Teacher access revoked.", "success")
+    return redirect(url_for("admin_approvals"))
 
 
 @app.route("/admin/activity/<user_id>")
@@ -3538,39 +4203,66 @@ def admin_activity_detail(user_id):
 @login_required
 def post_announcement():
     teacher = get_current_user()
-    teacher_role = (
-        teacher.get("role", "student") if isinstance(teacher, dict)
-        else getattr(teacher, "role", "student")
-    )
-    if not teacher or teacher_role != "teacher":
+    if not teacher or not _is_approved_teacher(teacher):
         abort(403)
 
-    branch = normalize_branch(request.form.get("branch"))
-    semester = semester_label(request.form.get("semester"))
+    target_branch_value = request.form.get(
+        "target_branch", request.form.get("branch", "all")
+    ).strip()
+    target_semester_value = request.form.get(
+        "target_semester", request.form.get("semester", "all")
+    ).strip()
+    target_section_value = request.form.get("target_section", "all").strip()
+    target_branch = (
+        "all"
+        if target_branch_value.casefold() in {"", "all", "*"}
+        else normalize_branch(target_branch_value)
+    )
+    target_semester = (
+        None
+        if target_semester_value.casefold() in {"", "all", "*"}
+        else parse_semester_number(target_semester_value)
+    )
+    target_section = (
+        "all"
+        if target_section_value.casefold() in {"", "all", "*"}
+        else re.sub(r"(?i)^section\s*", "", target_section_value).strip().upper()
+    )
     message = " ".join(request.form.get("message", "").split())
     allowed_branches = {branch_info["code"] for branch_info in BRANCHES_DATA}
-    teacher_branch = note_branch_code(
-        teacher.get("branch_code") or teacher.get("branch")
-        if isinstance(teacher, dict)
-        else (getattr(teacher, "branch_code", None) or getattr(teacher, "branch", None))
+    branch_is_valid = target_branch == "all" or target_branch in allowed_branches
+    section_is_valid = target_section in {"all", "A", "B", "C", "D"}
+    semester_is_valid = (
+        target_semester is None or 1 <= target_semester <= 8
     )
-    selected_branch = note_branch_code(branch)
     if (
-        branch not in allowed_branches
-        or (teacher_branch and selected_branch != teacher_branch)
-        or not semester
+        not branch_is_valid
+        or not section_is_valid
+        or not semester_is_valid
         or len(message) < 3
         or len(message) > 280
     ):
-        flash("Choose a valid branch and semester and enter an announcement under 280 characters.", "error")
+        flash("Choose valid announcement targets and enter a message under 280 characters.", "error")
         return redirect(url_for("dashboard"))
 
     try:
-        if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:"):
+        teacher_branch = note_branch_code(
+            _user_value(teacher, "branch_code") or _user_value(teacher, "branch")
+        )
+        teacher_semester = parse_semester_number(_user_value(teacher, "semester"))
+        legacy_branch = (
+            teacher_branch if target_branch == "all" else target_branch
+        ) or "ALL"
+        legacy_semester = target_semester or teacher_semester or 1
+        legacy_semester_label = f"Sem {legacy_semester}"
+        if not _uses_supabase_announcements():
             announcement = Announcement(
                 teacher_id=teacher.id,
-                branch=branch,
-                semester=semester,
+                branch=legacy_branch,
+                semester=legacy_semester_label,
+                target_branch=target_branch,
+                target_semester=target_semester,
+                target_section=target_section,
                 message=message,
             )
             db.session.add(announcement)
@@ -3580,14 +4272,16 @@ def post_announcement():
                 teacher.get("auth_user_id") if isinstance(teacher, dict)
                 else getattr(teacher, "auth_user_id", None)
             )
-            semester_number = parse_semester_number(semester)
-            if not teacher_auth_id or not semester_number:
-                raise ValueError("Teacher Supabase identity or semester is missing.")
+            if not teacher_auth_id:
+                raise ValueError("Teacher Supabase identity is missing.")
             create_class_announcement(
                 teacher_auth_id,
-                branch,
-                semester_number,
+                legacy_branch,
+                legacy_semester,
                 message,
+                target_branch=target_branch,
+                target_semester=target_semester,
+                target_section=target_section,
             )
     except Exception:
         db.session.rollback()
@@ -3597,6 +4291,72 @@ def post_announcement():
 
     flash("Class announcement posted.", "success")
     return redirect(url_for("dashboard"))
+
+
+@app.route(
+    "/teacher/students/<student_id>/verification",
+    methods=["POST"],
+)
+@login_required
+def set_student_verification(student_id):
+    teacher = get_current_user()
+    if not teacher or not _is_approved_teacher(teacher):
+        abort(403)
+    try:
+        normalized_student_id = str(uuid.UUID(student_id))
+        student_profile = get_user_profile(normalized_student_id)
+        if (
+            not student_profile
+            or str(student_profile.get("role") or "").strip().casefold()
+            != "student"
+        ):
+            abort(404)
+        teacher_is_admin = _is_admin_user(teacher)
+        teacher_branch = note_branch_code(
+            _user_value(teacher, "branch_code")
+            or _user_value(teacher, "branch")
+        )
+        student_branch = note_branch_code(student_profile.get("branch"))
+        if (
+            not teacher_is_admin
+            and teacher_branch
+            and teacher_branch != student_branch
+        ):
+            abort(403)
+
+        action = request.form.get("action", "").strip().lower()
+        if action not in {"verify", "revoke"}:
+            abort(400)
+        actor_id = _user_value(teacher, "auth_user_id") or session.get("user_id")
+        if action == "verify":
+            try:
+                verified_by = str(uuid.UUID(str(actor_id)))
+            except (TypeError, ValueError, AttributeError):
+                if not teacher_is_admin:
+                    abort(403)
+                verified_by = None
+            updates = {"is_verified": True, "verified_by": verified_by}
+        else:
+            updates = {"is_verified": False, "verified_by": None}
+        updated = update_user_profile_admin(normalized_student_id, updates)
+        if not updated:
+            abort(404)
+    except Exception as error:
+        if getattr(error, "code", None) in {400, 403, 404}:
+            raise
+        app.logger.exception("Could not update student verification status")
+        flash("Student verification is temporarily unavailable.", "error")
+        return redirect(url_for("dashboard")), 503
+
+    flash(
+        "Student verified." if action == "verify" else "Student verification revoked.",
+        "success",
+    )
+    return redirect(url_for("dashboard", **{
+        "student_branch": request.form.get("student_branch", "all"),
+        "student_semester": request.form.get("student_semester", "all"),
+        "student_section": request.form.get("student_section", "all"),
+    }))
 
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -3622,7 +4382,23 @@ def settings():
         profile = None
 
     if request.method == "POST":
-        role = "teacher" if user_value("role", "student") == "teacher" else "student"
+        profile_role = str((profile or {}).get("role") or "student").strip().lower()
+        teacher_status = str(
+            (profile or {}).get("teacher_status")
+            or user_value("teacher_status")
+            or ""
+        ).strip().lower()
+        preserve_admin = profile_role == "admin"
+        teacher_approved = (
+            profile_role == "teacher" and teacher_status == "approved"
+        )
+        role = (
+            "admin"
+            if preserve_admin
+            else "teacher"
+            if teacher_approved or teacher_status in {"pending", "rejected"}
+            else "student"
+        )
         full_name = request.form.get("full_name", "").strip()
         branch = request.form.get("branch", "").strip().upper()
         semester = parse_semester_number(request.form.get("semester"))
@@ -3654,6 +4430,8 @@ def settings():
             "academic_year": academic_year_for_semester(semester),
             "section": section,
             "role": role,
+            "teacher_status": teacher_status or "not_requested",
+            "is_verified": bool((profile or {}).get("is_verified")),
             "designation": designation or None,
             "gender": gender,
             "onboarding_completed": True,
@@ -3673,9 +4451,23 @@ def settings():
                 local_user.designation = updated_profile["designation"]
                 local_user.gender = gender
                 db.session.commit()
+                effective_role = local_user.role
             else:
-                save_user_profile(updated_profile)
-                _local_user_from_profile(updated_profile, user_id, email)
+                save_user_profile(
+                    updated_profile,
+                    teacher_approved=teacher_approved,
+                    preserve_admin=preserve_admin,
+                )
+                local_user = _local_user_from_profile(
+                    {
+                        **updated_profile,
+                        "teacher_status": teacher_status or "not_requested",
+                        "is_verified": (profile or {}).get("is_verified", False),
+                    },
+                    user_id,
+                    email,
+                )
+                effective_role = local_user.role
         except ValueError as error:
             db.session.rollback()
             flash(str(error), "error")
@@ -3701,14 +4493,24 @@ def settings():
             section=section,
             onboarding_complete=True,
             local_user_id=local_user_id,
-            role=role,
+            role=effective_role,
             academic_year=updated_profile["academic_year"],
             designation=designation or None,
             preserve_device_session=True,
             gender=gender,
+            teacher_status=teacher_status or "not_requested",
         )
         set_signed_identity_cookies(
-            response, user_id, email, full_name, gender=gender
+            response,
+            user_id,
+            email,
+            full_name,
+            role=effective_role,
+            gender=gender,
+            requested_role=(
+                "teacher" if teacher_status in {"pending", "rejected"} else "student"
+            ),
+            teacher_status=teacher_status or "not_requested",
         )
         flash("Your profile changes have been saved.", "success")
         return response
@@ -3963,6 +4765,8 @@ def find_notes():
         or session.get("branch")
     ) if user else ""
     uploader_filter = request.args.get("uploader", "").strip()
+    uploader_id_filter = request.args.get("uploader_id", "").strip()
+    has_uploader_filter = bool(uploader_filter or uploader_id_filter)
     display_branch = selected_branch
     # CONTROLS: Stores the subject choices value for the find notes workflow.
     subject_choices = subject_choices_for(
@@ -3991,7 +4795,15 @@ def find_notes():
     uploader_name = ""
     # CONTROLS: Stores the uploader note ids value for the find notes workflow.
     uploader_note_ids = None
-    if uploader_filter:
+    if uploader_id_filter:
+        try:
+            uploader_notes = get_notes_for_user_id(uploader_id_filter)
+            uploader_name = uploader_notes["name"]
+            uploader_note_ids = uploader_notes["note_ids"]
+        except Exception:
+            app.logger.exception("Could not load notes for the selected contributor")
+            return "Could not load this contributor's notes. Please try again.", 503
+    elif uploader_filter:
         try:
             # CONTROLS: Stores the uploader notes value for the find notes workflow.
             uploader_notes = get_notes_for_uploader(uploader_filter)
@@ -4019,7 +4831,7 @@ def find_notes():
         query = Note.query
         if catalog_ids:
             query = query.filter(Note.id.in_(catalog_ids))
-        if not uploader_filter:
+        if not has_uploader_filter:
             query = query.filter_by(is_verified=True)
         if uploader_note_ids is not None:
             # CONTROLS: Stores the query value for the find notes workflow.
@@ -4031,7 +4843,7 @@ def find_notes():
                     selected_branch,
                     subject_catalog,
                     include_shared_subjects=(
-                        not uploader_filter and selected_branch == student_branch
+                        not has_uploader_filter and selected_branch == student_branch
                     ),
                 )
             )
@@ -4221,6 +5033,7 @@ def find_notes():
     reset_filters_url = url_for(
         "notes_catalog",
         uploader=uploader_filter or None,
+        uploader_id=uploader_id_filter or None,
     )
     return render_template(
         "notes.html",
@@ -4243,6 +5056,7 @@ def find_notes():
         selected_resource=selected_resource,
         sort_by=sort_by,
         uploader_filter=uploader_filter,
+        uploader_id_filter=uploader_id_filter,
         uploader_name=uploader_name,
         clear_uploader_url=clear_uploader_url,
         reset_filters_url=reset_filters_url,
@@ -4545,6 +5359,9 @@ def upload_note():
 
         # CONTROLS: Stores the safe original value for the upload note workflow.
         safe_original = metadata["original_filename"]
+        uploader_role = (
+            "teacher" if _is_approved_teacher(current_user) else "student"
+        )
         try:
             # CONTROLS: Stores the note value for the upload note workflow.
             note = Note(
@@ -4552,7 +5369,7 @@ def upload_note():
                 description=description,
                 module_id=module.id if module else None,
                 user_id=current_user.id,
-                uploader_role=current_user.role,
+                uploader_role=uploader_role,
                 semester=semester_value,
                 branch=branch_code,
                 subject_code=subject_code,
@@ -4567,7 +5384,7 @@ def upload_note():
                 file_hash=metadata["file_hash"],
                 page_count=metadata["page_count"],
                 is_verified=True,
-                is_teacher_verified=(current_user.role == "teacher"),
+                is_teacher_verified=(uploader_role == "teacher"),
                 is_pinned=False,
             )
 
@@ -4712,12 +5529,15 @@ def delete_note(note_id):
 
 
 def teacher_can_moderate_note(user, note):
-    role = user.get("role", "student") if isinstance(user, dict) else getattr(user, "role", "student")
     user_branch = note_branch_code(
         (user.get("branch_code") or user.get("branch")) if isinstance(user, dict)
         else (getattr(user, "branch_code", None) or getattr(user, "branch", None))
     )
-    return bool(role == "teacher" and user_branch and user_branch == note_branch_code(note.branch))
+    return bool(
+        _is_approved_teacher(user)
+        and user_branch
+        and user_branch == note_branch_code(note.branch)
+    )
 
 
 @app.route("/notes/<int:note_id>/moderate", methods=["POST"])
@@ -4921,6 +5741,17 @@ def note_reviews(note_id):
         },
     )
     reviews = get_note_reviews(note.id)
+    try:
+        reviewer_verification = get_verified_profiles(
+            review.get("user_id") for review in reviews
+        )
+    except Exception:
+        app.logger.exception("Could not load note reviewer verification badges")
+        reviewer_verification = {}
+    for review in reviews:
+        review["reviewer_verified"] = bool(
+            reviewer_verification.get(str(review.get("user_id") or ""))
+        )
     return render_template(
         "note_reviews.html",
         note=note,
@@ -5195,6 +6026,16 @@ def load_ai_note(note_id):
     if not note or (not note.is_verified and (not user or note.user_id != user.id)):
         return None, None, (jsonify({"error": "Note not found."}), 404)
 
+    is_pdf = any(
+        str(value or "").lower().endswith(".pdf")
+        for value in (note.original_filename, note.file_path)
+    )
+    empty_text_message = (
+        "This PDF appears to be scanned/image-based and cannot be summarized "
+        "automatically yet."
+        if is_pdf
+        else "This document has no extractable text."
+    )
 
     try:
         # CONTROLS: Stores the record value for the load ai note workflow.
@@ -5226,7 +6067,7 @@ def load_ai_note(note_id):
         extracted_text = str(metadata.get("extracted_text") or "").strip()
         if not extracted_text:
             return None, None, (
-                jsonify({"error": "This document has no extractable text."}),
+                jsonify({"error": empty_text_message}),
                 422,
             )
         cached_record = {
@@ -5240,7 +6081,7 @@ def load_ai_note(note_id):
         }
     if not str(cached_record.get("extracted_text") or "").strip():
         return None, None, (
-            jsonify({"error": "This document has no extractable text."}),
+            jsonify({"error": empty_text_message}),
             422,
         )
     cached_record.setdefault("file_hash", note.file_hash)
@@ -5313,8 +6154,12 @@ def api_note_summary(note_id):
         update_cached_content(record["file_hash"], "summary_text", summary)
     except AIServiceUnavailable as exc:
         return jsonify({"error": str(exc)}), 503
-    except ValueError:
-        app.logger.warning("AI provider returned an invalid summary for note %s", note.id)
+    except ValueError as exc:
+        app.logger.warning(
+            "AI provider returned an invalid summary for note %s: %s",
+            note.id,
+            str(exc)[:500],
+        )
         return jsonify({
             "error": "Could not create a summary from this note. Please try again."
         }), 502
@@ -5887,9 +6732,26 @@ def profile():
 
     # CONTROLS: Stores the my notes value for the profile workflow.
     my_notes = Note.query.filter_by(user_id=user.id).order_by(Note.created_at.desc()).all()
+    profile_is_verified = bool(getattr(user, "is_verified", False))
+    profile_teacher_status = str(
+        getattr(user, "teacher_status", "")
+        or session.get("teacher_status")
+        or ""
+    ).strip().lower()
+    if getattr(user, "auth_user_id", None):
+        try:
+            user_profile = get_user_profile(user.auth_user_id, user.email) or {}
+            profile_is_verified = bool(user_profile.get("is_verified"))
+            profile_teacher_status = str(
+                user_profile.get("teacher_status") or profile_teacher_status
+            ).strip().lower()
+        except Exception:
+            app.logger.exception("Could not load profile verification status")
     return render_template(
         "profile.html",
         user=user,
+        profile_is_verified=profile_is_verified,
+        profile_teacher_status=profile_teacher_status,
         notes=my_notes,
         rating_summaries=note_rating_summaries(
             [note.id for note in my_notes],
@@ -5951,8 +6813,7 @@ def community():
     branch_code = community_branch_for_user(user)
 
     try:
-        # CONTROLS: Stores the posts value for the community workflow.
-        posts = (
+        local_posts = (
             CommunityPost.query
             .options(
                 load_only(
@@ -5964,7 +6825,7 @@ def community():
                     CommunityPost.created_at,
                 ),
                 selectinload(CommunityPost.author).load_only(
-                    User.id, User.full_name, User.semester
+                    User.id, User.full_name, User.semester, User.auth_user_id
                 ),
                 selectinload(CommunityPost.replies)
                 .load_only(
@@ -5975,20 +6836,48 @@ def community():
                     CommunityReply.created_at,
                 )
                 .selectinload(CommunityReply.author)
-                .load_only(User.id, User.full_name, User.semester),
+                .load_only(
+                    User.id, User.full_name, User.semester, User.auth_user_id
+                ),
                 selectinload(CommunityPost.likes).load_only(
                     CommunityLike.id, CommunityLike.post_id, CommunityLike.user_id
                 ),
             )
             .order_by(CommunityPost.created_at.desc())
-            .limit(50)
             .all()
         )
     except Exception:
-        app.logger.exception("Could not load Community posts")
+        app.logger.exception("Could not load local Community posts")
         db.session.rollback()
-        # CONTROLS: Stores the posts value for the community workflow.
-        posts = []
+        local_posts = []
+
+    posts = local_posts
+    for post in local_posts:
+        post.feed_id = f"local-{getattr(post, 'id', None)}"
+        post.is_remote_community_post = False
+
+    if is_community_feed_configured():
+        try:
+            shared_posts = list_community_posts()
+        except Exception:
+            app.logger.exception("Could not load shared Community posts")
+            return "Community posts are temporarily unavailable. Please try again.", 503
+
+        local_post_ids = {
+            str(post.id) for post in local_posts
+            if getattr(post, "id", None) is not None
+        }
+        posts.extend(
+            post for post in shared_posts if str(post.id) not in local_post_ids
+        )
+        posts.sort(
+            key=lambda post: (
+                getattr(post, "created_at", None).timestamp()
+                if getattr(post, "created_at", None)
+                else 0
+            ),
+            reverse=True,
+        )
 
     invalid_posts = [post for post in posts if getattr(post, "id", None) is None]
     if invalid_posts:
@@ -5998,9 +6887,40 @@ def community():
         )
         posts = [post for post in posts if getattr(post, "id", None) is not None]
 
+    community_profile_ids = set()
+    for post in posts:
+        if getattr(getattr(post, "author", None), "auth_user_id", None):
+            community_profile_ids.add(post.author.auth_user_id)
+        for reply in getattr(post, "replies", []):
+            if getattr(getattr(reply, "author", None), "auth_user_id", None):
+                community_profile_ids.add(reply.author.auth_user_id)
+    try:
+        community_verification = get_verified_profiles(community_profile_ids)
+    except Exception:
+        app.logger.exception("Could not load Community verification badges")
+        community_verification = {}
+    for post in posts:
+        author = getattr(post, "author", None)
+        if author:
+            author.is_verified = bool(
+                community_verification.get(str(getattr(author, "auth_user_id", "")))
+            )
+        for reply in getattr(post, "replies", []):
+            reply_author = getattr(reply, "author", None)
+            if reply_author:
+                reply_author.is_verified = bool(
+                    community_verification.get(
+                        str(getattr(reply_author, "auth_user_id", ""))
+                    )
+                )
+
     # CONTROLS: Stores the liked post ids value for the community workflow.
     liked_post_ids = set()
-    if posts:
+    local_post_ids = [
+        post.id for post in posts
+        if not getattr(post, "is_remote_community_post", False)
+    ]
+    if local_post_ids:
         try:
             # CONTROLS: Stores the liked post ids value for the community workflow.
             liked_post_ids = {
@@ -6010,7 +6930,7 @@ def community():
                 )
                 .filter(
                     CommunityLike.user_id == user.id,
-                    CommunityPost.id.in_([post.id for post in posts]),
+                    CommunityPost.id.in_(local_post_ids),
                 )
                 .all()
             }
@@ -6022,9 +6942,14 @@ def community():
         for post in posts:
             # CONTROLS: Stores the image url value for the community workflow.
             image_path = getattr(post, "image_path", None)
-            post.image_url = (
-                create_community_image_url(image_path) if image_path else None
-            )
+            if image_path and str(image_path).strip().lower().startswith(
+                ("http://", "https://")
+            ):
+                post.image_url = image_path
+            else:
+                post.image_url = (
+                    create_community_image_url(image_path) if image_path else None
+                )
     except Exception:
         app.logger.exception("Could not load a Community image from Supabase Storage")
         return "Community images are temporarily unavailable. Please try again.", 503

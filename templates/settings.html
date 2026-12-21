@@ -223,10 +223,20 @@
             </div>
             <div class="settings-preference-row">
                 <span>Motion</span>
-                <strong data-motion-preference>Checking device preference…</strong>
+                <label class="theme-toggle-control" for="motionPreferenceToggle">
+                    <span>Reduce motion</span>
+                    <input id="motionPreferenceToggle" type="checkbox" role="switch"
+                           aria-label="Reduce motion" data-motion-toggle>
+                    <span class="theme-toggle-track" aria-hidden="true">
+                        <span class="theme-toggle-thumb"></span>
+                    </span>
+                </label>
             </div>
+            <p class="settings-preferences-note" data-motion-status role="status"
+               aria-live="polite"></p>
             <p class="settings-preferences-note">
-                NoteVault follows your device’s reduced-motion accessibility setting.
+                Choose full or reduced motion. By default, NoteVault follows your device’s
+                accessibility setting.
             </p>
         </section>
 
@@ -264,5 +274,5 @@
 
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/profile_avatar.js', v='avatar-crop-v3') }}" defer></script>
-<script src="{{ url_for('static', filename='js/settings.js', v='2') }}" defer></script>
+<script src="{{ url_for('static', filename='js/settings.js', v='3') }}" defer></script>
 {% endblock %}

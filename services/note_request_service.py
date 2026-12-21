@@ -142,6 +142,27 @@ def list_user_notifications(user_id, limit=15):
     return rows, unread_count
 
 
+def create_user_notification(user_id, title, message, link_url):
+    """Insert a notification for one Supabase account."""
+    user_id = str(user_id or "").strip()
+    if not user_id:
+        raise ValueError("A valid notification recipient is required.")
+    rows = _data(
+        _client().table(NOTIFICATIONS_TABLE)
+        .insert({
+            "user_id": user_id,
+            "title": str(title or "").strip(),
+            "message": str(message or "").strip(),
+            "link_url": str(link_url or "/").strip(),
+        })
+        .select("id")
+        .execute()
+    )
+    if not rows:
+        raise RuntimeError("Supabase did not confirm the notification insert.")
+    return rows[0]
+
+
 def mark_notification_read(notification_id, user_id):
     """Mark one notification as read, scoped to its owner."""
     user_id = str(user_id or "").strip()

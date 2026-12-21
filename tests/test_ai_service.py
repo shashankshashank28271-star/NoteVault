@@ -375,11 +375,145 @@ class GroqModelTests(unittest.TestCase):
         self.assertIn("Formulas & Equations", prompt)
         self.assertIn("only factual source", prompt)
         self.assertIn("do not infer", prompt)
+        self.assertIn("response_validator", generate.call_args.kwargs)
 
-    @patch.object(ai_service, "_generate", return_value="Unstructured response")
-    def test_summary_rejects_unstructured_provider_response(self, _):
+    def test_summary_parser_accepts_fenced_json_and_returns_markdown(self):
+        response = (
+            "```json\n"
+            + json.dumps({
+                "summary": (
+                    "### Key Concepts\n- Main concept\n\n"
+                    "### Important Details\n- Supporting detail"
+                )
+            })
+            + "\n```"
+        )
+
+        result = ai_service._normalize_summary_response(response)
+
+        self.assertIn("### Key Concepts", result)
+        self.assertIn("### Important Details", result)
+
+    def test_summary_parser_accepts_clean_plain_text_fallback(self):
+        response = (
+            "The document explains how waves transfer energy without "
+            "transporting matter."
+        )
+
+        result = ai_service._normalize_summary_response(response)
+
+        self.assertEqual(result, response)
+        self.assertTrue(ai_service.is_structured_summary(result))
+
+    def test_summary_parser_rejects_empty_or_unusable_output(self):
         with self.assertRaisesRegex(ValueError, "invalid summary"):
+            ai_service._normalize_summary_response("Unstructured response")
+
+    @patch.dict(
+        os.environ,
+        {
+            "GROQ_API_KEY": "test-groq-key",
+            "GEMINI_API_KEY": "test-gemini-key",
+            "OPENAI_API_KEY": "",
+        },
+        clear=True,
+    )
+    @patch.object(
+        ai_service,
+        "_gemini_completion",
+        return_value=(
+            '```json\n{"summary":"### Key Concepts\\n- Main concept\\n\\n'
+            '### Important Details\\n- Supporting detail"}\n```'
+        ),
+    )
+    @patch.object(
+        ai_service,
+        "_groq_completion",
+        return_value=ai_service._ProviderResponse("{}", "Groq", 200),
+    )
+    def test_invalid_groq_summary_falls_back_to_gemini_and_logs_raw_output(
+        self,
+        groq_completion,
+        gemini_completion,
+    ):
+        with self.assertLogs(ai_service.logger, level="WARNING") as captured:
+            result = ai_service.generate_summary("Document text")
+
+        self.assertIn("Key Concepts", result)
+        groq_completion.assert_called_once()
+        gemini_completion.assert_called_once()
+        self.assertIn("provider=Groq status=200", captured.output[0])
+        self.assertIn("raw_output='{}'", captured.output[0])
+
+    @patch.dict(
+        os.environ,
+        {
+            "AI_PRIMARY_PROVIDER": "gemini",
+            "GROQ_API_KEY": "test-groq-key",
+            "GEMINI_API_KEY": "test-gemini-key",
+            "OPENAI_API_KEY": "",
+        },
+        clear=True,
+    )
+    @patch.object(ai_service, "_gemini_completion")
+    @patch.object(ai_service, "_groq_completion")
+    def test_invalid_gemini_summary_falls_back_to_groq(
+        self,
+        groq_completion,
+        gemini_completion,
+    ):
+        calls = []
+
+        def invalid_gemini(*args, **kwargs):
+            calls.append("Gemini")
+            return ai_service._ProviderResponse("{}", "Gemini", 200)
+
+        def valid_groq(*args, **kwargs):
+            calls.append("Groq")
+            return (
+                "### Key Concepts\n- Main concept\n\n"
+                "### Important Details\n- Supporting detail"
+            )
+
+        gemini_completion.side_effect = invalid_gemini
+        groq_completion.side_effect = valid_groq
+
+        result = ai_service.generate_summary("Document text")
+
+        self.assertIn("Key Concepts", result)
+        self.assertEqual(calls, ["Gemini", "Groq"])
+
+    @patch.dict(
+        os.environ,
+        {
+            "GROQ_API_KEY": "test-groq-key",
+            "GEMINI_API_KEY": "test-gemini-key",
+            "OPENAI_API_KEY": "",
+        },
+        clear=True,
+    )
+    @patch.object(ai_service, "_gemini_completion", return_value="{}")
+    @patch.object(ai_service, "_groq_completion", return_value="{}")
+    def test_both_invalid_summary_providers_return_clear_service_error(
+        self,
+        _groq_completion,
+        _gemini_completion,
+    ):
+        with self.assertRaisesRegex(
+            ai_service.AIServiceUnavailable,
+            "temporarily unavailable",
+        ):
             ai_service.generate_summary("Document text")
+
+    def test_summary_source_truncation_ends_at_a_word_boundary(self):
+        with patch.object(ai_service, "MAX_SOURCE_CHARACTERS", 30):
+            result = ai_service._truncate_source_text(
+                "Alpha section.\n\nBeta details here. " * 4
+            )
+
+        self.assertLessEqual(len(result), 30)
+        self.assertFalse(result.endswith(" "))
+        self.assertTrue(result.endswith("details"))
 
     @patch.object(ai_service, "_generate")
     def test_mind_map_returns_normalized_hierarchical_json(self, generate):

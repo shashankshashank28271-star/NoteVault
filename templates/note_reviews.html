@@ -71,7 +71,13 @@
                 <article class="note-review-card">
                     <div class="note-review-card-heading">
                         <div>
-                            <strong>{{ review.reviewer_name|default(review.user_email|default('NoteVault learner', true), true) }}</strong>
+                            <strong>
+                                {{ review.reviewer_name|default(review.user_email|default('NoteVault learner', true), true) }}
+                                {% if review.reviewer_verified %}
+                                    <span class="student-verified-badge" title="Verified student"
+                                          aria-label="Verified student">✓ Verified</span>
+                                {% endif %}
+                            </strong>
                             <span class="note-review-stars" aria-label="{{ review.rating }} out of 5 stars">
                                 {% for score in range(1, 6) %}
                                     {{ '★' if score <= review.rating|int else '☆' }}

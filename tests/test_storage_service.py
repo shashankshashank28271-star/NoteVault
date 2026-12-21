@@ -240,6 +240,31 @@ class AvatarStorageTests(unittest.TestCase):
 
 
 class ExtractDocumentTextTests(unittest.TestCase):
+    def test_extracts_pdf_text_from_downloaded_supabase_bytes(self):
+        import pymupdf as fitz
+
+        document = fitz.open()
+        page = document.new_page()
+        page.insert_text((72, 72), "Stored PDF lecture text")
+        file_bytes = document.tobytes()
+        document.close()
+
+        with patch.object(
+            ai_service,
+            "download_pdf",
+            return_value=file_bytes,
+        ) as download:
+            result = ai_service.extract_document_text(
+                "notes/0123456789abcdef0123456789abcdef.pdf",
+                "0123456789abcdef0123456789abcdef.pdf",
+            )
+
+        download.assert_called_once_with(
+            "notes/0123456789abcdef0123456789abcdef.pdf"
+        )
+        self.assertIn("Stored PDF lecture text", result["extracted_text"])
+        self.assertEqual(result["file_size"], len(file_bytes))
+
     def test_extracts_docx_text_after_fetching_from_supabase_storage(self):
         document = Document()
         document.add_paragraph("Stored lecture text")

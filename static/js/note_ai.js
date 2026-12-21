@@ -70,7 +70,7 @@
             progressBar?.classList.remove("is-finishing");
         } else if (document.body.classList.contains("is-ai-loading")) {
             progressBar?.classList.add("is-finishing");
-            const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+            const reduceMotion = document.documentElement.dataset.motion === "reduced";
             aiProgressTimer = window.setTimeout(() => {
                 document.body.classList.remove("is-ai-loading");
                 progressBar?.classList.remove("is-finishing");

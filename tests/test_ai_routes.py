@@ -116,6 +116,52 @@ class AIRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.get_json(), {"error": "Provider busy."})
 
+    def test_scanned_pdf_returns_a_friendly_empty_text_error(self):
+        self.note.original_filename = "IEE modle paper"
+        response = self.request_with(
+            [
+                patch.object(app_module, "get_note_record", return_value=None),
+                patch.object(
+                    app_module,
+                    "extract_document_text",
+                    return_value={"extracted_text": ""},
+                ),
+            ],
+            "/api/notes/42/summary",
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            response.get_json(),
+            {
+                "error": (
+                    "This PDF appears to be scanned/image-based and cannot be "
+                    "summarized automatically yet."
+                )
+            },
+        )
+
+    def test_empty_docx_keeps_the_existing_extractable_text_error(self):
+        self.note.original_filename = "test.docx"
+        self.note.file_path = "notes/test.docx"
+        response = self.request_with(
+            [
+                patch.object(app_module, "get_note_record", return_value=None),
+                patch.object(
+                    app_module,
+                    "extract_document_text",
+                    return_value={"extracted_text": ""},
+                ),
+            ],
+            "/api/notes/42/summary",
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            response.get_json(),
+            {"error": "This document has no extractable text."},
+        )
+
     def test_summary_endpoint_handles_invalid_provider_output(self):
         response = self.request_with(
             [

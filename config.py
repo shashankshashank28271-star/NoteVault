@@ -27,6 +27,7 @@ class Config:
     SECRET_KEY = SECRET_KEY
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+    AI_PRIMARY_PROVIDER = os.getenv("AI_PRIMARY_PROVIDER", "groq").strip().lower()
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
     OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
