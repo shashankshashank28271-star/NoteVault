@@ -7125,7 +7125,7 @@ def community():
         post.is_remote_community_post = False
 
     feed_error = None
-    if is_community_feed_configured():
+    if is_community_feed_configured() or IS_VERCEL:
         try:
             shared_posts = list_community_posts()
         except Exception as error:

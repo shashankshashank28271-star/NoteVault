@@ -101,9 +101,16 @@ class CommunityServiceTests(unittest.TestCase):
                 ],
             }
         )
-        with patch.object(community_service, "_service_role_client", return_value=client):
+        with (
+            patch.object(community_service, "_service_role_client", return_value=client),
+            self.assertLogs("services.community_service", level="WARNING") as logs,
+        ):
             posts = community_service.list_community_posts()
 
+        self.assertIn(
+            "Supabase community_posts rows returned: 2",
+            "\n".join(logs.output),
+        )
         self.assertEqual([post.content for post in posts], [
             "Shared post",
             "Second shared post",

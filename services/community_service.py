@@ -57,6 +57,7 @@ def list_community_posts():
         "likes_count,created_at",
         order_by="created_at",
     )
+    logger.warning("Supabase community_posts rows returned: %d", len(post_rows))
     reply_rows = _read_all_rows(
         client,
         "community_replies",

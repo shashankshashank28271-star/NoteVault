@@ -251,6 +251,44 @@ class CommunityRouteTests(unittest.TestCase):
             self.assertIn(b"Reply Author", response.data)
             self.assertIn(b"https://example.test/shared.png", response.data)
 
+    def test_vercel_reads_supabase_even_when_feed_config_check_is_false(self):
+        remote_post = SimpleNamespace(
+            id="vercel-post",
+            feed_id="supabase-vercel-post",
+            is_remote_community_post=True,
+            user_id=None,
+            branch_code="CSE",
+            content="Loaded directly from Supabase on Vercel",
+            image_path=None,
+            image_url=None,
+            created_at=None,
+            author=SimpleNamespace(
+                auth_user_id=None,
+                full_name="Shared Author",
+                semester="3",
+                is_verified=False,
+            ),
+            replies=[],
+            likes=[],
+        )
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module, "IS_VERCEL", True),
+                patch.object(
+                    app_module,
+                    "get_current_user",
+                    return_value=SimpleNamespace(id=2, branch_code="ECE"),
+                ),
+                patch.object(app_module.CommunityPost, "query", self.posts_query()),
+                patch.object(app_module, "list_community_posts", return_value=[remote_post]) as read_supabase,
+                patch.object(app_module, "get_verified_profiles", return_value={}),
+            ):
+                response = self.client.get("/community?tab=latest")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Loaded directly from Supabase on Vercel", response.data)
+        read_supabase.assert_called_once_with()
+
     def test_shared_feed_error_is_logged_and_renders_styled_page(self):
         error = RuntimeError("permission denied for table community_posts")
         with app_module.app.app_context():
