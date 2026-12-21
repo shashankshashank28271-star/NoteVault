@@ -4011,6 +4011,9 @@ def _update_local_user_role(auth_user_id, role):
 @login_required
 def approve_teacher(user_id):
     _require_activity_admin()
+    if request.form.get("action") != "approve":
+        flash("Choose Approve Teacher before submitting.", "error")
+        return redirect(url_for("admin_approvals"))
     try:
         normalized_user_id = str(uuid.UUID(user_id))
         profiles = _fetch_supabase_rows(
@@ -4077,6 +4080,9 @@ def approve_teacher(user_id):
 @login_required
 def reject_teacher(user_id):
     _require_activity_admin()
+    if request.form.get("action") != "reject":
+        flash("Choose Reject Teacher before submitting.", "error")
+        return redirect(url_for("admin_approvals"))
     try:
         normalized_user_id = str(uuid.UUID(user_id))
         profiles = _fetch_supabase_rows(
@@ -4124,6 +4130,9 @@ def reject_teacher(user_id):
 @login_required
 def revoke_teacher(user_id):
     _require_activity_admin()
+    if request.form.get("action") != "revoke":
+        flash("Choose Revoke before submitting.", "error")
+        return redirect(url_for("admin_approvals"))
     try:
         normalized_user_id = str(uuid.UUID(user_id))
         profiles = _fetch_supabase_rows(

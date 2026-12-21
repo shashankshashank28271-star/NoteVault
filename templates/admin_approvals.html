@@ -42,10 +42,12 @@
                         <div class="admin-teacher-approval-actions">
                             <form method="post"
                                   action="{{ url_for('approve_teacher', user_id=applicant.user_id) }}">
-                                <button class="primary-btn" type="submit">Approve</button>
+                                <input type="hidden" name="action" value="approve">
+                                <button class="primary-btn" type="submit">Approve Teacher</button>
                             </form>
                             <form method="post"
                                   action="{{ url_for('reject_teacher', user_id=applicant.user_id) }}">
+                                <input type="hidden" name="action" value="reject">
                                 <button class="secondary-btn" type="submit">Reject</button>
                             </form>
                         </div>
@@ -84,6 +86,7 @@
                         </div>
                         <form method="post"
                               action="{{ url_for('revoke_teacher', user_id=teacher.user_id) }}">
+                            <input type="hidden" name="action" value="revoke">
                             <button class="secondary-btn admin-teacher-revoke" type="submit">
                                 Revoke
                             </button>

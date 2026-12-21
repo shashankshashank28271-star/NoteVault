@@ -409,7 +409,10 @@ class TeacherRoleTests(unittest.TestCase):
             patch.object(app_module, "_update_local_user_role"),
             patch.object(app_module, "create_user_notification") as notify_teacher,
         ):
-            response = self.client.post(f"/admin/teachers/{applicant_id}/approve")
+            response = self.client.post(
+                f"/admin/teachers/{applicant_id}/approve",
+                data={"action": "approve"},
+            )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/admin/approvals")
@@ -428,6 +431,11 @@ class TeacherRoleTests(unittest.TestCase):
             "Your teacher account has been approved! Teacher tools are now unlocked.",
             "/dashboard",
         )
+        with self.client.session_transaction() as browser_session:
+            self.assertIn(
+                ("success", "Teacher account approved."),
+                browser_session.get("_flashes", []),
+            )
 
     def test_admin_role_can_access_admin_actions(self):
         admin_id = "96bc39ad-7152-4c4a-9cdb-b6b0f84fcf61"
@@ -463,7 +471,10 @@ class TeacherRoleTests(unittest.TestCase):
             patch.object(app_module, "update_auth_user_metadata"),
             patch.object(app_module, "_update_local_user_role"),
         ):
-            response = self.client.post(f"/admin/teachers/{applicant_id}/reject")
+            response = self.client.post(
+                f"/admin/teachers/{applicant_id}/reject",
+                data={"action": "reject"},
+            )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
@@ -475,6 +486,11 @@ class TeacherRoleTests(unittest.TestCase):
                 "verified_by": None,
             },
         )
+        with self.client.session_transaction() as browser_session:
+            self.assertIn(
+                ("success", "Teacher request rejected."),
+                browser_session.get("_flashes", []),
+            )
 
     def test_admin_can_access_approvals_and_lists_pending_and_approved(self):
         self.authenticate()
@@ -527,6 +543,39 @@ class TeacherRoleTests(unittest.TestCase):
         self.assertIn(b"Signed up 2026-01-03", response.data)
         self.assertIn(b'href="/admin/approvals"', response.data)
         self.assertNotIn(b"student@example.edu", response.data)
+        self.assertIn(b'name="action" value="approve"', response.data)
+        self.assertIn(b'name="action" value="reject"', response.data)
+        self.assertIn(b'name="action" value="revoke"', response.data)
+        self.assertIn(b"Approve Teacher", response.data)
+
+    def test_admin_activity_page_renders_teacher_action_fields(self):
+        self.authenticate()
+        with self.client.session_transaction() as browser_session:
+            browser_session["email"] = app_module.ACTIVITY_ADMIN_EMAIL
+            browser_session["role"] = "admin"
+        admin = SimpleNamespace(
+            id=1,
+            email=app_module.ACTIVITY_ADMIN_EMAIL,
+            role="admin",
+        )
+        profiles = [{
+            "user_id": "pending-id",
+            "full_name": "Pending Faculty",
+            "email": "pending@example.edu",
+            "teacher_status": "pending",
+            "role": "student",
+        }]
+        with (
+            patch.object(app_module, "get_current_user", return_value=admin),
+            patch.object(
+                app_module, "_fetch_supabase_rows", side_effect=[profiles, []]
+            ),
+        ):
+            response = self.client.get("/admin/activity")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'name="action" value="approve"', response.data)
+        self.assertIn(b'name="action" value="reject"', response.data)
 
     def test_non_admin_cannot_access_approvals(self):
         self.authenticate()
@@ -563,7 +612,10 @@ class TeacherRoleTests(unittest.TestCase):
             patch.object(app_module, "update_auth_user_metadata"),
             patch.object(app_module, "_update_local_user_role"),
         ):
-            response = self.client.post(f"/admin/teachers/{teacher_id}/revoke")
+            response = self.client.post(
+                f"/admin/teachers/{teacher_id}/revoke",
+                data={"action": "revoke"},
+            )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/admin/approvals")
@@ -576,6 +628,11 @@ class TeacherRoleTests(unittest.TestCase):
                 "verified_by": None,
             },
         )
+        with self.client.session_transaction() as browser_session:
+            self.assertIn(
+                ("success", "Teacher access revoked."),
+                browser_session.get("_flashes", []),
+            )
 
     def test_approved_teacher_can_verify_student_in_their_branch(self):
         self.authenticate()
@@ -610,6 +667,47 @@ class TeacherRoleTests(unittest.TestCase):
             update_profile.call_args.args[1]["verified_by"],
             teacher.auth_user_id,
         )
+        with self.client.session_transaction() as browser_session:
+            self.assertIn(
+                ("success", "Student verified."),
+                browser_session.get("_flashes", []),
+            )
+
+    def test_approved_teacher_can_revoke_student_verification(self):
+        self.authenticate()
+        teacher = SimpleNamespace(
+            id=8,
+            auth_user_id="96bc39ad-7152-4c4a-9cdb-b6b0f84fcf61",
+            email="teacher@example.com",
+            role="teacher",
+            teacher_status="approved",
+            branch_code="CSE",
+        )
+        student_id = "4fbc410a-7779-4c7a-90c7-931bb43ffb37"
+        with (
+            patch.object(app_module, "get_current_user", return_value=teacher),
+            patch.object(app_module, "get_user_profile", return_value={
+                "user_id": student_id,
+                "role": "student",
+                "branch": "CSE",
+            }),
+            patch.object(app_module, "update_user_profile_admin", return_value={
+                "user_id": student_id,
+            }) as update_profile,
+        ):
+            response = self.client.post(
+                f"/teacher/students/{student_id}/verification",
+                data={"action": "revoke"},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(update_profile.call_args.args[1]["is_verified"])
+        self.assertIsNone(update_profile.call_args.args[1]["verified_by"])
+        with self.client.session_transaction() as browser_session:
+            self.assertIn(
+                ("success", "Student verification revoked."),
+                browser_session.get("_flashes", []),
+            )
 
     def test_missing_verification_action_returns_a_friendly_flash(self):
         self.authenticate()
