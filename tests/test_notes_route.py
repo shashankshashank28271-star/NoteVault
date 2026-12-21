@@ -557,6 +557,7 @@ class NotesRouteTests(unittest.TestCase):
             "uploader_email": "another@example.edu",
             "is_active": True,
         }
+        self.catalog_records = [record]
         rating_query = Mock()
         rating_query.filter_by.return_value.first.return_value = None
         scratchpad_query = Mock()
@@ -567,7 +568,6 @@ class NotesRouteTests(unittest.TestCase):
         with app_module.app.app_context():
             with (
                 patch.object(app_module.db.session, "get", return_value=None),
-                patch.object(app_module, "get_note_record", return_value=record),
                 patch.object(app_module, "get_current_user", return_value=SimpleNamespace(id=1)),
                 patch.object(app_module, "note_rating_summaries", return_value={}),
                 patch.object(app_module.Rating, "query", rating_query),
@@ -585,6 +585,82 @@ class NotesRouteTests(unittest.TestCase):
         self.assertIn(b"Shared Supabase Notes", response.data)
         self.assertIn(b"https://example.test/shared.pdf", response.data)
         self.assertIn(b"/notes/download/806", response.data)
+
+    def test_api_rating_accepts_a_note_found_only_in_the_find_notes_catalog(self):
+        self.catalog_records = [{
+            "note_id": "807",
+            "title": "Shared note",
+            "storage_path": "notes/shared-note.pdf",
+            "file_name": "shared-note.pdf",
+            "content_type": "application/pdf",
+            "uploader_email": "uploader@example.com",
+            "is_active": True,
+        }]
+        user = SimpleNamespace(
+            id=1,
+            auth_user_id="auth-user-1",
+            email="student@example.com",
+            full_name="Test Student",
+        )
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module.db.session, "get", return_value=None),
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "save_note_rating", return_value={
+                    "average_rating": 5.0,
+                    "rating_count": 1,
+                    "user_rating": 5,
+                }) as save_rating,
+            ):
+                response = self.client.post("/api/notes/807/rate", json={"rating": 5})
+
+        self.assertEqual(response.status_code, 200)
+        save_rating.assert_called_once_with(
+            807,
+            "auth-user-1",
+            "student@example.com",
+            5,
+            review_text="",
+            reviewer_name="Test Student",
+        )
+
+    def test_legacy_rating_route_accepts_a_supabase_only_note(self):
+        self.catalog_records = [{
+            "note_id": 808,
+            "title": "Shared note",
+            "storage_path": "notes/shared-note.pdf",
+            "file_name": "shared-note.pdf",
+            "content_type": "application/pdf",
+            "uploader_email": "uploader@example.com",
+            "is_active": True,
+        }]
+        user = SimpleNamespace(
+            id=1,
+            auth_user_id="auth-user-1",
+            email="student@example.com",
+            full_name="Test Student",
+        )
+        with app_module.app.app_context():
+            with (
+                patch.object(app_module.db.session, "get", return_value=None),
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "save_note_rating", return_value={
+                    "average_rating": 4.0,
+                    "rating_count": 1,
+                    "user_rating": 4,
+                }) as save_rating,
+            ):
+                response = self.client.post("/notes/rate/808", json={"score": 4})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["user_score"], 4)
+        save_rating.assert_called_once_with(
+            808,
+            "auth-user-1",
+            "student@example.com",
+            4,
+            reviewer_name="Test Student",
+        )
 
     def test_supabase_rating_api_returns_updated_summary(self):
         note = self.note_record()
@@ -681,11 +757,11 @@ class NotesRouteTests(unittest.TestCase):
             "uploader_email": "another@example.edu",
             "is_active": True,
         }
+        self.catalog_records = [record]
 
         with app_module.app.app_context():
             with (
                 patch.object(app_module.db.session, "get", return_value=None),
-                patch.object(app_module, "get_note_record", return_value=record),
                 patch.object(app_module, "get_current_user", return_value=SimpleNamespace(id=1)),
                 patch.object(app_module, "download_pdf", return_value=b"%PDF-remote"),
             ):

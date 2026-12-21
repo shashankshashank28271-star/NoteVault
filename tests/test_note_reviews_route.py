@@ -84,6 +84,52 @@ class NoteReviewsRouteTests(unittest.TestCase):
             reviewer_name="Test Reviewer",
         )
 
+    def test_unverified_note_is_available_to_its_uploader(self):
+        self.note.is_verified = False
+        self.note.user_id = 2
+        self.note.uploader_email = self.user.email
+        with (
+            patch.object(app_module, "get_current_user", return_value=self.user),
+            patch.object(app_module, "_get_note_for_request", return_value=self.note),
+            patch.object(app_module, "get_note_rating_summaries", return_value={}),
+            patch.object(app_module, "get_note_reviews", return_value=[]),
+        ):
+            response = self.client.get("/notes/42/reviews")
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_unverified_note_is_available_to_teachers_and_admins(self):
+        self.note.is_verified = False
+        for role in ("teacher", "admin"):
+            user = SimpleNamespace(
+                id=1,
+                auth_user_id="staff-auth-id",
+                full_name="Staff User",
+                email="staff@example.com",
+                role=role,
+            )
+            with (
+                patch.object(app_module, "get_current_user", return_value=user),
+                patch.object(app_module, "_get_note_for_request", return_value=self.note),
+                patch.object(app_module, "get_note_rating_summaries", return_value={}),
+                patch.object(app_module, "get_note_reviews", return_value=[]),
+            ):
+                response = self.client.get("/notes/42/reviews")
+
+            self.assertEqual(response.status_code, 200, role)
+
+    def test_missing_note_flashes_message_and_redirects_to_find_notes(self):
+        with patch.object(app_module, "_get_note_for_request", return_value=None):
+            response = self.client.get("/notes/404/reviews")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/find-notes"))
+        with self.client.session_transaction() as browser_session:
+            self.assertIn(
+                ("error", "That note could not be found."),
+                browser_session.get("_flashes", []),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

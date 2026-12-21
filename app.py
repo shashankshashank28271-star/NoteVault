@@ -329,6 +329,9 @@ def _note_from_catalog_record(record):
         user_id=activity.get("user_id"),
         uploader=SimpleNamespace(full_name=uploader_name),
         uploader_name=uploader_name,
+        uploader_email=str(
+            record.get("uploader_email") or activity.get("user_email") or ""
+        ),
         uploader_role=str(record.get("uploader_role") or "student").casefold(),
         semester=str(record.get("semester") or activity.get("semester") or ""),
         branch=str(record.get("branch") or activity.get("branch") or ""),
@@ -361,19 +364,38 @@ def _note_from_catalog_record(record):
 
 def _get_note_for_request(note_id):
     try:
-        note = db.session.get(Note, note_id)
+        normalized_note_id = int(str(note_id).strip())
+    except (TypeError, ValueError):
+        return None
+    if normalized_note_id < 1:
+        return None
+
+    try:
+        note = db.session.get(Note, normalized_note_id)
     except Exception:
         db.session.rollback()
-        app.logger.exception("Could not load note %s from the application database", note_id)
+        app.logger.exception(
+            "Could not load note %s from the application database",
+            normalized_note_id,
+        )
         note = None
     if note:
         return note
 
     try:
-        return _note_from_catalog_record(get_note_record(note_id))
+        for record in get_active_note_records():
+            try:
+                record_note_id = int(str(record.get("note_id", "")).strip())
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if record_note_id == normalized_note_id:
+                return _note_from_catalog_record(record)
     except Exception:
-        app.logger.exception("Could not load note %s from the Supabase catalog", note_id)
-        return None
+        app.logger.exception(
+            "Could not load note %s from the Supabase catalog",
+            normalized_note_id,
+        )
+    return None
 
 
 # CONTROLS: Return seconds until retry is allowed, or None when under the limit.
@@ -5699,11 +5721,20 @@ def _user_owns_note(note, user):
 @login_required
 def note_reviews(note_id):
     note = _get_note_for_request(note_id)
-    if not note or not note.is_verified:
-        abort(404)
+    if not note:
+        flash("That note could not be found.", "error")
+        return redirect(url_for("find_notes"))
     user = get_current_user()
     if not user:
         return redirect(url_for("login"))
+    user_role = str(_user_value(user, "role") or "").strip().casefold()
+    can_view_unverified = (
+        _user_owns_note(note, user)
+        or user_role in {"teacher", "admin"}
+        or _is_admin_user(user)
+    )
+    if not note.is_verified and not can_view_unverified:
+        abort(404)
 
     user_id = note_rating_user_id(user)
     if request.method == "POST":
@@ -6470,7 +6501,7 @@ def api_note_ask(note_id):
 def rate_note(note_id):
     """Submit or update a 1-5 star rating for a note."""
     # CONTROLS: Stores the note value for the rate note workflow.
-    note = db.session.get(Note, note_id)
+    note = _get_note_for_request(note_id)
     if not note or not note.is_verified:
         return jsonify({"success": False, "error": "Note not found."}), 404
 
@@ -6496,8 +6527,42 @@ def rate_note(note_id):
     if not (1 <= score <= 5):
         return jsonify({"success": False, "error": "Score must be between 1 and 5."}), 400
 
-    if note.user_id == user.id:
+    if _user_owns_note(note, user):
         return jsonify({"success": False, "error": "You cannot rate your own uploaded notes."}), 400
+
+    if getattr(note, "is_remote_catalog_record", False):
+        user_id = note_rating_user_id(user)
+        if not user_id:
+            return jsonify({"success": False, "error": "Authentication required."}), 401
+        user_email = (
+            user.get("email", "") if isinstance(user, dict)
+            else getattr(user, "email", "")
+        )
+        reviewer_name = (
+            user.get("full_name", "") if isinstance(user, dict)
+            else getattr(user, "full_name", "")
+        )
+        try:
+            summary = save_note_rating(
+                note.id,
+                user_id,
+                user_email,
+                score,
+                reviewer_name=reviewer_name,
+            )
+        except Exception:
+            app.logger.exception("Could not save rating for Supabase note %s", note.id)
+            return jsonify({
+                "success": False,
+                "error": "Ratings are temporarily unavailable. Please try again later.",
+            }), 503
+        return jsonify({
+            "success": True,
+            "message": "Rating saved successfully!",
+            "average_rating": summary["average_rating"],
+            "rating_count": summary["rating_count"],
+            "user_score": score,
+        })
 
     # CONTROLS: Stores the rating value for the rate note workflow.
     rating = Rating.query.filter_by(note_id=note.id, user_id=user.id).first()
