@@ -29,6 +29,8 @@ class AIRouteTests(unittest.TestCase):
             user_id=1,
             subject_code="EEE",
             module_number="Electrical Fundamentals",
+            branch="EEE",
+            semester="Sem 2",
             file_path="notes/test.pdf",
             original_filename="test.pdf",
             file_hash="a" * 64,
@@ -250,6 +252,8 @@ class AIRouteTests(unittest.TestCase):
             "subject": "EEE",
             "module": "Electrical Fundamentals",
             "description": "Basic electrical engineering concepts",
+            "branch": "EEE",
+            "semester": "Sem 2",
         }
         flashcards = [
             {"question": f"Question {index}", "answer": f"Answer {index}"}
@@ -347,6 +351,8 @@ class AIRouteTests(unittest.TestCase):
             "subject": "EEE",
             "module": "Electrical Fundamentals",
             "description": "Basic electrical engineering concepts",
+            "branch": "EEE",
+            "semester": "Sem 2",
         })
         update_cache.assert_called_once_with(
             self.note.file_hash,
@@ -371,6 +377,39 @@ class AIRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 404)
         generate.assert_not_called()
+
+    def test_flashcards_without_note_context_generate_with_fallback_title(self):
+        flashcards = [
+            {"question": f"Question {index}", "answer": f"Answer {index}"}
+            for index in range(8)
+        ]
+        with (
+            patch.object(app_module, "find_fallback_flashcards", return_value=None),
+            patch.object(app_module, "save_fallback_flashcards"),
+            patch.object(
+                ai_service,
+                "generate_flashcards_from_metadata",
+                return_value=flashcards,
+            ) as generate,
+        ):
+            response = self.request_with(
+                [
+                    patch.object(app_module.db.session, "get", return_value=None),
+                    patch.object(app_module, "get_note_record", return_value=None),
+                ],
+                "/api/notes/42/flashcards",
+                json={"note_context": {}},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        generate.assert_called_once_with({
+            "title": "Study Note",
+            "subject": "",
+            "module": "",
+            "description": "",
+            "branch": "",
+            "semester": "",
+        })
 
     def test_mind_map_endpoint_saves_generated_shallow_data(self):
         mind_map = {
@@ -541,6 +580,8 @@ class AIRouteTests(unittest.TestCase):
                 "subject": self.note.subject_code,
                 "module": self.note.module_number,
                 "description": self.note.description,
+                "branch": self.note.branch,
+                "semester": self.note.semester,
             },
         )
 
@@ -586,6 +627,8 @@ class AIRouteTests(unittest.TestCase):
                 "subject": self.note.subject_code,
                 "module": self.note.module_number,
                 "description": self.note.description,
+                "branch": self.note.branch,
+                "semester": self.note.semester,
             },
         )
 
@@ -595,6 +638,8 @@ class AIRouteTests(unittest.TestCase):
             "subject": "EEE",
             "module": "Electrical Fundamentals",
             "description": self.note.description,
+            "branch": self.note.branch,
+            "semester": self.note.semester,
         }
         answer = Mock(return_value="General study answer")
         with (
@@ -616,4 +661,32 @@ class AIRouteTests(unittest.TestCase):
             "What is voltage?",
             [],
             metadata=context,
+        )
+
+    def test_ask_ai_without_note_or_metadata_still_calls_answer_service(self):
+        answer = Mock(return_value="A general study answer.")
+        with patch.object(ai_service, "answer_question", new=answer):
+            response = self.request_with(
+                [patch.object(app_module.db.session, "get", return_value=None)],
+                "/api/notes/42/ask",
+                json={
+                    "question": "What is voltage?",
+                    "history": [{"role": "user", "content": "Previous question"}],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"answer": "A general study answer."})
+        answer.assert_called_once_with(
+            "",
+            "What is voltage?",
+            [{"role": "user", "content": "Previous question"}],
+            metadata={
+                "title": "Study Note",
+                "subject": "",
+                "module": "",
+                "description": "",
+                "branch": "",
+                "semester": "",
+            },
         )

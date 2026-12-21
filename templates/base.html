@@ -415,16 +415,20 @@
             <nav class="note-ai-tool-nav" aria-label="Study tool">
                 <button class="note-ai-trigger" type="button" data-ai-action="summary"
                         data-note-id="" data-note-title="" data-note-subject=""
-                        data-note-module="" data-note-description="">Summary</button>
+                        data-note-module="" data-note-description=""
+                        data-note-branch="" data-note-semester="">Summary</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
                         data-note-id="" data-note-title="" data-note-subject=""
-                        data-note-module="" data-note-description="">Flashcards</button>
+                        data-note-module="" data-note-description=""
+                        data-note-branch="" data-note-semester="">Flashcards</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="ask"
                         data-note-id="" data-note-title="" data-note-subject=""
-                        data-note-module="" data-note-description="">Ask AI</button>
+                        data-note-module="" data-note-description=""
+                        data-note-branch="" data-note-semester="">Ask AI</button>
                 <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
                         data-note-id="" data-note-title="" data-note-subject=""
-                        data-note-module="" data-note-description="">Mind Map</button>
+                        data-note-module="" data-note-description=""
+                        data-note-branch="" data-note-semester="">Mind Map</button>
             </nav>
             <p id="noteAiStatus" class="reader-status note-ai-status"
                role="status" aria-live="polite"></p>
@@ -522,7 +526,7 @@
 
     {% block extra_js %}{% endblock %}
     <script src="{{ url_for('static', filename='js/note_ratings.js', v='3') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/note_ai.js', v='10') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/note_ai.js', v='11') }}" defer></script>
     <script src="{{ url_for('static', filename='js/notification_center.js', v='1') }}" defer></script>
     <script src="{{ url_for('static', filename='js/microinteractions.js', v='2') }}" defer></script>
     <script src="{{ url_for('static', filename='js/sidebar.js', v='1') }}" defer></script>

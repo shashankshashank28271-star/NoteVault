@@ -687,7 +687,22 @@
             title: trigger.dataset.noteTitle || "",
             subject: trigger.dataset.noteSubject || "",
             module: trigger.dataset.noteModule || "",
-            description: trigger.dataset.noteDescription || ""
+            description: trigger.dataset.noteDescription || "",
+            branch: trigger.dataset.noteBranch || "",
+            semester: trigger.dataset.noteSemester || ""
+        };
+    }
+
+    function noteRequestPayload(noteId) {
+        const context = activeNoteContext || {};
+        return {
+            note_id: String(noteId || ""),
+            title: context.title || "",
+            subject: context.subject || "",
+            module: context.module || "",
+            branch: context.branch || "",
+            semester: context.semester || "",
+            note_context: context
         };
     }
 
@@ -698,6 +713,8 @@
             trigger.dataset.noteSubject = noteContext.subject;
             trigger.dataset.noteModule = noteContext.module;
             trigger.dataset.noteDescription = noteContext.description;
+            trigger.dataset.noteBranch = noteContext.branch;
+            trigger.dataset.noteSemester = noteContext.semester;
         }
     }
 
@@ -748,9 +765,7 @@
             const requestOptions = { method: "POST" };
             if (action === "flashcards") {
                 requestOptions.headers = { "Content-Type": "application/json" };
-                requestOptions.body = JSON.stringify({
-                    note_context: activeNoteContext
-                });
+                requestOptions.body = JSON.stringify(noteRequestPayload(activeNoteId));
             }
             const response = await requestAi(endpoint, requestOptions);
             const data = await readResponse(response);
@@ -850,9 +865,9 @@
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
+                        ...noteRequestPayload(activeNoteId),
                         question,
-                        history,
-                        note_context: activeNoteContext
+                        history
                     })
                 }
             );
@@ -886,6 +901,7 @@
             sendButton.removeAttribute("aria-busy");
             questionInput.disabled = false;
             setAiLoading(false);
+            status.textContent = "";
             questionInput.focus();
         }
     });

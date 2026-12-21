@@ -406,22 +406,30 @@
                                         data-note-id="{{ note.id }}" data-note-title="{{ note.title }}"
                                         data-note-subject="{{ note.subject_code|default('', true) }}"
                                         data-note-module="{{ note.module_number|default('', true) }}"
-                                        data-note-description="{{ note.description|default('', true) }}">Summarize</button>
+                                        data-note-description="{{ note.description|default('', true) }}"
+                                        data-note-branch="{{ note.branch|default('', true) }}"
+                                        data-note-semester="{{ note.semester|default('', true) }}">Summarize</button>
                                 <button class="note-ai-trigger" type="button" data-ai-action="flashcards"
                                         data-note-id="{{ note.id }}" data-note-title="{{ note.title }}"
                                         data-note-subject="{{ note.subject_code|default('', true) }}"
                                         data-note-module="{{ note.module_number|default('', true) }}"
-                                        data-note-description="{{ note.description|default('', true) }}">Flashcards</button>
+                                        data-note-description="{{ note.description|default('', true) }}"
+                                        data-note-branch="{{ note.branch|default('', true) }}"
+                                        data-note-semester="{{ note.semester|default('', true) }}">Flashcards</button>
                                 <button class="note-ai-trigger" type="button" data-ai-action="ask"
                                         data-note-id="{{ note.id }}" data-note-title="{{ note.title }}"
                                         data-note-subject="{{ note.subject_code|default('', true) }}"
                                         data-note-module="{{ note.module_number|default('', true) }}"
-                                        data-note-description="{{ note.description|default('', true) }}">Ask AI</button>
+                                        data-note-description="{{ note.description|default('', true) }}"
+                                        data-note-branch="{{ note.branch|default('', true) }}"
+                                        data-note-semester="{{ note.semester|default('', true) }}">Ask AI</button>
                                 <button class="note-ai-trigger" type="button" data-ai-action="mind-map"
                                         data-note-id="{{ note.id }}" data-note-title="{{ note.title }}"
                                         data-note-subject="{{ note.subject_code|default('', true) }}"
                                         data-note-module="{{ note.module_number|default('', true) }}"
-                                        data-note-description="{{ note.description|default('', true) }}">Mind Map</button>
+                                        data-note-description="{{ note.description|default('', true) }}"
+                                        data-note-branch="{{ note.branch|default('', true) }}"
+                                        data-note-semester="{{ note.semester|default('', true) }}">Mind Map</button>
                             </div>
                         </article>
                     {% endfor %}

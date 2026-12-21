@@ -6161,26 +6161,45 @@ def _note_ai_context(note, payload):
                 return str(value).strip()[:2000]
         return ""
 
+    def client_field(name):
+        return client_context.get(name) or payload.get(name)
+
     return {
         "title": field(
             getattr(note, "title", None) if note is not None else None,
-            client_context.get("title"),
+            client_field("title"),
         ),
         "subject": field(
             subject,
             getattr(note, "subject_code", None) if note is not None else None,
-            client_context.get("subject"),
+            client_field("subject"),
         ),
         "module": field(
             module_title,
             getattr(note, "module_number", None) if note is not None else None,
-            client_context.get("module"),
+            client_field("module"),
         ),
         "description": field(
             getattr(note, "description", None) if note is not None else None,
-            client_context.get("description"),
+            client_field("description"),
+        ),
+        "branch": field(
+            getattr(note, "branch", None) if note is not None else None,
+            client_field("branch"),
+        ),
+        "semester": field(
+            getattr(note, "semester", None) if note is not None else None,
+            client_field("semester"),
         ),
     }
+
+
+def _ensure_note_ai_title(note_context):
+    if note_context["title"]:
+        return
+    note_context["title"] = " / ".join(
+        value for value in (note_context["subject"], note_context["module"]) if value
+    ) or "Study Note"
 
 
 def _cached_mind_map(value, note_id):
@@ -6291,12 +6310,11 @@ def api_note_flashcards(note_id):
             )
 
     note_context = _note_ai_context(note, request.get_json(silent=True))
+    _ensure_note_ai_title(note_context)
     try:
         if extracted_text:
             flashcards = generate_flashcards(extracted_text)
         else:
-            if not note_context["title"]:
-                return jsonify({"error": "Note not found."}), 404
             flashcards = generate_flashcards_from_metadata(note_context)
         if record.get("file_hash"):
             update_cached_content(
@@ -6393,8 +6411,7 @@ def api_note_ask(note_id):
             )
 
     note_context = _note_ai_context(note, payload)
-    if note is None and not note_context["title"]:
-        return jsonify({"error": "Note not found."}), 404
+    _ensure_note_ai_title(note_context)
     try:
         # CONTROLS: Stores the answer value for the api note ask workflow.
         answer = answer_question(
