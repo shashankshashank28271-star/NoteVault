@@ -849,7 +849,11 @@
                 {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ question, history })
+                    body: JSON.stringify({
+                        question,
+                        history,
+                        note_context: activeNoteContext
+                    })
                 }
             );
             const data = await readResponse(response);

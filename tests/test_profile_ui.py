@@ -82,7 +82,7 @@ class ProfileUiTests(unittest.TestCase):
         self.assertIn("Save &amp; Upload", html)
         self.assertIn("profile.js", html)
         self.assertIn("profile_avatar.js", html)
-        self.assertIn("profile_avatar.js?v=avatar-crop-v4", html)
+        self.assertIn("profile_avatar.js?v=avatar-crop-v5", html)
         self.assertIn('href="/settings"', html)
         self.assertIn("Account Settings", html)
         self.assertIn('id="profileAcademicYear"', html)

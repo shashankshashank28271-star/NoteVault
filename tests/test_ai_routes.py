@@ -497,3 +497,123 @@ class AIRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"answer": "Study answer"})
+
+    def test_question_endpoint_extracts_document_text_when_cache_is_empty(self):
+        context = {
+            "title": self.note.title,
+            "subject": "EEE",
+            "module": "Electrical Fundamentals",
+            "description": self.note.description,
+        }
+        source_text = "Extracted from the stored PDF."
+        answer = Mock(return_value="Study answer")
+        with (
+            patch.object(
+                app_module,
+                "get_note_record",
+                return_value={**self.record, "extracted_text": ""},
+            ),
+            patch.object(
+                app_module,
+                "extract_document_text",
+                return_value={"extracted_text": source_text},
+            ) as extract,
+            patch.object(ai_service, "answer_question", new=answer),
+        ):
+            response = self.request_with(
+                [],
+                "/api/notes/42/ask",
+                json={
+                    "question": "What is the key idea?",
+                    "history": [],
+                    "note_context": context,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        extract.assert_called_once_with(self.note.file_path, self.note.original_filename)
+        answer.assert_called_once_with(
+            source_text,
+            "What is the key idea?",
+            [],
+            metadata={
+                "title": self.note.title,
+                "subject": self.note.subject_code,
+                "module": self.note.module_number,
+                "description": self.note.description,
+            },
+        )
+
+    def test_question_endpoint_uses_note_metadata_when_source_cannot_be_loaded(self):
+        context = {
+            "title": self.note.title,
+            "subject": "EEE",
+            "module": "Electrical Fundamentals",
+            "description": self.note.description,
+        }
+        answer = Mock(return_value="General study answer")
+        with (
+            patch.object(
+                app_module,
+                "get_note_record",
+                return_value={**self.record, "extracted_text": ""},
+            ),
+            patch.object(
+                app_module,
+                "extract_document_text",
+                side_effect=OSError("Storage download failed"),
+            ),
+            patch.object(ai_service, "answer_question", new=answer),
+        ):
+            response = self.request_with(
+                [],
+                "/api/notes/42/ask",
+                json={
+                    "question": "What is voltage?",
+                    "history": [],
+                    "note_context": context,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"answer": "General study answer"})
+        answer.assert_called_once_with(
+            "",
+            "What is voltage?",
+            [],
+            metadata={
+                "title": self.note.title,
+                "subject": self.note.subject_code,
+                "module": self.note.module_number,
+                "description": self.note.description,
+            },
+        )
+
+    def test_missing_note_uses_frontend_metadata_for_ask_ai(self):
+        context = {
+            "title": self.note.title,
+            "subject": "EEE",
+            "module": "Electrical Fundamentals",
+            "description": self.note.description,
+        }
+        answer = Mock(return_value="General study answer")
+        with (
+            patch.object(ai_service, "answer_question", new=answer),
+        ):
+            response = self.request_with(
+                [patch.object(app_module.db.session, "get", return_value=None)],
+                "/api/notes/42/ask",
+                json={
+                    "question": "What is voltage?",
+                    "history": [],
+                    "note_context": context,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        answer.assert_called_once_with(
+            "",
+            "What is voltage?",
+            [],
+            metadata=context,
+        )

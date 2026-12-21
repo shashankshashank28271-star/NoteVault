@@ -23694,3 +23694,115 @@ html[data-motion="reduced"] *::after {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
 }
+
+@media (min-width: 769px) {
+    .workspace-sidebar-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+    }
+
+    .workspace-sidebar-brand {
+        min-width: 0;
+        flex: 1 1 auto;
+        text-decoration: none;
+    }
+
+    .workspace-sidebar-brand > span:last-child {
+        overflow: hidden;
+        text-overflow: clip;
+        white-space: nowrap;
+    }
+
+    .workspace-sidebar-toggle,
+    .workspace-sidebar-expand-toggle {
+        display: inline-grid;
+        width: 36px;
+        height: 36px;
+        flex: 0 0 36px;
+        place-items: center;
+        border: 1px solid transparent;
+        border-radius: 9px;
+        background: transparent;
+        color: #64748B;
+        cursor: pointer;
+        transition: background-color 160ms ease, border-color 160ms ease,
+            color 160ms ease;
+    }
+
+    .workspace-sidebar-toggle svg,
+    .workspace-sidebar-expand-toggle svg {
+        width: 19px;
+        height: 19px;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    .workspace-sidebar-toggle:hover,
+    .workspace-sidebar-expand-toggle:hover {
+        border-color: rgba(212, 175, 55, .55);
+        background: #EFF5FC;
+        color: #173B73;
+    }
+
+    .workspace-sidebar-toggle:focus-visible,
+    .workspace-sidebar-expand-toggle:focus-visible {
+        outline: 3px solid rgba(212, 175, 55, .48);
+        outline-offset: 2px;
+    }
+
+    .workspace-sidebar-expand-toggle {
+        display: none;
+    }
+
+    html[data-sidebar-collapsed="true"] {
+        --paper-sidebar-width: 0px;
+    }
+
+    .workspace-sidebar,
+    #main-content,
+    body > footer,
+    .navbar {
+        transition: width 220ms ease, margin-left 220ms ease,
+            padding 220ms ease, border-color 220ms ease;
+    }
+
+    html[data-sidebar-collapsed="true"] .workspace-sidebar {
+        width: 0;
+        padding-right: 0;
+        padding-left: 0;
+        overflow: hidden;
+        border-right-width: 0;
+    }
+
+    html[data-sidebar-collapsed="true"] .workspace-sidebar > * {
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    html[data-sidebar-collapsed="true"] .workspace-sidebar-expand-toggle {
+        display: inline-grid;
+    }
+
+    html[data-theme="dark"] .workspace-sidebar-toggle,
+    html[data-theme="dark"] .workspace-sidebar-expand-toggle {
+        color: #A8B5C4;
+    }
+
+    html[data-theme="dark"] .workspace-sidebar-toggle:hover,
+    html[data-theme="dark"] .workspace-sidebar-expand-toggle:hover {
+        border-color: rgba(212, 175, 55, .55);
+        background: #1A3656;
+        color: #F8FAFC;
+    }
+}
+
+@media (max-width: 768px) {
+    .workspace-sidebar-toggle,
+    .workspace-sidebar-expand-toggle {
+        display: none !important;
+    }
+}

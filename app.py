@@ -4705,12 +4705,16 @@ def upload_profile_avatar():
         update_user_avatar(profile_user_id, avatar_url)
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
-    except Exception:
+    except Exception as error:
         app.logger.exception(
             "Could not save profile avatar for Supabase user %s",
             profile_user_id,
         )
-        return jsonify({"error": "Could not save your profile picture. Please try again."}), 502
+        detail = str(error).strip()
+        message = "Could not save your profile picture. Please try again."
+        if detail:
+            message = f"{message} Server detail: {detail[:240]}"
+        return jsonify({"error": message}), 502
 
     session["avatar_url"] = avatar_url
     return jsonify({"success": True, "avatar_url": avatar_url})
@@ -6143,7 +6147,7 @@ def _cached_flashcards(value, note_id):
     ]
 
 
-def _flashcard_note_context(note, payload):
+def _note_ai_context(note, payload):
     payload = payload if isinstance(payload, dict) else {}
     client_context = payload.get("note_context")
     client_context = client_context if isinstance(client_context, dict) else {}
@@ -6286,7 +6290,7 @@ def api_note_flashcards(note_id):
                 note_id,
             )
 
-    note_context = _flashcard_note_context(note, request.get_json(silent=True))
+    note_context = _note_ai_context(note, request.get_json(silent=True))
     try:
         if extracted_text:
             flashcards = generate_flashcards(extracted_text)
@@ -6351,11 +6355,6 @@ def api_note_mind_map(note_id):
 def api_note_ask(note_id):
     from services.ai_service import AIServiceUnavailable, answer_question
 
-
-    # CONTROLS: Stores the values for the note value, the record value, the error response value for the api note ask workflow.
-    note, record, error_response = load_ai_note(note_id)
-    if error_response:
-        return error_response
     # CONTROLS: Stores the payload value for the api note ask workflow.
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
@@ -6373,13 +6372,41 @@ def api_note_ask(note_id):
         for message in history
     ):
         return jsonify({"error": "Chat history must contain user and assistant messages."}), 400
+    note, record, error_response = load_ai_note(
+        note_id,
+        require_text=False,
+        allow_missing=True,
+    )
+    if error_response:
+        return error_response
+
+    record = record or {}
+    extracted_text = str(record.get("extracted_text") or "").strip()
+    if note is not None and not extracted_text:
+        try:
+            source = extract_document_text(note.file_path, note.original_filename)
+            extracted_text = str(source.get("extracted_text") or "").strip()
+        except Exception:
+            app.logger.exception(
+                "Could not retrieve source text for Ask AI on note %s",
+                note_id,
+            )
+
+    note_context = _note_ai_context(note, payload)
+    if note is None and not note_context["title"]:
+        return jsonify({"error": "Note not found."}), 404
     try:
         # CONTROLS: Stores the answer value for the api note ask workflow.
-        answer = answer_question(record["extracted_text"], question, history)
+        answer = answer_question(
+            extracted_text,
+            question,
+            history,
+            metadata=note_context,
+        )
     except AIServiceUnavailable as exc:
         return jsonify({"error": str(exc)}), 503
     except Exception:
-        app.logger.exception("Could not answer a question about note %s", note.id)
+        app.logger.exception("Could not answer a question about note %s", note_id)
         return jsonify({"error": "Could not answer that question right now."}), 502
     return jsonify({"answer": answer})
 

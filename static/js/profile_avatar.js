@@ -377,6 +377,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!outputContext || !sourceImage) {
             throw new Error("Could not prepare the cropped profile picture.");
         }
+        outputContext.fillStyle = "#F8F5ED";
+        outputContext.fillRect(0, 0, outputSize, outputSize);
         const drawCircularCrop = () => {
             outputContext.save();
             outputContext.beginPath();
@@ -393,30 +395,16 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         drawCircularCrop();
 
-        const pngBlob = await new Promise((resolve) => {
-            output.toBlob(resolve, "image/png");
+        const jpegBlob = await new Promise((resolve) => {
+            output.toBlob(resolve, "image/jpeg", 0.82);
         });
-        if (!pngBlob) {
+        if (!jpegBlob) {
             throw new Error("Could not export the cropped profile picture.");
         }
-        if (pngBlob.size <= maxFileSize) {
-            return new File([pngBlob], "avatar.png", { type: "image/png" });
+        if (jpegBlob.size > maxFileSize) {
+            throw new Error("The cropped picture is too large to upload. Try a different photo.");
         }
-
-        outputContext.fillStyle = "#F8F5ED";
-        outputContext.fillRect(0, 0, outputSize, outputSize);
-        drawCircularCrop();
-
-        for (const quality of [0.9, 0.78, 0.65, 0.5]) {
-            const blob = await new Promise((resolve) => {
-                output.toBlob(resolve, "image/jpeg", quality);
-            });
-            if (!blob) throw new Error("Could not export the cropped profile picture.");
-            if (blob.size <= maxFileSize) {
-                return new File([blob], "avatar.jpg", { type: "image/jpeg" });
-            }
-        }
-        throw new Error("The cropped picture is too large to upload. Try a different photo.");
+        return new File([jpegBlob], "avatar.jpg", { type: "image/jpeg" });
     };
 
     saveButton.addEventListener("click", async () => {
@@ -445,7 +433,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 body: formData,
             });
             const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.success || !result.avatar_url) {
+            if (!response.ok) {
+                throw new Error(
+                    result.error
+                    || `Could not upload your profile picture (HTTP ${response.status}).`,
+                );
+            }
+            if (!result.success || !result.avatar_url) {
                 throw new Error(result.error || "Could not update your profile picture.");
             }
 
@@ -465,9 +459,13 @@ document.addEventListener("DOMContentLoaded", () => {
             fileInput.value = "";
             changeButton.focus();
         } catch (error) {
+            const message = String(error.message || "");
             status.textContent = error.name === "SecurityError"
                 ? "This stored photo can't be edited because its storage permissions block canvas export. Upload a new photo instead."
-                : error.message || "Could not update your profile picture.";
+                : error.name === "TypeError"
+                    || /^(load failed|failed to fetch|networkerror)$/i.test(message)
+                    ? "Could not reach the profile photo service. Check your connection and try again."
+                    : message || "Could not update your profile picture.";
             window.noteVaultToast?.(status.textContent, "error");
         } finally {
             uploadInProgress = false;

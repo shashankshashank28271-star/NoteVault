@@ -690,6 +690,29 @@ class GroqModelTests(unittest.TestCase):
         self.assertIn("Document text", generate.call_args.args[1][-1]["content"])
         self.assertIn("Student question:\nQuestion", generate.call_args.args[1][-1]["content"])
 
+    @patch.object(ai_service, "_generate")
+    def test_questions_use_note_metadata_when_document_text_is_unavailable(self, generate):
+        generate.return_value = "General study answer"
+        context = {
+            "title": "Introduction to Electrical Engineering",
+            "subject": "EEE",
+            "module": "Electrical Fundamentals",
+            "description": "Basic electrical engineering concepts",
+        }
+
+        result = ai_service.answer_question(
+            "",
+            "What is voltage?",
+            [],
+            metadata=context,
+        )
+
+        self.assertEqual(result, "General study answer")
+        self.assertIn("document text is unavailable", generate.call_args.args[0])
+        self.assertIn("not verified against the note", generate.call_args.args[0])
+        self.assertIn(json.dumps(context), generate.call_args.args[1][-1]["content"])
+        self.assertIn("Student question:\nWhat is voltage?", generate.call_args.args[1][-1]["content"])
+
 
 if __name__ == "__main__":
     unittest.main()

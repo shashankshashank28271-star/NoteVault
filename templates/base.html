@@ -31,6 +31,15 @@
                 : (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
                     ? "reduced"
                     : "full");
+
+            try {
+                root.dataset.sidebarCollapsed =
+                    localStorage.getItem("notevault_sidebar_collapsed") === "true"
+                        ? "true"
+                        : "false";
+            } catch {
+                root.dataset.sidebarCollapsed = "false";
+            }
         })();
     </script>
 
@@ -46,7 +55,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/theme.css', v='55') }}">
+          href="{{ url_for('static', filename='css/theme.css', v='56') }}">
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/microinteractions.css', v='6') }}">
 
@@ -57,14 +66,24 @@
 
     <a href="#main-content" class="skip-to-content">Skip to content</a>
 
-    <aside class="workspace-sidebar" aria-label="Workspace sidebar">
-        <a class="workspace-sidebar-brand" href="{{ url_for('home') }}">
-            <span class="workspace-brand-mark" aria-hidden="true">
-                <img src="{{ url_for('static', filename='img/notevault-logo.png') }}"
-                     alt="" class="workspace-brand-img" width="32" height="32">
-            </span>
-            <span>NoteVault</span>
-        </a>
+    <aside id="workspaceSidebar" class="workspace-sidebar" aria-label="Workspace sidebar">
+        <header class="workspace-sidebar-header">
+            <a class="workspace-sidebar-brand" href="{{ url_for('home') }}">
+                <span class="workspace-brand-mark" aria-hidden="true">
+                    <img src="{{ url_for('static', filename='img/notevault-logo.png') }}"
+                         alt="" class="workspace-brand-img" width="32" height="32">
+                </span>
+                <span>NoteVault</span>
+            </a>
+            <button class="workspace-sidebar-toggle" type="button" data-sidebar-toggle
+                    aria-label="Collapse sidebar" title="Collapse sidebar"
+                    aria-controls="workspaceSidebar" aria-expanded="true">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
+                    <path d="M9 5v14"/>
+                </svg>
+            </button>
+        </header>
 
         <nav class="workspace-sidebar-nav" aria-label="Workspace">
             <a class="workspace-nav-link{% if request.endpoint == 'dashboard' %} is-active{% endif %}"
@@ -169,6 +188,14 @@
 
     <!-- CONTROLS: Top navigation bar on the all NoteVault pages. -->
     <nav class="navbar">
+        <button class="workspace-sidebar-expand-toggle" type="button" data-sidebar-toggle
+                aria-label="Expand sidebar" title="Expand sidebar"
+                aria-controls="workspaceSidebar" aria-expanded="true">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
+                <path d="M9 5v14"/>
+            </svg>
+        </button>
         <a href="{{ url_for('home') }}" class="logo">
             <img src="{{ url_for('static', filename='img/notevault-logo.png') }}"
                  alt="NoteVault" class="brand-logo-img" width="32" height="32">
@@ -498,6 +525,7 @@
     <script src="{{ url_for('static', filename='js/note_ai.js', v='10') }}" defer></script>
     <script src="{{ url_for('static', filename='js/notification_center.js', v='1') }}" defer></script>
     <script src="{{ url_for('static', filename='js/microinteractions.js', v='2') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/sidebar.js', v='1') }}" defer></script>
     <script>
     (() => {
         const themeColorMeta = document.querySelector('meta[name="theme-color"]');
