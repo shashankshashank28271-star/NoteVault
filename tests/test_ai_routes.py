@@ -34,6 +34,7 @@ class AIRouteTests(unittest.TestCase):
             "extracted_text": "Document text",
             "summary_text": None,
             "flashcards_json": None,
+            "mind_map_json": None,
         }
 
     def request_with(self, patches, url, json=None):
@@ -231,30 +232,102 @@ class AIRouteTests(unittest.TestCase):
         )
         self.assertTrue(response.get_json()["cached"])
 
-    def test_mind_map_endpoint_returns_validated_hierarchical_data(self):
+    def test_mind_map_endpoint_saves_generated_shallow_data(self):
         mind_map = {
             "title": "Wave Motion",
             "branches": [
                 {
                     "label": "Properties",
-                    "items": [{"label": "Frequency", "items": ["Measured in hertz"]}],
+                    "items": [
+                        {"label": "Frequency", "items": []},
+                        {"label": "Amplitude", "items": []},
+                    ],
                 },
                 {
                     "label": "Equations",
-                    "items": [{"label": "Wave speed", "items": ["v = fλ"]}],
+                    "items": [
+                        {"label": "Wave speed", "items": []},
+                        {"label": "Wavelength", "items": []},
+                    ],
                 },
             ],
         }
-        response = self.request_with(
-            [
-                patch.object(app_module, "get_note_record", return_value=self.record),
-                patch.object(ai_service, "generate_mind_map", return_value=mind_map),
-            ],
-            "/api/notes/42/mind-map",
-        )
+        with patch.object(app_module, "update_cached_content") as update_cache:
+            response = self.request_with(
+                [
+                    patch.object(
+                        app_module,
+                        "get_note_record",
+                        return_value=self.record,
+                    ),
+                    patch.object(
+                        ai_service,
+                        "generate_mind_map",
+                        return_value=mind_map,
+                    ),
+                ],
+                "/api/notes/42/mind-map",
+            )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json(), {"mind_map": mind_map})
+        self.assertEqual(
+            response.get_json(),
+            {"mind_map": mind_map, "cached": False},
+        )
+        update_cache.assert_called_once_with(
+            self.note.file_hash,
+            "mind_map_json",
+            mind_map,
+        )
+
+    def test_mind_map_endpoint_returns_a_valid_cached_map_without_generating(self):
+        mind_map = {
+            "title": "Wave Motion",
+            "branches": [
+                {"label": "Properties", "items": ["Frequency", "Amplitude"]},
+                {"label": "Equations", "items": ["Wave speed", "Wavelength"]},
+            ],
+        }
+        record = {**self.record, "mind_map_json": mind_map}
+        with patch.object(ai_service, "generate_mind_map") as generate:
+            response = self.request_with(
+                [
+                    patch.object(
+                        app_module,
+                        "get_note_record",
+                        return_value=record,
+                    ),
+                ],
+                "/api/notes/42/mind-map",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json(),
+            {
+                "mind_map": {
+                    "title": "Wave Motion",
+                    "branches": [
+                        {
+                            "label": "Properties",
+                            "items": [
+                                {"label": "Frequency", "items": []},
+                                {"label": "Amplitude", "items": []},
+                            ],
+                        },
+                        {
+                            "label": "Equations",
+                            "items": [
+                                {"label": "Wave speed", "items": []},
+                                {"label": "Wavelength", "items": []},
+                            ],
+                        },
+                    ],
+                },
+                "cached": True,
+            },
+        )
+        generate.assert_not_called()
 
     def test_mind_map_provider_validation_error_is_a_friendly_response(self):
         response = self.request_with(

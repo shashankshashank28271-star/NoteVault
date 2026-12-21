@@ -126,10 +126,10 @@
         }
     }
 
-    async function requestAi(url, options = {}) {
+    async function requestAi(url, options = {}, timeoutMs = 18000) {
         if (!window.AbortController) return fetch(url, options);
         const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), 18000);
+        const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
         try {
             return await fetch(url, { ...options, signal: controller.signal });
         } catch (error) {
@@ -727,7 +727,11 @@
             printMindMapButton.disabled = true;
         }
         try {
-            const response = await requestAi(endpoint, { method: "POST" });
+            const response = await requestAi(
+                endpoint,
+                { method: "POST" },
+                action === "mind-map" ? 50000 : 18000,
+            );
             const data = await readResponse(response);
             if (!response.ok) {
                 const fallback = response.status === 429
@@ -762,7 +766,7 @@
                     throw new Error("The mind map could not be loaded. Please try again.");
                 }
                 renderMindMap(map);
-                status.textContent = "";
+                status.textContent = data.cached ? "Loaded saved mind map." : "";
             }
         } catch (error) {
             status.textContent = error.message || "AI study tools are temporarily unavailable.";

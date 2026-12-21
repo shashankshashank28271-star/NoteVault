@@ -15309,6 +15309,7 @@ body.study-drawer-open {
 
 .note-ai-mind-map-actions {
     display: flex;
+    gap: 8px;
     justify-content: flex-end;
     margin-bottom: 12px;
 }

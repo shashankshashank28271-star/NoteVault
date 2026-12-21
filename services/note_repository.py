@@ -60,6 +60,7 @@ def find_cached_content(file_hash):
     summary = None
     # CONTROLS: Stores the flashcards value for the find cached content workflow.
     flashcards = None
+    mind_map = None
     # CONTROLS: Stores the offset value for the find cached content workflow.
     offset = 0
     try:
@@ -68,7 +69,7 @@ def find_cached_content(file_hash):
             # CONTROLS: Stores the rows value for the find cached content workflow.
             rows = _data(
                 client.table(TABLE_NAME)
-                .select("summary_text,flashcards_json")
+                .select("summary_text,flashcards_json,mind_map_json")
                 .eq("file_hash", file_hash)
                 .range(offset, offset + PAGE_SIZE - 1)
                 .execute()
@@ -78,7 +79,8 @@ def find_cached_content(file_hash):
                 summary = summary or row.get("summary_text")
                 # CONTROLS: Stores the flashcards value for the find cached content workflow.
                 flashcards = flashcards or row.get("flashcards_json")
-            if (summary and flashcards) or len(rows) < PAGE_SIZE:
+                mind_map = mind_map or row.get("mind_map_json")
+            if (summary and flashcards and mind_map) or len(rows) < PAGE_SIZE:
                 break
             # CONTROLS: Updates the offset value for the find cached content workflow.
             offset += PAGE_SIZE
@@ -87,7 +89,11 @@ def find_cached_content(file_hash):
             "Optional note AI cache read failed (%s).",
             type(exc).__name__,
         )
-    return {"summary_text": summary, "flashcards_json": flashcards}
+    return {
+        "summary_text": summary,
+        "flashcards_json": flashcards,
+        "mind_map_json": mind_map,
+    }
 
 
 # CONTROLS: Saves the uploaded note metadata to Supabase.
@@ -103,6 +109,7 @@ def insert_note_record(note, user, extracted_text, cached_content):
         "extracted_text": extracted_text,
         "summary_text": cached_content.get("summary_text"),
         "flashcards_json": cached_content.get("flashcards_json"),
+        "mind_map_json": cached_content.get("mind_map_json"),
         "uploader_name": user.full_name,
         "uploader_email": user.email,
         "is_active": True,
@@ -369,7 +376,7 @@ def get_note_record(note_id):
         .select(
             "note_id,title,file_hash,storage_path,file_name,content_type,"
             "uploader_name,uploader_email,extracted_text,summary_text,"
-            "flashcards_json,is_active"
+            "flashcards_json,mind_map_json,is_active"
         )
         .eq("note_id", note_id)
         .eq("is_active", True)
@@ -387,7 +394,11 @@ def get_note_record(note_id):
         note_id = 0
     if note_id > 0:
         record["activity"] = _note_upload_activity_index().get(note_id, {})
-    if not record.get("summary_text") or not record.get("flashcards_json"):
+    if (
+        not record.get("summary_text")
+        or not record.get("flashcards_json")
+        or not record.get("mind_map_json")
+    ):
         # CONTROLS: Stores the cached value for the get note record workflow.
         file_hash = record.get("file_hash")
         cached = find_cached_content(file_hash) if file_hash else {}
@@ -399,12 +410,15 @@ def get_note_record(note_id):
         record["flashcards_json"] = (
             record.get("flashcards_json") or cached.get("flashcards_json")
         )
+        record["mind_map_json"] = (
+            record.get("mind_map_json") or cached.get("mind_map_json")
+        )
     return record
 
 
 # CONTROLS: Updates extracted text saved for a document.
 def update_cached_content(file_hash, field, content):
-    if field not in {"summary_text", "flashcards_json"}:
+    if field not in {"summary_text", "flashcards_json", "mind_map_json"}:
         raise ValueError("Unsupported note cache field.")
     try:
         _client().table(TABLE_NAME).update({field: content}).eq(

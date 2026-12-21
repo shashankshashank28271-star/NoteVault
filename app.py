@@ -6134,6 +6134,21 @@ def _cached_flashcards(value, note_id):
     ]
 
 
+def _cached_mind_map(value, note_id):
+    if value is None:
+        return None
+    from services.ai_service import normalize_mind_map
+
+    try:
+        return normalize_mind_map(value)
+    except ValueError:
+        app.logger.warning(
+            "Stored mind map for note %s has an invalid shape; regenerating.",
+            note_id,
+        )
+        return None
+
+
 # CONTROLS: Flask endpoint /api/notes/<int:note_id>/summary for note summaries.
 @app.route("/api/notes/<int:note_id>/summary", methods=["POST"])
 @login_required
@@ -6213,8 +6228,12 @@ def api_note_mind_map(note_id):
     note, record, error_response = load_ai_note(note_id)
     if error_response:
         return error_response
+    mind_map = _cached_mind_map(record.get("mind_map_json"), note.id)
+    if mind_map is not None:
+        return jsonify({"mind_map": mind_map, "cached": True})
     try:
         mind_map = generate_mind_map(record["extracted_text"])
+        update_cached_content(record["file_hash"], "mind_map_json", mind_map)
     except AIServiceUnavailable as exc:
         return jsonify({"error": str(exc)}), 503
     except ValueError:
@@ -6227,7 +6246,7 @@ def api_note_mind_map(note_id):
         return jsonify({
             "error": "Could not create a mind map right now. Please try again."
         }), 502
-    return jsonify({"mind_map": mind_map})
+    return jsonify({"mind_map": mind_map, "cached": False})
 
 
 # CONTROLS: Flask endpoint /api/notes/<int:note_id>/ask for the api note ask feature.

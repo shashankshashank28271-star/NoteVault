@@ -95,6 +95,7 @@ class NoteRepositoryContributorTests(unittest.TestCase):
         cached_content = {
             "summary_text": "A concise summary",
             "flashcards_json": [{"question": "Q", "answer": "A"}],
+            "mind_map_json": {"title": "Map", "branches": []},
         }
 
         with patch.object(note_repository, "_client", return_value=self.client):
@@ -121,6 +122,7 @@ class NoteRepositoryContributorTests(unittest.TestCase):
                 "extracted_text",
                 "summary_text",
                 "flashcards_json",
+                "mind_map_json",
                 "uploader_name",
                 "uploader_email",
                 "is_active",
@@ -132,6 +134,7 @@ class NoteRepositoryContributorTests(unittest.TestCase):
         self.assertIsInstance(record["title"], str)
         self.assertIsInstance(record["content_type"], str)
         self.assertIsInstance(record["flashcards_json"], list)
+        self.assertIsInstance(record["mind_map_json"], dict)
         self.assertIsInstance(record["is_active"], bool)
         self.assertNotIn("drive_file_id", record)
 
@@ -174,8 +177,40 @@ class NoteRepositoryContributorTests(unittest.TestCase):
 
         self.assertEqual(
             result,
-            {"summary_text": None, "flashcards_json": None},
+            {
+                "summary_text": None,
+                "flashcards_json": None,
+                "mind_map_json": None,
+            },
         )
+
+    def test_find_cached_content_reads_mind_map_json(self):
+        mind_map = {"title": "Map", "branches": []}
+        self.query.execute.return_value = SimpleNamespace(data=[{
+            "summary_text": None,
+            "flashcards_json": None,
+            "mind_map_json": mind_map,
+        }])
+
+        with patch.object(note_repository, "_client", return_value=self.client):
+            result = note_repository.find_cached_content("a" * 64)
+
+        self.assertEqual(result["mind_map_json"], mind_map)
+        self.query.select.assert_called_once_with(
+            "summary_text,flashcards_json,mind_map_json"
+        )
+
+    def test_cache_write_accepts_mind_map_json(self):
+        with patch.object(note_repository, "_client", return_value=self.client):
+            note_repository.update_cached_content(
+                "a" * 64,
+                "mind_map_json",
+                {"title": "Map", "branches": []},
+            )
+
+        self.query.update.assert_called_once_with({
+            "mind_map_json": {"title": "Map", "branches": []},
+        })
 
     def test_cache_write_failure_does_not_raise(self):
         with patch.object(

@@ -516,19 +516,20 @@ class GroqModelTests(unittest.TestCase):
         self.assertTrue(result.endswith("details"))
 
     @patch.object(ai_service, "_generate")
-    def test_mind_map_returns_normalized_hierarchical_json(self, generate):
+    def test_mind_map_returns_normalized_shallow_json_and_provider_options(
+        self,
+        generate,
+    ):
         generate.return_value = json.dumps({
             "title": "Wave Motion",
             "branches": [
                 {
                     "label": "Properties",
-                    "items": [
-                        {"label": "Frequency", "items": ["Measured in hertz"]},
-                    ],
+                    "items": ["Frequency", "Amplitude", "Wavelength"],
                 },
                 {
                     "label": "Equations",
-                    "items": ["v = f lambda"],
+                    "items": ["Wave speed", "Frequency relation"],
                 },
             ],
         })
@@ -538,16 +539,75 @@ class GroqModelTests(unittest.TestCase):
         self.assertEqual(result["title"], "Wave Motion")
         self.assertEqual(
             result["branches"][0]["items"][0],
-            {"label": "Frequency", "items": ["Measured in hertz"]},
+            {"label": "Frequency", "items": []},
         )
         self.assertEqual(
             result["branches"][1]["items"][0],
-            {"label": "v = f lambda", "items": []},
+            {"label": "Wave speed", "items": []},
         )
         self.assertIn(
             "only the supplied document",
             generate.call_args.args[0],
         )
+        self.assertIn("2 to 4 short sub-nodes", generate.call_args.args[0])
+        self.assertEqual(
+            generate.call_args.kwargs,
+            {
+                "response_validator": ai_service.normalize_mind_map,
+                "primary_provider": "Groq",
+                "provider_timeout_seconds": 20,
+                "total_timeout_seconds": 45,
+            },
+        )
+
+    @patch.object(ai_service, "_generate", return_value=json.dumps({
+        "title": "Map",
+        "branches": [
+            {"label": f"Branch {index}", "items": ["First", "Second"]}
+            for index in range(2)
+        ],
+    }))
+    def test_mind_map_truncates_source_to_10000_characters(self, generate):
+        ai_service.generate_mind_map("Source word. " * 1200)
+
+        source = generate.call_args.args[1][0]["content"]
+        self.assertLessEqual(len(source), 10000)
+        self.assertFalse(source.endswith(" "))
+
+    def test_mind_map_fails_over_from_groq_timeout_to_gemini(self):
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GROQ_API_KEY": "test-groq-key",
+                    "GEMINI_API_KEY": "test-gemini-key",
+                    "OPENAI_API_KEY": "",
+                    "AI_PRIMARY_PROVIDER": "gemini",
+                },
+                clear=True,
+            ),
+            patch.object(
+                ai_service,
+                "_groq_completion",
+                side_effect=requests.Timeout("Groq timed out"),
+            ) as groq_completion,
+            patch.object(
+                ai_service,
+                "_gemini_completion",
+                return_value="Gemini response",
+            ) as gemini_completion,
+        ):
+            result = ai_service._generate(
+                "Prompt",
+                [{"role": "user", "content": "Note"}],
+                primary_provider="Groq",
+                provider_timeout_seconds=20,
+                total_timeout_seconds=45,
+            )
+
+        self.assertEqual(result, "Gemini response")
+        self.assertEqual(groq_completion.call_args.kwargs["timeout"], 20)
+        self.assertEqual(gemini_completion.call_args.kwargs["timeout"], 20)
 
     @patch.object(ai_service, "_generate", return_value='{"title":"Map","branches":[]}')
     def test_mind_map_rejects_empty_branch_structure(self, _):
