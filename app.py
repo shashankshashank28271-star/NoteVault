@@ -6400,25 +6400,61 @@ def api_note_ask(note_id):
 
     record = record or {}
     extracted_text = str(record.get("extracted_text") or "").strip()
+    pdf_bytes = None
+    pdf_downloaded = False
+    is_pdf = note is not None and (
+        str(getattr(note, "content_type", "") or "").lower() == "application/pdf"
+        or str(note.original_filename or "").lower().endswith(".pdf")
+        or str(note.file_path or "").lower().endswith(".pdf")
+    )
     if note is not None and not extracted_text:
         try:
-            source = extract_document_text(note.file_path, note.original_filename)
+            source = extract_document_text(
+                note.file_path,
+                note.original_filename,
+                include_file_bytes=True,
+            )
             extracted_text = str(source.get("extracted_text") or "").strip()
+            candidate_pdf = source.get("file_bytes")
+            if is_pdf and isinstance(candidate_pdf, bytes) and candidate_pdf:
+                pdf_downloaded = True
+                if not extracted_text:
+                    pdf_bytes = candidate_pdf
         except Exception:
             app.logger.exception(
                 "Could not retrieve source text for Ask AI on note %s",
                 note_id,
             )
+            if is_pdf:
+                try:
+                    pdf_bytes = download_pdf(note.file_path)
+                    pdf_downloaded = bool(pdf_bytes)
+                except Exception:
+                    app.logger.exception(
+                        "Could not download PDF bytes for Ask AI on note %s",
+                        note_id,
+                    )
+
+    app.logger.info(
+        "Ask AI note %s PDF downloaded=%s found=%s extracted_text_chars=%d",
+        note_id,
+        pdf_downloaded,
+        bool(is_pdf and note.file_path),
+        len(extracted_text),
+    )
 
     note_context = _note_ai_context(note, payload)
     _ensure_note_ai_title(note_context)
     try:
         # CONTROLS: Stores the answer value for the api note ask workflow.
+        answer_options = {"metadata": note_context}
+        if pdf_bytes is not None:
+            answer_options["pdf_bytes"] = pdf_bytes
         answer = answer_question(
             extracted_text,
             question,
             history,
-            metadata=note_context,
+            **answer_options,
         )
     except AIServiceUnavailable as exc:
         return jsonify({"error": str(exc)}), 503

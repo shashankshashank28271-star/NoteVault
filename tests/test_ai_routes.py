@@ -570,7 +570,11 @@ class AIRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        extract.assert_called_once_with(self.note.file_path, self.note.original_filename)
+        extract.assert_called_once_with(
+            self.note.file_path,
+            self.note.original_filename,
+            include_file_bytes=True,
+        )
         answer.assert_called_once_with(
             source_text,
             "What is the key idea?",
@@ -604,6 +608,11 @@ class AIRouteTests(unittest.TestCase):
                 "extract_document_text",
                 side_effect=OSError("Storage download failed"),
             ),
+            patch.object(
+                app_module,
+                "download_pdf",
+                side_effect=OSError("Storage download failed"),
+            ),
             patch.object(ai_service, "answer_question", new=answer),
         ):
             response = self.request_with(
@@ -631,6 +640,61 @@ class AIRouteTests(unittest.TestCase):
                 "semester": self.note.semester,
             },
         )
+
+    def test_scanned_pdf_is_sent_to_gemini_when_text_extraction_is_empty(self):
+        pdf_bytes = b"%PDF-1.7-scanned-document"
+        answer = Mock(return_value="Answer grounded in the PDF.")
+        with (
+            patch.object(
+                app_module,
+                "get_note_record",
+                return_value={**self.record, "extracted_text": ""},
+            ),
+            patch.object(
+                app_module,
+                "extract_document_text",
+                return_value={
+                    "extracted_text": "",
+                    "content_type": "application/pdf",
+                    "file_bytes": pdf_bytes,
+                },
+            ) as extract,
+            patch.object(ai_service, "answer_question", new=answer),
+            self.assertLogs(app_module.app.logger, level="INFO") as logs,
+        ):
+            response = self.request_with(
+                [],
+                "/api/notes/42/ask",
+                json={
+                    "question": "Explain the diagram.",
+                    "history": [{"role": "user", "content": "Previous question"}],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        extract.assert_called_once_with(
+            self.note.file_path,
+            self.note.original_filename,
+            include_file_bytes=True,
+        )
+        answer.assert_called_once_with(
+            "",
+            "Explain the diagram.",
+            [{"role": "user", "content": "Previous question"}],
+            metadata={
+                "title": self.note.title,
+                "subject": self.note.subject_code,
+                "module": self.note.module_number,
+                "description": self.note.description,
+                "branch": self.note.branch,
+                "semester": self.note.semester,
+            },
+            pdf_bytes=pdf_bytes,
+        )
+        self.assertTrue(any(
+            "PDF downloaded=True found=True extracted_text_chars=0" in message
+            for message in logs.output
+        ))
 
     def test_missing_note_uses_frontend_metadata_for_ask_ai(self):
         context = {

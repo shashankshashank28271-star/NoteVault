@@ -257,6 +257,7 @@ class ExtractDocumentTextTests(unittest.TestCase):
             result = ai_service.extract_document_text(
                 "notes/0123456789abcdef0123456789abcdef.pdf",
                 "0123456789abcdef0123456789abcdef.pdf",
+                include_file_bytes=True,
             )
 
         download.assert_called_once_with(
@@ -264,6 +265,7 @@ class ExtractDocumentTextTests(unittest.TestCase):
         )
         self.assertIn("Stored PDF lecture text", result["extracted_text"])
         self.assertEqual(result["file_size"], len(file_bytes))
+        self.assertEqual(result["file_bytes"], file_bytes)
 
     def test_extracts_docx_text_after_fetching_from_supabase_storage(self):
         document = Document()

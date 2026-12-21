@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import unittest
@@ -712,6 +713,57 @@ class GroqModelTests(unittest.TestCase):
         self.assertIn("not verified against the note", generate.call_args.args[0])
         self.assertIn(json.dumps(context), generate.call_args.args[1][-1]["content"])
         self.assertIn("Student question:\nWhat is voltage?", generate.call_args.args[1][-1]["content"])
+
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "test-gemini-key"}, clear=True)
+    @patch.object(ai_service.requests, "post")
+    def test_scanned_pdf_questions_send_inline_pdf_to_gemini(self, post):
+        response = Mock(status_code=200)
+        response.json.return_value = {
+            "candidates": [{
+                "content": {
+                    "parts": [{"text": "Answer grounded in the PDF."}],
+                },
+            }],
+        }
+        post.return_value = response
+        pdf_bytes = b"%PDF-1.7-scanned-document"
+        context = {
+            "title": "Module 5",
+            "subject": "EEE",
+            "module": "Full Syllabus",
+            "description": "Power systems",
+            "branch": "EEE",
+            "semester": "Sem 5",
+        }
+
+        result = ai_service.answer_question(
+            "",
+            "Explain the diagram.",
+            [{"role": "user", "content": "Previous question"}],
+            metadata=context,
+            pdf_bytes=pdf_bytes,
+        )
+
+        self.assertEqual(result, "Answer grounded in the PDF.")
+        request_payload = post.call_args.kwargs["json"]
+        pdf_part = request_payload["contents"][-1]["parts"][0]["inline_data"]
+        prompt = request_payload["contents"][-1]["parts"][1]["text"]
+        self.assertEqual(pdf_part["mime_type"], "application/pdf")
+        self.assertEqual(
+            pdf_part["data"],
+            base64.b64encode(pdf_bytes).decode("ascii"),
+        )
+        self.assertIn("Explain the diagram.", prompt)
+        self.assertIn("Power systems", prompt)
+        self.assertEqual(
+            request_payload["contents"][0]["parts"][0]["text"],
+            "Previous question",
+        )
+        self.assertIn(
+            "Only make claims supported by the PDF",
+            request_payload["system_instruction"]["parts"][0]["text"],
+        )
+        self.assertEqual(post.call_args.kwargs["timeout"], ai_service.GEMINI_PDF_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":
